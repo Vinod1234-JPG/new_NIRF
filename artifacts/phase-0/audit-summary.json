@@ -1,0 +1,7 @@
+{
+  "uniqueWorkbooks": 5,
+  "sheets": 36,
+  "formulas": 2282,
+  "runtimeVerification": "BLOCKED: Deno/Supabase unavailable",
+  "privateValues": "artifacts/private/original-workbooks.json (ignored)"
+}

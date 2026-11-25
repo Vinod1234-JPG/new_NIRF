@@ -1,0 +1,2007 @@
+[
+  {
+    "code": "TLR",
+    "path": "References/Excels/1. NIRF_Engineering_Consolidated_TLR_Data_Collection.xlsx",
+    "sha256": "0c49028ca082a1af2f41ebbb4798978efe04eae3fd1f35c9a4e640d57daaee2b",
+    "parts": {
+      "[Content_Types].xml": "823d19c7172f58bce6e497a73252aa26c58834c6d196d8da0f82e25ec3e516aa",
+      "_rels/.rels": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+      "xl/_rels/workbook.xml.rels": "cba88cc6c179af47ac5f375796dfa0d25cd299ea284b82c1a386db7fc454c342",
+      "xl/workbook.xml": "5bcdeee20698de016a2ff7140abdd6b299d709be34744342d8aee5f49856c145",
+      "xl/worksheets/sheet4.xml": "af1b390027f1bd32c92b206ade2b32dadd7282a09b6e700c82c86f86960ac3f2",
+      "xl/drawings/vmlDrawing4.vml": "2dc3632084ee6a7d739fbf41a98bfaf09dbc2d88cd6f73e46ebe03d13be49627",
+      "xl/worksheets/sheet3.xml": "f0e3aba2f6d21c2049094fcd03677f247993135e37583474e93994712a32edc3",
+      "xl/worksheets/sheet2.xml": "32254ea616f7e9319e52292d666c0ae95553e8d35465e8a498133c1ef091c3f2",
+      "xl/worksheets/_rels/sheet2.xml.rels": "cc4ba0953bf6629efb45791edf90d7dd77ce05e0beab835c3d7fe3603422fe6c",
+      "xl/worksheets/_rels/sheet4.xml.rels": "f1c9bb6064306a4939d0d8dc59af3ab829501b03c4d7663bb7101f101964d0e2",
+      "xl/worksheets/_rels/sheet6.xml.rels": "e0d521075c29556f15e3d20d88a3489d9fb9a1de49ca585e928ae285cb2afba6",
+      "xl/worksheets/_rels/sheet7.xml.rels": "fcef2583aa6380a3b2634b18b50fa3204a6cce0ece7c4c98a2d62179fc7f4d22",
+      "xl/drawings/vmlDrawing3.vml": "996cc2d87e56af74d0939d58f33df53d489266010b7adf6f41f2c72151bd7286",
+      "xl/worksheets/sheet1.xml": "4b83c6f711b3cdd521718b42311e6cbbeb64b346c1de16b67f590849016602e3",
+      "xl/drawings/vmlDrawing2.vml": "88954be33d30c92c65a9e46dd5ac5acf536b3c3cfc0b3ddcb80cc063113730ab",
+      "xl/styles.xml": "3343b8e4078f7ac405dfe2f33adc81e0fd321a30c3acabb5f549f36d3714105e",
+      "xl/theme/theme1.xml": "156137ac2d7fae74e0286df47c4d1c75e65d5ef1455ff74c4d46176aef06fe56",
+      "xl/sharedStrings.xml": "edfcd4c8627e05edda38cd23ca9285888c146e0f25466f603b5dcca4e89944f6",
+      "xl/worksheets/sheet7.xml": "3420b2289c374acd7c323dfec1acc2e5178122a16a782dbc250b0fd1c500e025",
+      "xl/worksheets/sheet6.xml": "7adcb413be8016ba5ae6cabeb2f5b7742ba9a5cf2c3e212dbeb58c7d396d331b",
+      "xl/worksheets/sheet5.xml": "620d24d5765742ea75a9d0a8dd47439af219ae1ce5264d9f3d4cfd08006655af",
+      "xl/drawings/vmlDrawing1.vml": "ad4fd65ad09676f9f80ecdbdff07006dc4c9183e8df649f4a938eab8f7ae3066",
+      "xl/comments2.xml": "742a16c9817414cd510b35943cb0d6f7a96f273d0fbf89da58beb82b008976db",
+      "docProps/app.xml": "00e4037dc455c5d589386b8a871b40f6d492910732678e0883c7c533aeba2fd3",
+      "xl/calcChain.xml": "3132d5654d31e705644a0f05f9f117eb08fc412620734cbbb26e5cb862ceaf36",
+      "xl/comments4.xml": "ceeeb8d3d95960696c285987c989c64f59b2f91397e706d16de15b5c40e6d439",
+      "xl/comments3.xml": "7ac89a9089659b6e505da512983595d6d4374f3a4fc39fc26cb032d6e1aaa62b",
+      "xl/comments1.xml": "5cc81f56bfc4904cde9170b65d9cc966b19aa2221dddbafbd22c3a9d3ab6ad05",
+      "docProps/core.xml": "3c56467ef0f0a6a855a9695a1f3eb60823778d35a934d2df253e376d2bf7461b"
+    },
+    "externalRelationshipCount": 0,
+    "sheets": [
+      {
+        "name": "Read Me",
+        "state": "visible",
+        "part": "xl/worksheets/sheet1.xml",
+        "dimension": "A1:D58",
+        "view": "guidance",
+        "scope": "authenticated-guidance",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Section"
+          },
+          {
+            "address": "B4",
+            "label": "What to enter / responsibility"
+          },
+          {
+            "address": "C4",
+            "label": "Key control"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "SS UG-PG Data",
+        "state": "visible",
+        "part": "xl/worksheets/sheet2.xml",
+        "dimension": "A1:N40",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Programme Name"
+          },
+          {
+            "address": "D4",
+            "label": "Programme Code"
+          },
+          {
+            "address": "E4",
+            "label": "Level (UG/PG)"
+          },
+          {
+            "address": "F4",
+            "label": "Degree / Programme Type"
+          },
+          {
+            "address": "G4",
+            "label": "Academic Year"
+          },
+          {
+            "address": "H4",
+            "label": "Approved Intake (NT)"
+          },
+          {
+            "address": "I4",
+            "label": "Total Enrolled – All Years (NE)"
+          },
+          {
+            "address": "J4",
+            "label": "Evidence Reference (DTE, VTU, AICTE Reference)"
+          },
+          {
+            "address": "K4",
+            "label": "Data Compiler"
+          },
+          {
+            "address": "L4",
+            "label": "HOD Verification"
+          },
+          {
+            "address": "M4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "N4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "SS PhD Data",
+        "state": "visible",
+        "part": "xl/worksheets/sheet3.xml",
+        "dimension": "A1:N250",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department / Research Centre"
+          },
+          {
+            "address": "C4",
+            "label": "Scholar Name / Unique ID"
+          },
+          {
+            "address": "D4",
+            "label": "Mode"
+          },
+          {
+            "address": "E4",
+            "label": "Research Programme / Discipline"
+          },
+          {
+            "address": "F4",
+            "label": "Date of Admission"
+          },
+          {
+            "address": "G4",
+            "label": "Admission Academic Year"
+          },
+          {
+            "address": "H4",
+            "label": "Status at Previous AY End"
+          },
+          {
+            "address": "I4",
+            "label": "Include in Np? (Yes/No)"
+          },
+          {
+            "address": "J4",
+            "label": "Evidence Reference"
+          },
+          {
+            "address": "K4",
+            "label": "Data Compiler"
+          },
+          {
+            "address": "L4",
+            "label": "Research Coordinator Verification"
+          },
+          {
+            "address": "M4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "N4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Faculty Master",
+        "state": "visible",
+        "part": "xl/worksheets/sheet4.xml",
+        "dimension": "A1:X504",
+        "view": "mixed",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department (Administrative Mapping)"
+          },
+          {
+            "address": "C4",
+            "label": "Faculty Name"
+          },
+          {
+            "address": "D4",
+            "label": "Employee ID"
+          },
+          {
+            "address": "E4",
+            "label": "Designation"
+          },
+          {
+            "address": "F4",
+            "label": "Appointment Type (Regular/Contract/Ad-hoc)"
+          },
+          {
+            "address": "G4",
+            "label": "Full-time? (Yes/No)"
+          },
+          {
+            "address": "H4",
+            "label": "Date of Joining"
+          },
+          {
+            "address": "I4",
+            "label": "Date of Relieving"
+          },
+          {
+            "address": "J4",
+            "label": "Highest Qualification"
+          },
+          {
+            "address": "K4",
+            "label": "Qualification Discipline"
+          },
+          {
+            "address": "L4",
+            "label": "Ph.D. or Equivalent? (Yes/No)"
+          },
+          {
+            "address": "M4",
+            "label": "M.E./M.Tech.? (Yes/No)"
+          },
+          {
+            "address": "N4",
+            "label": "Taught Semester 1? (Yes/No)"
+          },
+          {
+            "address": "O4",
+            "label": "Taught Semester 2? (Yes/No)"
+          },
+          {
+            "address": "P4",
+            "label": "Academic Year Considered"
+          },
+          {
+            "address": "Q4",
+            "label": "Years of Experience at Cut-off"
+          },
+          {
+            "address": "R4",
+            "label": "FSR Eligible? (Yes/No)"
+          },
+          {
+            "address": "S4",
+            "label": "Include in FQE Actual Faculty? (Yes/No)"
+          },
+          {
+            "address": "T4",
+            "label": "Experience Band (Auto)"
+          },
+          {
+            "address": "U4",
+            "label": "Evidence Reference"
+          },
+          {
+            "address": "V4",
+            "label": "HR Verification"
+          },
+          {
+            "address": "W4",
+            "label": "HOD Verification"
+          },
+          {
+            "address": "X4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 500
+      },
+      {
+        "name": "FSR Denominator_Locked",
+        "state": "visible",
+        "part": "xl/worksheets/sheet5.xml",
+        "dimension": "A1:D9",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component"
+          },
+          {
+            "address": "B4",
+            "label": "Value"
+          },
+          {
+            "address": "C4",
+            "label": "Source / calculation"
+          },
+          {
+            "address": "D4",
+            "label": "Verification / remarks"
+          }
+        ],
+        "formulaCount": 3
+      },
+      {
+        "name": "FRU Data",
+        "state": "visible",
+        "part": "xl/worksheets/sheet6.xml",
+        "dimension": "A1:H17",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Financial Year"
+          },
+          {
+            "address": "B4",
+            "label": "Capital Expenditure (INR) – eligible engineering discipline"
+          },
+          {
+            "address": "C4",
+            "label": "Exclude new-building construction? (Confirmed Yes/No)"
+          },
+          {
+            "address": "D4",
+            "label": "Operational / Recurring Expenditure (INR) – eligible engineering discipline"
+          },
+          {
+            "address": "E4",
+            "label": "Exclude hostel & allied-services maintenance? (Confirmed Yes/No)"
+          },
+          {
+            "address": "F4",
+            "label": "Engineering Student Count for Year"
+          },
+          {
+            "address": "G4",
+            "label": "Capital per Student (Formula)"
+          },
+          {
+            "address": "H4",
+            "label": "Operational per Student (Formula)"
+          }
+        ],
+        "formulaCount": 9
+      },
+      {
+        "name": "TLR Dashboard",
+        "state": "visible",
+        "part": "xl/worksheets/sheet7.xml",
+        "dimension": "A1:E33",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "TLR Component"
+          },
+          {
+            "address": "B4",
+            "label": "Primary data / indicator"
+          },
+          {
+            "address": "C4",
+            "label": "Consolidated value"
+          },
+          {
+            "address": "D4",
+            "label": "Marks available"
+          },
+          {
+            "address": "E4",
+            "label": "Score / status"
+          }
+        ],
+        "formulaCount": 23
+      }
+    ]
+  },
+  {
+    "code": "RP",
+    "path": "References/Excels/2. NIRF_Engineering_RP_Research_Professional_Practice_Data_Collection.xlsx",
+    "sha256": "e979e357e7b2e302b92f15ab1ff4f7895e88c1127dd23a79e0ad7a8add4243e8",
+    "parts": {
+      "[Content_Types].xml": "280db1d2e44081b6d4a3a51f02685ee08bb324b9c8f3315f49061789087566ba",
+      "_rels/.rels": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+      "xl/_rels/workbook.xml.rels": "bda1e7fe52c402d878592c1ae2ff216860a24f7a41438f6f0507b23fd4b9a092",
+      "xl/workbook.xml": "8cac4563ba85080419530b73495e6dbc4425cfb2b36c1416a7b1dc40174004fd",
+      "xl/worksheets/sheet4.xml": "842754f4fa2485ddc9ad19e55bb234be292932969653307d60f595b3d0b1f556",
+      "xl/worksheets/sheet1.xml": "0b4914adcc6e0bfc44e0cead5dada44770bc0b27b3b42b0a791ca6d56baa65f7",
+      "xl/drawings/vmlDrawing3.vml": "19e5bf66fb99823db359aa7e6e85a61f588ba6e434ad08369a17a831531bfa9f",
+      "xl/worksheets/sheet3.xml": "d74f78c26e7d92f047c09a85735eaa17c524e25eb1c6e873b9888d25ea81a15e",
+      "xl/worksheets/sheet2.xml": "a2210fd1c34c766ce1662661a5a1c16f33236f8d96b84294ceef4726c4a04206",
+      "xl/worksheets/_rels/sheet2.xml.rels": "cc4ba0953bf6629efb45791edf90d7dd77ce05e0beab835c3d7fe3603422fe6c",
+      "xl/worksheets/_rels/sheet3.xml.rels": "f5fd9e8e1ae10571b5cd2c52b201f5efc9a1cf478e704753dd947f2d3922980c",
+      "xl/worksheets/_rels/sheet9.xml.rels": "e0d521075c29556f15e3d20d88a3489d9fb9a1de49ca585e928ae285cb2afba6",
+      "xl/drawings/vmlDrawing1.vml": "f16caf1c6111b0b847b1cdf10a3ce8b69af52aa07d452c353c9a43fbd0cf07e3",
+      "xl/drawings/vmlDrawing2.vml": "4f12bf861dda0754aa7dd808d97f0032cb3c06e879670c5c5f721727504c16b8",
+      "xl/worksheets/sheet8.xml": "8e47da856cdaa5094be4367f6c1aa1eb9db8f672d23a244a12c87b03612d4a75",
+      "xl/sharedStrings.xml": "4da3f6e35351b47794165758b5738949ac9afb24ac40e04020599a4c89b5b2a0",
+      "xl/worksheets/sheet7.xml": "1b4e2b55ae008f6069ce489934721611b3708cccbb5ed324e809bf66d277a3de",
+      "xl/worksheets/sheet9.xml": "a6f0bb50031136be3e490e820482166a247649d48fad6bf031404565ec899e1d",
+      "xl/worksheets/sheet6.xml": "ed69f74d4d4707d30982ff3b32899ae91f23b39485989aec56297b9993ff37c9",
+      "xl/worksheets/sheet5.xml": "d07ff840d8096f7ed10bf948135a0acd32e32c43081022b7a24d98050b45d183",
+      "xl/styles.xml": "b6c68c22ea7d3c5256b9a60411715cddc2a67b75f402a1748958c196ec05e859",
+      "xl/theme/theme1.xml": "156137ac2d7fae74e0286df47c4d1c75e65d5ef1455ff74c4d46176aef06fe56",
+      "xl/comments1.xml": "9c28f5da6bb4583fd885eb30181e52bea352ecb083d2a9294a4422aa29a75a6b",
+      "docProps/core.xml": "19b36635ed264e60bd2e059708f7d276a9882677dc0582c2780fa15b47814594",
+      "xl/calcChain.xml": "d27958655426d9888cfa578e62ab3351a98c6766e2913a76f9358745a6f33f3d",
+      "xl/comments3.xml": "da287d01d2d76c705d8e27226c004d2a46515a379c51d9cd2c9b5b1430e43e30",
+      "xl/comments2.xml": "6a366000e6de530f09382f68d4bf001832a2f1faef84b8c7a795a9d7d229f3c7",
+      "docProps/app.xml": "c7ae70391305a9c045e56bfced50fe5870e9bc9da628cd7b2776861e14d2b90e"
+    },
+    "externalRelationshipCount": 10,
+    "sheets": [
+      {
+        "name": "Read Me",
+        "state": "visible",
+        "part": "xl/worksheets/sheet1.xml",
+        "dimension": "A1:D54",
+        "view": "guidance",
+        "scope": "authenticated-guidance",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component / item"
+          },
+          {
+            "address": "B4",
+            "label": "Data to be collected and responsibility"
+          },
+          {
+            "address": "C4",
+            "label": "Important control / evidence"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "FRQ Faculty Base",
+        "state": "visible",
+        "part": "xl/worksheets/sheet2.xml",
+        "dimension": "A1:J7",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Reporting Academic Year"
+          },
+          {
+            "address": "B4",
+            "label": "Total UG/PG/other student number used for FRQ (confirm definition)"
+          },
+          {
+            "address": "C4",
+            "label": "Nominal faculty at 1:15 (students ÷ 15)"
+          },
+          {
+            "address": "D4",
+            "label": "Available faculty count used by NIRF"
+          },
+          {
+            "address": "E4",
+            "label": "FRQ = MAX(nominal, available)"
+          },
+          {
+            "address": "F4",
+            "label": "Faculty data source / reference of departmental Document"
+          },
+          {
+            "address": "G4",
+            "label": "Student data source / reference of Departmental Document"
+          },
+          {
+            "address": "H4",
+            "label": "Verified by"
+          },
+          {
+            "address": "I4",
+            "label": "Verification date"
+          },
+          {
+            "address": "J4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 6
+      },
+      {
+        "name": "Publications PU",
+        "state": "visible",
+        "part": "xl/worksheets/sheet3.xml",
+        "dimension": "A1:R1004",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Publication Title"
+          },
+          {
+            "address": "D4",
+            "label": "DOI / Persistent Identifier"
+          },
+          {
+            "address": "E4",
+            "label": "Publication Type"
+          },
+          {
+            "address": "F4",
+            "label": "Journal / Conference / Source (Name of the Journal?Conference/ Proceedings/ Book Title/ Publisher)"
+          },
+          {
+            "address": "G4",
+            "label": "Authors (as published)"
+          },
+          {
+            "address": "H4",
+            "label": "MIT Mysore Author(s)"
+          },
+          {
+            "address": "I4",
+            "label": "Publication Year"
+          },
+          {
+            "address": "J4",
+            "label": "Third-party Index / Database"
+          },
+          {
+            "address": "K4",
+            "label": "Third-party Record ID / URL (Scopus EID/ Direct Scopus record link, Accession Number / Direct WoS record link, DOI, Document ID/ Direct IEEE Xplore link)"
+          },
+          {
+            "address": "L4",
+            "label": "NIRF-Eligible Publication Weight (as per applicable methodology) (source-reported)"
+          },
+          {
+            "address": "M4",
+            "label": "Included in P? (Yes/No)"
+          },
+          {
+            "address": "N4",
+            "label": "Retraction Status"
+          },
+          {
+            "address": "O4",
+            "label": "Evidence / Source Export Reference"
+          },
+          {
+            "address": "P4",
+            "label": "Verified by Department"
+          },
+          {
+            "address": "Q4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "R4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Retractions",
+        "state": "visible",
+        "part": "xl/worksheets/sheet4.xml",
+        "dimension": "A1:K74",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Publication Title"
+          },
+          {
+            "address": "D4",
+            "label": "DOI / Identifier"
+          },
+          {
+            "address": "E4",
+            "label": "Original Publication Year"
+          },
+          {
+            "address": "F4",
+            "label": "Retraction Date"
+          },
+          {
+            "address": "G4",
+            "label": "Retraction Notice / Source"
+          },
+          {
+            "address": "H4",
+            "label": "Included in Pret? (Yes/No)"
+          },
+          {
+            "address": "I4",
+            "label": "Third-party Evidence Reference"
+          },
+          {
+            "address": "J4",
+            "label": "Verified by"
+          },
+          {
+            "address": "K4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Quality QP",
+        "state": "visible",
+        "part": "xl/worksheets/sheet5.xml",
+        "dimension": "A1:J13",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Year / Reporting Period"
+          },
+          {
+            "address": "B4",
+            "label": "Total Citation Count (CC) – third-party source"
+          },
+          {
+            "address": "C4",
+            "label": "Top 25 Percentile Citation Metric (TOP25P) – third-party source"
+          },
+          {
+            "address": "D4",
+            "label": "Retracted Citation Count (Cret)"
+          },
+          {
+            "address": "E4",
+            "label": "Source / Database"
+          },
+          {
+            "address": "F4",
+            "label": "Institution Profile / ID"
+          },
+          {
+            "address": "G4",
+            "label": "Data Retrieval Date"
+          },
+          {
+            "address": "H4",
+            "label": "Report / Export Reference"
+          },
+          {
+            "address": "I4",
+            "label": "Verified by"
+          },
+          {
+            "address": "J4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 3
+      },
+      {
+        "name": "Patents IPR",
+        "state": "visible",
+        "part": "xl/worksheets/sheet6.xml",
+        "dimension": "A1:R54",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department / Research Centre"
+          },
+          {
+            "address": "C4",
+            "label": "Patent Title"
+          },
+          {
+            "address": "D4",
+            "label": "Application Number"
+          },
+          {
+            "address": "E4",
+            "label": "Publication Number"
+          },
+          {
+            "address": "F4",
+            "label": "Grant Number"
+          },
+          {
+            "address": "G4",
+            "label": "Inventor(s)"
+          },
+          {
+            "address": "H4",
+            "label": "Patent Applicant / Assignee"
+          },
+          {
+            "address": "I4",
+            "label": "Filing Date"
+          },
+          {
+            "address": "J4",
+            "label": "Publication Date"
+          },
+          {
+            "address": "K4",
+            "label": "Grant Date"
+          },
+          {
+            "address": "L4",
+            "label": "Published in Previous 3 Years? (Yes/No)"
+          },
+          {
+            "address": "M4",
+            "label": "Granted in Previous 3 Years? (Yes/No)"
+          },
+          {
+            "address": "N4",
+            "label": "Patent Office / Jurisdiction"
+          },
+          {
+            "address": "O4",
+            "label": "Official Status"
+          },
+          {
+            "address": "P4",
+            "label": "Evidence Reference"
+          },
+          {
+            "address": "Q4",
+            "label": "Verified by"
+          },
+          {
+            "address": "R4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Research Funding",
+        "state": "visible",
+        "part": "xl/worksheets/sheet7.xml",
+        "dimension": "A1:O24",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Name of the PI"
+          },
+          {
+            "address": "D4",
+            "label": "Project Title"
+          },
+          {
+            "address": "E4",
+            "label": "Funding Agency"
+          },
+          {
+            "address": "F4",
+            "label": "Sanction / Project ID"
+          },
+          {
+            "address": "G4",
+            "label": "Project Period"
+          },
+          {
+            "address": "H4",
+            "label": "Financial Year of Receipt"
+          },
+          {
+            "address": "I4",
+            "label": "Amount Actually Received (INR)"
+          },
+          {
+            "address": "J4",
+            "label": "Receipt Date"
+          },
+          {
+            "address": "K4",
+            "label": "Bank / Ledger Voucher Reference"
+          },
+          {
+            "address": "L4",
+            "label": "Funding Type"
+          },
+          {
+            "address": "M4",
+            "label": "Evidence Reference"
+          },
+          {
+            "address": "N4",
+            "label": "Verified by Accounts"
+          },
+          {
+            "address": "O4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Consultancy",
+        "state": "visible",
+        "part": "xl/worksheets/sheet8.xml",
+        "dimension": "A1:M24",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Consultant Name"
+          },
+          {
+            "address": "D4",
+            "label": "Consultancy Project / Assignment"
+          },
+          {
+            "address": "E4",
+            "label": "Client Organisation"
+          },
+          {
+            "address": "F4",
+            "label": "Agreement / Work Order ID"
+          },
+          {
+            "address": "G4",
+            "label": "Financial Year of Receipt"
+          },
+          {
+            "address": "H4",
+            "label": "Amount Actually Received (INR)"
+          },
+          {
+            "address": "I4",
+            "label": "Receipt Date"
+          },
+          {
+            "address": "J4",
+            "label": "Bank / Ledger Voucher Reference"
+          },
+          {
+            "address": "K4",
+            "label": "Evidence Reference"
+          },
+          {
+            "address": "L4",
+            "label": "Verified by Accounts / Consultancy Cell"
+          },
+          {
+            "address": "M4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "RP Summary",
+        "state": "visible",
+        "part": "xl/worksheets/sheet9.xml",
+        "dimension": "A1:E30",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component"
+          },
+          {
+            "address": "B4",
+            "label": "Indicator"
+          },
+          {
+            "address": "C4",
+            "label": "Consolidated value"
+          },
+          {
+            "address": "D4",
+            "label": "Marks available"
+          },
+          {
+            "address": "E4",
+            "label": "Calculation / status"
+          }
+        ],
+        "formulaCount": 16
+      }
+    ]
+  },
+  {
+    "code": "GO",
+    "path": "References/Excels/3. NIRF_Engineering_GO_Graduation_Outcome_Data_Collection.xlsx",
+    "sha256": "ef39d17a9b43ee6b33bb6d342b814721badfbb17ce39beb7af1119456e8faf97",
+    "parts": {
+      "[Content_Types].xml": "2973dd7d065269e09d9e4de799ec173a0c8a485d7c6ead03cbde6d4d39614523",
+      "_rels/.rels": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+      "xl/_rels/workbook.xml.rels": "d0025cfd2ac71defde9eae38aa43cccfa53a5fcfce91d4af200f3d244a1ba676",
+      "xl/workbook.xml": "b8df9b036ed89f4ee3acc58d718d105e5df262a935e3ad67a791ef01b3cfa10b",
+      "xl/worksheets/sheet4.xml": "b92e9eb629e8c21e0d0ce4b6196322252ee457d5e4776b7f41c6e25f97464eac",
+      "xl/drawings/vmlDrawing3.vml": "59ce0592fb94f54b03f507c77f84cd9edebb69846406b0d2befed3b2d95c9cc2",
+      "xl/worksheets/sheet3.xml": "1022f627efef54fd2921577ea769faf22e955cf0920c0321b5467ea36685326a",
+      "xl/worksheets/sheet2.xml": "ec433b2132a4162a3a096ec29c1cb41312393c212cdb7037ea95ad86203ad308",
+      "xl/worksheets/_rels/sheet2.xml.rels": "cc4ba0953bf6629efb45791edf90d7dd77ce05e0beab835c3d7fe3603422fe6c",
+      "xl/worksheets/_rels/sheet4.xml.rels": "fd08da2837ed2d56d2fc2f97fb0fe7b0c4afca6f5159c8d2496955b3d27e8875",
+      "xl/worksheets/_rels/sheet6.xml.rels": "e0d521075c29556f15e3d20d88a3489d9fb9a1de49ca585e928ae285cb2afba6",
+      "xl/drawings/vmlDrawing2.vml": "09bc9da7060b4fc43499a60f1fa6eb241c905651d1d62c40c12cac51e22763f9",
+      "xl/worksheets/sheet1.xml": "3a6e28d8bb3f27bef2cc19b6797cc29a5228a66b1a5355f3a56b3add6ab51e10",
+      "xl/styles.xml": "3ac6dbf6d2a3415b2a8b4335aa12bd1bdfcb7a4f7b65292294125eb4711149be",
+      "xl/theme/theme1.xml": "156137ac2d7fae74e0286df47c4d1c75e65d5ef1455ff74c4d46176aef06fe56",
+      "xl/sharedStrings.xml": "4946fd385f99ee20f4378bd03c21615615ea91cc9f08740f1167c49a6b74c6a4",
+      "xl/worksheets/sheet6.xml": "7adae2bf87014e1a4dbbec05c3b8c0a3c95eb5673aff643cd17fa25247dda784",
+      "xl/worksheets/sheet5.xml": "d64179746d00d5e42523efa96243ccd0ef91c952981c30f2b8bb1afc6f34ce61",
+      "xl/drawings/vmlDrawing1.vml": "e68befe605aa01df6f8091fdb8b492e848b945e990cd33148984033cecfff7ac",
+      "xl/comments1.xml": "9e474e3019d9187403cf8ee35323c66a5f008f630be0933e166350ba416969cb",
+      "docProps/app.xml": "25cc920107512e654122299df96eeb902c33c7944e1c347e06b41f02d82392bf",
+      "docProps/core.xml": "410efff793dbeb1cd926448aedfbadba59b98da0a34fc9d8b4545cf7c0094469",
+      "xl/calcChain.xml": "9b9839c8ca60efd8febc35df5f553cfa844a50e4d2ac493a6dad82786e89e0a0",
+      "xl/comments3.xml": "e2d130982511298ac91951df5f33af5643aedd8f96ace0d293ac4a34d329df99",
+      "xl/comments2.xml": "7a64186b98715033533b5c74c9bab8393b4483c76bae4ae7d211ddfb437cc841",
+      "xl/printerSettings/printerSettings1.bin": "608128b31222357e8532f32204f2a5b26086240ebc56ce0936e1ebd7719f00dd"
+    },
+    "externalRelationshipCount": 0,
+    "sheets": [
+      {
+        "name": "Read Me",
+        "state": "visible",
+        "part": "xl/worksheets/sheet1.xml",
+        "dimension": "A1:D40",
+        "view": "guidance",
+        "scope": "authenticated-guidance",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component"
+          },
+          {
+            "address": "B4",
+            "label": "Data requirement / responsible section"
+          },
+          {
+            "address": "C4",
+            "label": "Important definition / control"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "GPH Placement Higher Studies",
+        "state": "visible",
+        "part": "xl/worksheets/sheet2.xml",
+        "dimension": "A1:O800",
+        "view": "mixed",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Programme"
+          },
+          {
+            "address": "D4",
+            "label": "Level (UG/PG)"
+          },
+          {
+            "address": "E4",
+            "label": "Academic Year / Graduating Cohort"
+          },
+          {
+            "address": "F4",
+            "label": "Total Graduating Students (denominator)"
+          },
+          {
+            "address": "G4",
+            "label": "Students Placed (unique headcount)"
+          },
+          {
+            "address": "H4",
+            "label": "Placement % (Np)"
+          },
+          {
+            "address": "I4",
+            "label": "Students Selected for Higher Studies (unique headcount)"
+          },
+          {
+            "address": "J4",
+            "label": "Higher Studies % (Nhs)"
+          },
+          {
+            "address": "K4",
+            "label": "Placement Evidence Reference"
+          },
+          {
+            "address": "L4",
+            "label": "Higher Studies Evidence Reference"
+          },
+          {
+            "address": "M4",
+            "label": "Verified by T&P / HOD"
+          },
+          {
+            "address": "N4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "O4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 1592
+      },
+      {
+        "name": "GUE Exam Results",
+        "state": "visible",
+        "part": "xl/worksheets/sheet3.xml",
+        "dimension": "A1:M74",
+        "view": "mixed",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Programme"
+          },
+          {
+            "address": "D4",
+            "label": "Level (UG/PG)"
+          },
+          {
+            "address": "E4",
+            "label": "Academic Year / Examination Cohort"
+          },
+          {
+            "address": "F4",
+            "label": "Approved Intake for Cohort"
+          },
+          {
+            "address": "G4",
+            "label": "No. of Students Passing in Stipulated Time"
+          },
+          {
+            "address": "H4",
+            "label": "Pass Percentage (Ng)"
+          },
+          {
+            "address": "I4",
+            "label": "Examination / Result Reference of VTU/ COE"
+          },
+          {
+            "address": "J4",
+            "label": "Verified by Exam Section"
+          },
+          {
+            "address": "K4",
+            "label": "HOD Verification"
+          },
+          {
+            "address": "L4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "M4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 70
+      },
+      {
+        "name": "GMS Median Salary",
+        "state": "visible",
+        "part": "xl/worksheets/sheet4.xml",
+        "dimension": "A1:N992",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Programme"
+          },
+          {
+            "address": "D4",
+            "label": "Level (UG/PG)"
+          },
+          {
+            "address": "E4",
+            "label": "Graduating Academic Year"
+          },
+          {
+            "address": "F4",
+            "label": "Student USN"
+          },
+          {
+            "address": "G4",
+            "label": "Employer"
+          },
+          {
+            "address": "H4",
+            "label": "Annual Salary / CTC (INR)"
+          },
+          {
+            "address": "I4",
+            "label": "Salary Basis (Annual CTC / Other)"
+          },
+          {
+            "address": "J4",
+            "label": "Placement Verified? (Yes/No)"
+          },
+          {
+            "address": "K4",
+            "label": "Offer / Appointment Evidence Reference"
+          },
+          {
+            "address": "L4",
+            "label": "Verified by T&P"
+          },
+          {
+            "address": "M4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "N4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "GPHD PhD Graduates",
+        "state": "visible",
+        "part": "xl/worksheets/sheet5.xml",
+        "dimension": "A1:O74",
+        "view": "records",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Research Centre"
+          },
+          {
+            "address": "D4",
+            "label": "Scholar Name "
+          },
+          {
+            "address": "E4",
+            "label": "Scholar ID/ USN"
+          },
+          {
+            "address": "F4",
+            "label": "Research Area / Programme"
+          },
+          {
+            "address": "G4",
+            "label": "Ph.D. Award Year"
+          },
+          {
+            "address": "H4",
+            "label": "Date of Degree Award"
+          },
+          {
+            "address": "I4",
+            "label": "Included in Previous 3 Years? (Yes/No)"
+          },
+          {
+            "address": "J4",
+            "label": "Convocation / Annual Report Reference"
+          },
+          {
+            "address": "K4",
+            "label": "University / Awarding Authority"
+          },
+          {
+            "address": "L4",
+            "label": "If Others, Specify University Name"
+          },
+          {
+            "address": "M4",
+            "label": "Verified by Research / Registrar"
+          },
+          {
+            "address": "N4",
+            "label": "Verification Date"
+          },
+          {
+            "address": "O4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "GO Summary",
+        "state": "visible",
+        "part": "xl/worksheets/sheet6.xml",
+        "dimension": "A1:E22",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component"
+          },
+          {
+            "address": "B4",
+            "label": "Indicator"
+          },
+          {
+            "address": "C4",
+            "label": "Consolidated value"
+          },
+          {
+            "address": "D4",
+            "label": "Marks available"
+          },
+          {
+            "address": "E4",
+            "label": "Calculation / status"
+          }
+        ],
+        "formulaCount": 14
+      }
+    ]
+  },
+  {
+    "code": "OI",
+    "path": "References/Excels/4. NIRF_Engineering_OI_Outreach_Inclusivity_Data_Collection.xlsx",
+    "sha256": "6f3d214a124cea0e333108de3a96343aff4770215b69b99502b2d63558e1782d",
+    "parts": {
+      "[Content_Types].xml": "ad7d681b7d739d83219c431bdb243e5f5005542f1b830d08a02118b143b7cae4",
+      "_rels/.rels": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+      "xl/_rels/workbook.xml.rels": "cba88cc6c179af47ac5f375796dfa0d25cd299ea284b82c1a386db7fc454c342",
+      "xl/workbook.xml": "fde8505550dc2bb33855d9c3d35365f7ec3bb2639aaf1f1a921cadf6056f15c4",
+      "xl/worksheets/sheet4.xml": "faf6bbaec480af3c00ae8637a33711dac4cf492ec142f5d8d6493969b39e52cf",
+      "xl/worksheets/sheet1.xml": "63c8921e0edd0503c6b1b1be2e877d29d8249a8a8e1dfd328c264cb1e11b4659",
+      "xl/worksheets/sheet3.xml": "10296b55dc3f3ffa2d9eaa418b23b2d919bb6ffc4327bc679a511de8bf51a63b",
+      "xl/worksheets/sheet2.xml": "d9075fd86587158d88c5e1068feb084391c9e27b0f29977bbf6bf9bda7259214",
+      "xl/worksheets/_rels/sheet7.xml.rels": "cc4ba0953bf6629efb45791edf90d7dd77ce05e0beab835c3d7fe3603422fe6c",
+      "xl/sharedStrings.xml": "00fa0c56ef2edcdf920813c67b7b7e47a2373b0913699a9b1c5bd35d2514da56",
+      "xl/drawings/vmlDrawing1.vml": "fdb12db885e64a03bcfa76261f5f33b6da3c626fca65fd5e59ef555d830e95bf",
+      "xl/theme/theme1.xml": "156137ac2d7fae74e0286df47c4d1c75e65d5ef1455ff74c4d46176aef06fe56",
+      "xl/worksheets/sheet5.xml": "01ef030edde8b3be7408a50759e50530b39b13158d2a25ab24e6677955605bb2",
+      "xl/worksheets/sheet6.xml": "dd1b5fb830b894638198cc54c3956424f5eae117a42852e173ec167e9928175d",
+      "xl/worksheets/sheet7.xml": "cb0fd91fec75beee5f407a95ff787da33d5d3bad102b20618ed6b32f8bcda0ab",
+      "xl/styles.xml": "a616e7c691cfeeaa09d4827a11b27fa95942b44c478d08492b269c0140dbe778",
+      "docProps/core.xml": "aeedd46b3766597a8c6de216c0c398783138276d2a6f5bed0c813c695dee99bf",
+      "xl/calcChain.xml": "db823f5266d61e3da8934bff1cc694d9ab0768685dc0c88a2dea00ac90a1bbac",
+      "xl/comments1.xml": "2679a8d2f251df442ab644f4836ef5c0cf8cce26defbd5083d3a9633e41c7c95",
+      "docProps/app.xml": "44e4526911b8636fb55eb62da7a04fe04cb84237d918141ff18662885ef85fd1"
+    },
+    "externalRelationshipCount": 0,
+    "sheets": [
+      {
+        "name": "Read Me",
+        "state": "visible",
+        "part": "xl/worksheets/sheet1.xml",
+        "dimension": "A1:F50",
+        "view": "guidance",
+        "scope": "authenticated-guidance",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Purpose"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "RD Student Origin",
+        "state": "visible",
+        "part": "xl/worksheets/sheet2.xml",
+        "dimension": "A1:P504",
+        "view": "mixed",
+        "scope": "trusted-identity-mapping-required",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "USN"
+          },
+          {
+            "address": "B4",
+            "label": "Programme"
+          },
+          {
+            "address": "C4",
+            "label": "Level (UG/PG/PhD)"
+          },
+          {
+            "address": "D4",
+            "label": "Year of Study "
+          },
+          {
+            "address": "E4",
+            "label": "Semester"
+          },
+          {
+            "address": "F4",
+            "label": "Origin category (Indian/Foreign)"
+          },
+          {
+            "address": "G4",
+            "label": "Name of the State/UT (Indian students)"
+          },
+          {
+            "address": "H4",
+            "label": "Name of the Country (foreign students)"
+          },
+          {
+            "address": "I4",
+            "label": "Basis/source for origin classification"
+          },
+          {
+            "address": "J4",
+            "label": "Document Reference"
+          },
+          {
+            "address": "L4",
+            "label": "RD calculations"
+          }
+        ],
+        "formulaCount": 6
+      },
+      {
+        "name": "WD Student Gender",
+        "state": "visible",
+        "part": "xl/worksheets/sheet3.xml",
+        "dimension": "A1:J498",
+        "view": "mixed",
+        "scope": "trusted-identity-mapping-required",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "USN"
+          },
+          {
+            "address": "B4",
+            "label": "Programme"
+          },
+          {
+            "address": "C4",
+            "label": "Level (UG/PG/PhD)"
+          },
+          {
+            "address": "D4",
+            "label": "Year of Study"
+          },
+          {
+            "address": "E4",
+            "label": "Semester "
+          },
+          {
+            "address": "F4",
+            "label": "Gender as recorded in official MIS"
+          },
+          {
+            "address": "G4",
+            "label": "Source / report reference"
+          },
+          {
+            "address": "I4",
+            "label": "WD student calculations"
+          }
+        ],
+        "formulaCount": 4
+      },
+      {
+        "name": "WD Faculty Leadership",
+        "state": "visible",
+        "part": "xl/worksheets/sheet4.xml",
+        "dimension": "A1:K56",
+        "view": "mixed",
+        "scope": "verified-department-and-category-assignment",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Faculty ID "
+          },
+          {
+            "address": "B4",
+            "label": "Department"
+          },
+          {
+            "address": "C4",
+            "label": "Appointment category"
+          },
+          {
+            "address": "D4",
+            "label": "Gender as recorded in HR"
+          },
+          {
+            "address": "E4",
+            "label": "Included in faculty denominator? (Yes/No)"
+          },
+          {
+            "address": "F4",
+            "label": "Senior administrative role (if any)"
+          },
+          {
+            "address": "G4",
+            "label": "Role effective date / period"
+          },
+          {
+            "address": "H4",
+            "label": "HR source / order reference"
+          },
+          {
+            "address": "J4",
+            "label": "WD faculty calculations"
+          }
+        ],
+        "formulaCount": 5
+      },
+      {
+        "name": "ESCS Fee Reimbursement",
+        "state": "visible",
+        "part": "xl/worksheets/sheet5.xml",
+        "dimension": "A1:O878",
+        "view": "mixed",
+        "scope": "trusted-identity-mapping-required",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Student ID (masked)"
+          },
+          {
+            "address": "B4",
+            "label": "Programme"
+          },
+          {
+            "address": "C4",
+            "label": "Academic year"
+          },
+          {
+            "address": "D4",
+            "label": "UG year of Study"
+          },
+          {
+            "address": "E4",
+            "label": "Annual tuition fee (₹)"
+          },
+          {
+            "address": "F4",
+            "label": "Institution tuition reimbursement (₹)"
+          },
+          {
+            "address": "G4",
+            "label": "Reimbursement type"
+          },
+          {
+            "address": "H4",
+            "label": "Full tuition reimbursed by institution? (Yes/No)"
+          },
+          {
+            "address": "I4",
+            "label": "Approval / scholarship order reference"
+          },
+          {
+            "address": "J4",
+            "label": "Accounts / student MIS source"
+          },
+          {
+            "address": "L4",
+            "label": "ESCS calculations"
+          }
+        ],
+        "formulaCount": 3
+      },
+      {
+        "name": "PCS Facilities Checklist",
+        "state": "visible",
+        "part": "xl/worksheets/sheet6.xml",
+        "dimension": "A1:N17",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Facility / accessibility provision"
+          },
+          {
+            "address": "C4",
+            "label": "What to verify / expected evidence"
+          },
+          {
+            "address": "D4",
+            "label": "Applicable? (Yes/No)"
+          },
+          {
+            "address": "E4",
+            "label": "Available & functional? (Yes/No/Partial)"
+          },
+          {
+            "address": "F4",
+            "label": "Location / coverage"
+          },
+          {
+            "address": "G4",
+            "label": "Evidence reference / file name"
+          },
+          {
+            "address": "H4",
+            "label": "Verification date & verifier"
+          },
+          {
+            "address": "I4",
+            "label": "Remarks / corrective action"
+          },
+          {
+            "address": "K4",
+            "label": "PCS checklist calculation"
+          }
+        ],
+        "formulaCount": 5
+      },
+      {
+        "name": "OI Summary",
+        "state": "visible",
+        "part": "xl/worksheets/sheet7.xml",
+        "dimension": "A1:F29",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Component / indicator"
+          },
+          {
+            "address": "B4",
+            "label": "Raw value / ratio"
+          },
+          {
+            "address": "C4",
+            "label": "Score (marks)"
+          },
+          {
+            "address": "D4",
+            "label": "Method / validation note"
+          }
+        ],
+        "formulaCount": 13
+      }
+    ]
+  },
+  {
+    "code": "PR",
+    "path": "References/Excels/5. NIRF_Engineering_PR_Perception_Data_Collection.xlsx",
+    "sha256": "67d9352ea2ac6fc96ac0eec69d634b774f928ceb2498c3c87a767b42ea83f6b2",
+    "parts": {
+      "[Content_Types].xml": "3fd29dd87a4af0c4240deb87909119c7cb94bfac6363ba2e8fcb1e22eb502ed0",
+      "_rels/.rels": "73e5a29f48d5ab979eeda062493bc7e679265c1344ef936978b8becec5549497",
+      "xl/_rels/workbook.xml.rels": "cba88cc6c179af47ac5f375796dfa0d25cd299ea284b82c1a386db7fc454c342",
+      "xl/workbook.xml": "dbdfb0f65a7f00b8509ebcd9fdd2d8483b2379806ad9e9d3884730bdd399b221",
+      "xl/worksheets/sheet4.xml": "2fe60d5edf8c6984b134efbd1a7b27a12987e8f06ed36250d11df7cb1152d8a7",
+      "xl/worksheets/sheet3.xml": "9c13cc029c9682525b5489a9d765778b664cac3f6235227d9189740805cdd93f",
+      "xl/worksheets/sheet2.xml": "a0b87e561dff00b1220e131f99b531bb127110fcdc9d34e6420ab32273d4f9fd",
+      "xl/worksheets/_rels/sheet2.xml.rels": "52c3b6f34be8a005c516a9bed1dc8c64c063dc2cf694346d80af1d8a7e4d652b",
+      "xl/worksheets/_rels/sheet3.xml.rels": "aec931d619db68d27e20518a7e9aa471fedbc00dae2a6157dcb43db4bfd3f31b",
+      "xl/worksheets/_rels/sheet4.xml.rels": "b4608469e3a732837b54a8be798bb4b2dec75118a40a2ff387b1df2795bd3681",
+      "xl/worksheets/_rels/sheet7.xml.rels": "cc4ba0953bf6629efb45791edf90d7dd77ce05e0beab835c3d7fe3603422fe6c",
+      "xl/drawings/vmlDrawing1.vml": "6210d08e1346e968b05154df7f916e196dfcf731cb2a05939c13586e9c2a31f1",
+      "xl/worksheets/sheet1.xml": "c3070d20e5c817030647e2163d161d83418a7dc48aeb6fd373a4eee0615b8bd8",
+      "xl/styles.xml": "a33a7cfb633cdcc60f723fa368c7689e25cfa19a0f529c30c90cf4ec8ac15a57",
+      "xl/sharedStrings.xml": "527ee8ef0383e6b9f19be21b446452e6f7ea29c199ad061ec8ec2def6b8b4963",
+      "xl/theme/theme1.xml": "156137ac2d7fae74e0286df47c4d1c75e65d5ef1455ff74c4d46176aef06fe56",
+      "xl/worksheets/sheet7.xml": "f3b1a1d39eb946006f6542731286fac053c715d3607b230658fd7a6a94cc6c80",
+      "xl/worksheets/sheet5.xml": "746540c0fa880d1efb8a5743c1495153879293f55950699b5e3f96c54e037e45",
+      "xl/worksheets/sheet6.xml": "7dba3737f4d34c08d3f7e0ea3a26a9b39204e7830a1b8b538d1d62db4fcbb890",
+      "xl/comments1.xml": "568d4327a7b08273f730a3b0a6e477e804ed34d41bb6d93ad5e407383f55f43a",
+      "xl/printerSettings/printerSettings1.bin": "6679a3470cb2db04338494b35cf63b9c4c2216d82621026b4065bca162bdd90a",
+      "docProps/core.xml": "2538a323d8688b59fdd716fc4fa63edaeb232944c1922029af381cd269d2a3df",
+      "xl/calcChain.xml": "750c7855c00dd07331e93429d10144a209e39a0e25985098a569823cb113f936",
+      "docProps/app.xml": "81a01db1e75bdbd9da2421c28fa0155bc397f510f0adfddd4e2f8f07321a3d70"
+    },
+    "externalRelationshipCount": 13,
+    "sheets": [
+      {
+        "name": "Read Me",
+        "state": "visible",
+        "part": "xl/worksheets/sheet1.xml",
+        "dimension": "A1:E33",
+        "view": "guidance",
+        "scope": "authenticated-guidance",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Worksheet"
+          },
+          {
+            "address": "B4",
+            "label": "Suggested owner"
+          },
+          {
+            "address": "C4",
+            "label": "Purpose / data to maintain"
+          },
+          {
+            "address": "D4",
+            "label": "Key control"
+          },
+          {
+            "address": "E4",
+            "label": "Output"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Stakeholder Universe",
+        "state": "visible",
+        "part": "xl/worksheets/sheet2.xml",
+        "dimension": "A1:M504",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Stakeholder ID"
+          },
+          {
+            "address": "B4",
+            "label": "Stakeholder category"
+          },
+          {
+            "address": "C4",
+            "label": "Name"
+          },
+          {
+            "address": "D4",
+            "label": "Designation / role"
+          },
+          {
+            "address": "E4",
+            "label": "Organisation / institution"
+          },
+          {
+            "address": "F4",
+            "label": "Sector / discipline"
+          },
+          {
+            "address": "G4",
+            "label": "Region / state / country"
+          },
+          {
+            "address": "H4",
+            "label": "Organisation type"
+          },
+          {
+            "address": "I4",
+            "label": "Professional relevance / relationship"
+          },
+          {
+            "address": "J4",
+            "label": "Official work email / contact"
+          },
+          {
+            "address": "K4",
+            "label": "Source of contact"
+          },
+          {
+            "address": "L4",
+            "label": "Last verified date"
+          },
+          {
+            "address": "M4",
+            "label": "Status / notes"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Employer Professional Contacts",
+        "state": "visible",
+        "part": "xl/worksheets/sheet3.xml",
+        "dimension": "A1:L304",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Contact ID"
+          },
+          {
+            "address": "B4",
+            "label": "Organisation"
+          },
+          {
+            "address": "C4",
+            "label": "Name"
+          },
+          {
+            "address": "D4",
+            "label": "Designation"
+          },
+          {
+            "address": "E4",
+            "label": "Sector / industry"
+          },
+          {
+            "address": "F4",
+            "label": "Organisation type"
+          },
+          {
+            "address": "G4",
+            "label": "Region"
+          },
+          {
+            "address": "H4",
+            "label": "Role in recruitment / professional practice"
+          },
+          {
+            "address": "I4",
+            "label": "Relationship basis / source"
+          },
+          {
+            "address": "J4",
+            "label": "Official work contact"
+          },
+          {
+            "address": "K4",
+            "label": "Last interaction date"
+          },
+          {
+            "address": "L4",
+            "label": "Verification status"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Academic Peer Contacts",
+        "state": "visible",
+        "part": "xl/worksheets/sheet4.xml",
+        "dimension": "A1:L304",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Contact ID"
+          },
+          {
+            "address": "B4",
+            "label": "Name"
+          },
+          {
+            "address": "C4",
+            "label": "Designation / academic role"
+          },
+          {
+            "address": "D4",
+            "label": "Institution"
+          },
+          {
+            "address": "E4",
+            "label": "Department / discipline"
+          },
+          {
+            "address": "F4",
+            "label": "Institution type"
+          },
+          {
+            "address": "G4",
+            "label": "Region / state / country"
+          },
+          {
+            "address": "H4",
+            "label": "Academic / research expertise"
+          },
+          {
+            "address": "I4",
+            "label": "Professional basis / source"
+          },
+          {
+            "address": "J4",
+            "label": "Official work contact"
+          },
+          {
+            "address": "K4",
+            "label": "Last verified date"
+          },
+          {
+            "address": "L4",
+            "label": "Status"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Update Verification Log",
+        "state": "visible",
+        "part": "xl/worksheets/sheet5.xml",
+        "dimension": "A1:I204",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Review ID"
+          },
+          {
+            "address": "B4",
+            "label": "Review date"
+          },
+          {
+            "address": "C4",
+            "label": "Reviewer"
+          },
+          {
+            "address": "D4",
+            "label": "Stakeholder ID"
+          },
+          {
+            "address": "E4",
+            "label": "Action (Add/Verify/Update/Deactivate)"
+          },
+          {
+            "address": "F4",
+            "label": "Field(s) checked / changed"
+          },
+          {
+            "address": "G4",
+            "label": "Verification source"
+          },
+          {
+            "address": "H4",
+            "label": "Next review due"
+          },
+          {
+            "address": "I4",
+            "label": "Remarks / approval"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "Survey Readiness Evidence",
+        "state": "visible",
+        "part": "xl/worksheets/sheet6.xml",
+        "dimension": "A1:I14",
+        "view": "mixed",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Sl. No."
+          },
+          {
+            "address": "B4",
+            "label": "Information area"
+          },
+          {
+            "address": "C4",
+            "label": "Factual information / claim to be verified"
+          },
+          {
+            "address": "D4",
+            "label": "Responsible section"
+          },
+          {
+            "address": "E4",
+            "label": "Evidence / document reference"
+          },
+          {
+            "address": "F4",
+            "label": "Last updated"
+          },
+          {
+            "address": "G4",
+            "label": "Verified by"
+          },
+          {
+            "address": "H4",
+            "label": "Verification date"
+          },
+          {
+            "address": "I4",
+            "label": "Remarks"
+          }
+        ],
+        "formulaCount": 0
+      },
+      {
+        "name": "PR Summary",
+        "state": "visible",
+        "part": "xl/worksheets/sheet7.xml",
+        "dimension": "A1:D27",
+        "view": "analytics",
+        "scope": "institutional",
+        "headers": [
+          {
+            "address": "A4",
+            "label": "Coverage indicator"
+          },
+          {
+            "address": "B4",
+            "label": "Count"
+          },
+          {
+            "address": "C4",
+            "label": "Target / review standard"
+          },
+          {
+            "address": "D4",
+            "label": "Interpretation / action"
+          }
+        ],
+        "formulaCount": 10
+      }
+    ]
+  }
+]

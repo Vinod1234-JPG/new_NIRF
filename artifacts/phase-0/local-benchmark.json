@@ -1,0 +1,32 @@
+[
+  {
+    "module": "TLR",
+    "seconds": 0.098141,
+    "runtime": "local Python, NOT Supabase Edge",
+    "bytes": 76127
+  },
+  {
+    "module": "RP",
+    "seconds": 0.235816,
+    "runtime": "local Python, NOT Supabase Edge",
+    "bytes": 78976
+  },
+  {
+    "module": "GO",
+    "seconds": 0.313335,
+    "runtime": "local Python, NOT Supabase Edge",
+    "bytes": 101664
+  },
+  {
+    "module": "OI",
+    "seconds": 9.20104,
+    "runtime": "local Python, NOT Supabase Edge",
+    "bytes": 89260
+  },
+  {
+    "module": "PR",
+    "seconds": 24.573721,
+    "runtime": "local Python, NOT Supabase Edge",
+    "bytes": 60334
+  }
+]

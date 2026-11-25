@@ -1,0 +1,189 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+html[data-palette="forest"] {
+  --bg-app: #F2F4F3;
+  --bg-card: #FFFFFF;
+  --background: #F2F4F3;
+  --foreground: #121926;
+  --border-light: #E8ECE9;
+  --border-subtle: #F0F2F1;
+  --brand-50: #F0F7F4;
+  --brand-100: #E6F3EE;
+  --brand-200: #C0D9CD;
+  --brand-300: #95C0AD;
+  --brand-400: #64A188;
+  --brand-500: #3F846B;
+  --brand-600: #1E7E5F;
+  --brand-700: #17634B;
+  --brand-800: #114A38;
+  --brand-900: #0C3628;
+  --brand-950: #07241A;
+  --ring: #114A38;
+}
+
+/* Configurable Institutional Navy & Teal Preset (Developer Console selectable) */
+html[data-palette="navy"] {
+  --bg-app: #F2F5F8;
+  --bg-card: #FFFFFF;
+  --background: #F2F5F8;
+  --foreground: #121926;
+  --border-light: #DDE5EE;
+  --border-subtle: #EEF2F6;
+  --brand-50: #EEF5F7;
+  --brand-100: #DCEBEF;
+  --brand-200: #B3D4DE;
+  --brand-300: #7CB6C7;
+  --brand-400: #3B97AD;
+  --brand-500: #148296;
+  --brand-600: #087F82;
+  --brand-700: #1B3B5E;
+  --brand-800: #14283F;
+  --brand-900: #0D1D30;
+  --brand-950: #07111D;
+  --ring: #14283F;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Noto Sans", sans-serif;
+  background-color: var(--bg-app);
+  color: #121926;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-jetbrains), "JetBrains Mono", monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible Focus Indicators (WCAG 2.2 AA) */
+:focus-visible {
+  outline: 2px solid var(--brand-800);
+  outline-offset: 2px;
+}
+
+/* Skip to main content link */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--brand-800);
+  color: #ffffff;
+  padding: 0.75rem 1.25rem;
+  font-weight: 700;
+  border-radius: 0 0 12px 0;
+}
+.skip-link:focus {
+  left: 0;
+}
+
+/* Custom Donezo Enterprise Card styling */
+.donezo-card {
+  background: var(--bg-card);
+  border-radius: 1.25rem;
+  border: 1px solid var(--border-light);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.02);
+  transition: border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.donezo-card-hover:hover {
+  border-color: var(--brand-200);
+  box-shadow: 0 6px 24px rgba(17, 74, 56, 0.08);
+  transform: translateY(-1px);
+}
+
+/* Independent horizontal table scroll container */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Pillar Badges */
+.badge-tlr {
+  background-color: #E0F2FE;
+  color: #075985;
+  border: 1px solid #BAE6FD;
+}
+.badge-rp {
+  background-color: #EDE9FE;
+  color: #5B21B6;
+  border: 1px solid #DDD6FE;
+}
+.badge-go {
+  background-color: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+.badge-oi {
+  background-color: #D1FAE5;
+  color: #065F46;
+  border: 1px solid #A7F3D0;
+}
+.badge-pr {
+  background-color: #FFE4E6;
+  color: #9F1239;
+  border: 1px solid #FECDD3;
+}
+
+/* Diagonal stripes for chart empty tracks */
+.bg-striped-pattern {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--border-light),
+    var(--border-light) 6px,
+    var(--bg-app) 6px,
+    var(--bg-app) 12px
+  );
+}
+
+/* Respect reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}

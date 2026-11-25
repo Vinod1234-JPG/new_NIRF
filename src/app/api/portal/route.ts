@@ -1,0 +1,289 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { identity, sameOrigin } from "@/features/portal/server";
+import { categoryById, recordSchema } from "@/features/portal/model";
+
+export const dynamic = "force-dynamic";
+const uuid = z.string().uuid();
+const fail = (message: string, status = 400) =>
+  NextResponse.json({ error: message }, { status });
+
+export async function GET(request: Request) {
+  try {
+    const { client, user, membership, backendConfigured, error } = await identity();
+    const url = new URL(request.url);
+    const action = url.searchParams.get("action") || "session";
+
+    if (action === "session") {
+      return NextResponse.json(
+        {
+          membership,
+          email: user?.email ?? null,
+          backendConfigured,
+          error,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (!client || !membership) {
+      return fail(error || "Sign in required", backendConfigured ? 401 : 503);
+    }
+
+    const cycle = url.searchParams.get("cycle") || null;
+    const department = url.searchParams.get("department") || null;
+    if (
+      (cycle && !uuid.safeParse(cycle).success) ||
+      (department && !uuid.safeParse(department).success)
+    ) {
+      return fail("Invalid filter");
+    }
+
+    if (action === "bootstrap") {
+      const [departments, cycles, config, assignments] = await Promise.all([
+        client.from("nirf_departments").select("id,code,name").order("name"),
+        client
+          .from("nirf_cycles")
+          .select("id,name,year")
+          .order("year", { ascending: false }),
+        client
+          .from("nirf_config")
+          .select("id,value,created_at")
+          .order("id", { ascending: false })
+          .limit(20),
+        client.from("nirf_assignments").select("user_id,category_id"),
+      ]);
+
+      if (
+        departments.error ||
+        cycles.error ||
+        config.error ||
+        assignments.error
+      ) {
+        return fail(
+          "The portal database is not ready. Apply the dashboard migrations to your Supabase project.",
+          503
+        );
+      }
+
+      return NextResponse.json({
+        departments: departments.data,
+        cycles: cycles.data,
+        config: config.data[0] || null,
+        configHistory: config.data,
+        assignments: assignments.data,
+      });
+    }
+
+    if (action === "overview") {
+      if (membership.role === "developer") {
+        return NextResponse.json({ data: [] });
+      }
+      const result = await client.rpc("nirf_overview", {
+        p_cycle: cycle,
+        p_department: department,
+      });
+      return result.error
+        ? fail("Unable to load scoped analytics. Check database setup.", 503)
+        : NextResponse.json({ data: result.data });
+    }
+
+    if (action === "records") {
+      if (membership.role === "developer") {
+        return fail("Developer has no default access to institutional records.", 403);
+      }
+      const category = url.searchParams.get("category") || "";
+      if (!categoryById(category)) return fail("Unknown category", 404);
+      const page = Math.max(
+        0,
+        Math.min(10000, Number(url.searchParams.get("page")) || 0)
+      );
+      let query = client
+        .from("nirf_records")
+        .select("*", { count: "exact" })
+        .eq("category_id", category);
+      query =
+        url.searchParams.get("archived") === "true"
+          ? query.not("deleted_at", "is", null)
+          : query.is("deleted_at", null);
+      if (cycle) query = query.eq("cycle_id", cycle);
+      if (department) query = query.eq("department_id", department);
+      const search = (url.searchParams.get("search") || "").slice(0, 120);
+      if (search)
+        query = query.ilike(
+          "values::text",
+          "%" + search.replace(/[%_]/g, "") + "%"
+        );
+      const result = await query
+        .order("updated_at", { ascending: false })
+        .range(page * 20, page * 20 + 19);
+      return result.error
+        ? fail("Records could not be loaded.", 503)
+        : NextResponse.json({ data: result.data, total: result.count });
+    }
+
+    if (action === "audit") {
+      let query = client
+        .from("nirf_audit")
+        .select(
+          "id,actor_id,actor_role,department_id,category_id,record_id,action,created_at,revision",
+          { count: "exact" }
+        );
+      const page = Math.max(0, Number(url.searchParams.get("page")) || 0);
+      if (department) query = query.eq("department_id", department);
+      const result = await query
+        .order("created_at", { ascending: false })
+        .range(page * 20, page * 20 + 19);
+      return result.error
+        ? fail("Activity could not be loaded.", 503)
+        : NextResponse.json({ data: result.data, total: result.count });
+    }
+
+    if (action === "evidence") {
+      if (membership.role === "developer") {
+        return fail("Developer cannot inspect institutional evidence.", 403);
+      }
+      const result = await client
+        .from("nirf_evidence")
+        .select("id,record_id,name,storage_path,created_by,created_at")
+        .order("created_at", { ascending: false })
+        .limit(100);
+      return result.error
+        ? fail("Supporting evidence could not be loaded.", 503)
+        : NextResponse.json({ data: result.data });
+    }
+
+    if (action === "members") {
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
+        return fail("User administration is not permitted.", 403);
+      }
+      const result = await client
+        .from("nirf_memberships")
+        .select("*")
+        .order("full_name");
+      return result.error
+        ? fail("Accounts could not be loaded.", 503)
+        : NextResponse.json({ data: result.data });
+    }
+
+    if (action === "config-history") {
+      if (membership.role !== "developer") {
+        return fail("Developer access required.", 403);
+      }
+      const result = await client
+        .from("nirf_config")
+        .select("*")
+        .order("id", { ascending: false })
+        .limit(50);
+      return result.error
+        ? fail("Configuration history unavailable.", 503)
+        : NextResponse.json({ data: result.data });
+    }
+
+    if (action === "distribution") {
+      if (membership.role === "developer") {
+        return fail("Developer cannot query record distributions.", 403);
+      }
+      const category = categoryById(url.searchParams.get("category") || "");
+      const field = url.searchParams.get("field");
+      if (
+        !category ||
+        !category.fields.some(
+          (f) =>
+            f.key === field &&
+            !/name|contact|email|salary|usn|id|scholar/i.test(f.label)
+        )
+      ) {
+        return fail("This field cannot be used as a distribution.");
+      }
+      const result = await client.rpc("nirf_distribution", {
+        p_category: category.id,
+        p_cycle: cycle,
+        p_department: department,
+        p_field: field,
+      });
+      return result.error
+        ? fail("Distribution unavailable.", 503)
+        : NextResponse.json({ data: result.data });
+    }
+
+    return fail("Unknown operation", 404);
+  } catch {
+    return fail("The data service is unavailable. Please retry.", 503);
+  }
+}
+
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) return fail("Cross-origin write denied", 403);
+  try {
+    const { client, membership, backendConfigured, error } = await identity();
+    if (!client || !membership) {
+      return fail(error || "Sign in required", backendConfigured ? 401 : 503);
+    }
+
+    const body = await request.json();
+
+    if (body.action === "save") {
+      const category = categoryById(body.category);
+      if (!category) return fail("Unknown category");
+      const values = recordSchema(category).safeParse(body.values);
+      if (!values.success) return fail(values.error.issues[0].message);
+      if (!uuid.safeParse(body.cycle).success)
+        return fail("Choose an assessment cycle.");
+      if (body.id && !uuid.safeParse(body.id).success)
+        return fail("Invalid record");
+      if (body.id && (!Number.isInteger(body.revision) || body.revision < 1))
+        return fail("A current revision is required.");
+      if (body.department && !uuid.safeParse(body.department).success)
+        return fail("Choose a valid department.");
+
+      const result = await client.rpc("nirf_save_record", {
+        p_category: category.id,
+        p_cycle: body.cycle,
+        p_department: body.department || null,
+        p_values: values.data,
+        p_id: body.id || null,
+        p_revision: body.revision || null,
+        p_delete: body.deleted === true,
+      });
+
+      if (result.error) {
+        return fail(
+          result.error.message.includes("Revision conflict")
+            ? "This record changed since you opened it. Close and reload before saving."
+            : "The record could not be saved. Check your access, department and source values.",
+          409
+        );
+      }
+      return NextResponse.json({ data: result.data });
+    }
+
+    if (
+      [
+        "department.create",
+        "cycle.create",
+        "config.publish",
+        "assignment.set",
+        "member.disable",
+      ].includes(body.action)
+    ) {
+      const result = await client.rpc("nirf_admin_action", {
+        p_action: body.action,
+        p_data: body.data,
+      });
+      return result.error
+        ? fail(
+            "The operation was rejected. Check your permission and field values.",
+            403
+          )
+        : NextResponse.json({ ok: true });
+    }
+
+    return fail("Unknown operation", 404);
+  } catch {
+    return fail(
+      "Unable to complete the operation. No success has been confirmed.",
+      503
+    );
+  }
+}

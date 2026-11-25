@@ -1,0 +1,3427 @@
+{
+  "modules": [
+    {
+      "code": "TLR",
+      "name": "Teaching, Learning & Resources",
+      "description": "The people and resources behind academic excellence.",
+      "weight": 30,
+      "filename": "1. NIRF_Engineering_Consolidated_TLR_Data_Collection.xlsx",
+      "sha256": "0c49028ca082a1af2f41ebbb4798978efe04eae3fd1f35c9a4e640d57daaee2b",
+      "count": 7
+    },
+    {
+      "code": "RP",
+      "name": "Research & Professional Practice",
+      "description": "Discover the institution’s research contribution.",
+      "weight": 30,
+      "filename": "2. NIRF_Engineering_RP_Research_Professional_Practice_Data_Collection.xlsx",
+      "sha256": "e979e357e7b2e302b92f15ab1ff4f7895e88c1127dd23a79e0ad7a8add4243e8",
+      "count": 9
+    },
+    {
+      "code": "GO",
+      "name": "Graduation Outcomes",
+      "description": "Understand student progress beyond the classroom.",
+      "weight": 20,
+      "filename": "3. NIRF_Engineering_GO_Graduation_Outcome_Data_Collection.xlsx",
+      "sha256": "ef39d17a9b43ee6b33bb6d342b814721badfbb17ce39beb7af1119456e8faf97",
+      "count": 6
+    },
+    {
+      "code": "OI",
+      "name": "Outreach & Inclusivity",
+      "description": "Measure participation, access and opportunity.",
+      "weight": 10,
+      "filename": "4. NIRF_Engineering_OI_Outreach_Inclusivity_Data_Collection.xlsx",
+      "sha256": "6f3d214a124cea0e333108de3a96343aff4770215b69b99502b2d63558e1782d",
+      "count": 7
+    },
+    {
+      "code": "PR",
+      "name": "Perception",
+      "description": "Maintain institutional relationships and survey readiness.",
+      "weight": 10,
+      "filename": "5. NIRF_Engineering_PR_Perception_Data_Collection.xlsx",
+      "sha256": "67d9352ea2ac6fc96ac0eec69d634b774f928ceb2498c3c87a767b42ea83f6b2",
+      "count": 7
+    }
+  ],
+  "categories": [
+    {
+      "id": "tlr-read-me",
+      "module": "TLR",
+      "name": "Read Me",
+      "description": "Institution-wide workbook | TLR = SS (20) + FSR (30) + FQE (20) + FRU (30) | For circulation to departments and central sections",
+      "view": "guidance",
+      "scope": "authenticated-guidance",
+      "dimension": "A1:D58",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Section",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "What to enter / responsibility",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Key control",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 54
+    },
+    {
+      "id": "tlr-ss-ug-pg-data",
+      "module": "TLR",
+      "name": "SS UG-PG Data",
+      "description": "One row per distinct UG/PG programme. Enter approved intake and actual enrolled headcount across all years for the reporting academic year.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:N40",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Programme Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Programme Code",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Level (UG/PG)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Degree / Programme Type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Academic Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Approved Intake (NT)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Total Enrolled – All Years (NE)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Evidence Reference (DTE, VTU, AICTE Reference)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Data Compiler",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "HOD Verification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 36
+    },
+    {
+      "id": "tlr-ss-phd-data",
+      "module": "TLR",
+      "name": "SS PhD Data",
+      "description": "One row per doctoral scholar. Mark inclusion in Np only after applying the NIRF definition and approved cut-off for the relevant cycle.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:N250",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department / Research Centre",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Scholar Name / Unique ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Mode",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Research Programme / Discipline",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Date of Admission",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Admission Academic Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Status at Previous AY End",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Include in Np? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Data Compiler",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Research Coordinator Verification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 246
+    },
+    {
+      "id": "tlr-faculty-master",
+      "module": "TLR",
+      "name": "Faculty Master",
+      "description": "HR and departments jointly complete one row per faculty member. This single master register drives both FSR and FQE summary calculations; do not duplicate faculty across departments.",
+      "view": "mixed",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:X504",
+      "formulaCount": 500,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department (Administrative Mapping)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Faculty Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Employee ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Designation",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Appointment Type (Regular/Contract/Ad-hoc)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Full-time? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Date of Joining",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Date of Relieving",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Highest Qualification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Qualification Discipline",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Ph.D. or Equivalent? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "M.E./M.Tech.? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Taught Semester 1? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Taught Semester 2? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "P",
+          "label": "Academic Year Considered",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "Q",
+          "label": "Years of Experience at Cut-off",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "R",
+          "label": "FSR Eligible? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "S",
+          "label": "Include in FQE Actual Faculty? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "T",
+          "label": "Experience Band (Auto)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "U",
+          "label": "Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "V",
+          "label": "HR Verification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "W",
+          "label": "HOD Verification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "X",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 500
+    },
+    {
+      "id": "tlr-fsr-denominator-locked",
+      "module": "TLR",
+      "name": "FSR Denominator_Locked",
+      "description": "N = NT + Np. Values are linked from the SS worksheets to avoid re-entry and inconsistent totals.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:D9",
+      "formulaCount": 3,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Value",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Source / calculation",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Verification / remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 5
+    },
+    {
+      "id": "tlr-fru-data",
+      "module": "TLR",
+      "name": "FRU Data",
+      "description": "Accounts/Finance section to provide engineering-discipline-only figures for the previous three financial years. Enter audited/verified values in INR.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:H17",
+      "formulaCount": 9,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Financial Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Capital Expenditure (INR) – eligible engineering discipline",
+          "type": "number",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Exclude new-building construction? (Confirmed Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Operational / Recurring Expenditure (INR) – eligible engineering discipline",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Exclude hostel & allied-services maintenance? (Confirmed Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Engineering Student Count for Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Capital per Student (Formula)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Operational per Student (Formula)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        }
+      ],
+      "capacity": 13
+    },
+    {
+      "id": "tlr-tlr-dashboard",
+      "module": "TLR",
+      "name": "TLR Dashboard",
+      "description": "Live summary of SS, FSR, FQE and FRU primary data. Scores marked pending require official NIRF functions or institutional inputs.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:E33",
+      "formulaCount": 23,
+      "fields": [
+        {
+          "key": "A",
+          "label": "TLR Component",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Primary data / indicator",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Consolidated value",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Marks available",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Score / status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 29
+    },
+    {
+      "id": "rp-read-me",
+      "module": "RP",
+      "name": "Read Me",
+      "description": "Institution-wide primary-data collection workbook | RP = PU (35) + QP (40) + IPR (15) + FPPP (10)",
+      "view": "guidance",
+      "scope": "authenticated-guidance",
+      "dimension": "A1:D54",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component / item",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Data to be collected and responsibility",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Important control / evidence",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 50
+    },
+    {
+      "id": "rp-frq-faculty-base",
+      "module": "RP",
+      "name": "FRQ Faculty Base",
+      "description": "Complete centrally using the faculty and student bases accepted under the current NIRF methodology. FRQ = maximum of nominal faculty at 1:15 or available faculty.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:J7",
+      "formulaCount": 6,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Reporting Academic Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Total UG/PG/other student number used for FRQ (confirm definition)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG"
+          ],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Nominal faculty at 1:15 (students ÷ 15)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Available faculty count used by NIRF",
+          "type": "number",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "FRQ = MAX(nominal, available)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Faculty data source / reference of departmental Document",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Student data source / reference of Departmental Document",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "H",
+          "label": "Verified by",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Verification date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 3
+    },
+    {
+      "id": "rp-publications-pu",
+      "module": "RP",
+      "name": "Publications PU",
+      "description": "One row per publication. Use third-party source records and enter the weighted publication value only where the accepted source provides it.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:R1004",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Publication Title",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "DOI / Persistent Identifier",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Publication Type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Journal / Conference / Source (Name of the Journal?Conference/ Proceedings/ Book Title/ Publisher)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Authors (as published)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "MIT Mysore Author(s)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Publication Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Third-party Index / Database",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Third-party Record ID / URL (Scopus EID/ Direct Scopus record link, Accession Number / Direct WoS record link, DOI, Document ID/ Direct IEEE Xplore link)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "NIRF-Eligible Publication Weight (as per applicable methodology) (source-reported)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Included in P? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Retraction Status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Evidence / Source Export Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "P",
+          "label": "Verified by Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "Q",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "R",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 1000
+    },
+    {
+      "id": "rp-retractions",
+      "module": "RP",
+      "name": "Retractions",
+      "description": "Record each retracted publication once. Enter citation-count information for the QP reporting period in the Quality QP sheet.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:K74",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Publication Title",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "DOI / Identifier",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Original Publication Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Retraction Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Retraction Notice / Source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Included in Pret? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Third-party Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Verified by",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 70
+    },
+    {
+      "id": "rp-quality-qp",
+      "module": "RP",
+      "name": "Quality QP",
+      "description": "Enter institution-level third-party metrics for each of the previous three years. Follow the accepted source's definition of TOP25P and Cret.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:J13",
+      "formulaCount": 3,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Year / Reporting Period",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Total Citation Count (CC) – third-party source",
+          "type": "number",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Top 25 Percentile Citation Metric (TOP25P) – third-party source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Retracted Citation Count (Cret)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Source / Database",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Institution Profile / ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Data Retrieval Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Report / Export Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Verified by",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 9
+    },
+    {
+      "id": "rp-patents-ipr",
+      "module": "RP",
+      "name": "Patents IPR",
+      "description": "One row per patent family/application. Mark publication and grant events separately where they occurred in the previous three years.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:R54",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department / Research Centre",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Patent Title",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Application Number",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Publication Number",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Grant Number",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Inventor(s)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Patent Applicant / Assignee",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Filing Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Publication Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Grant Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Published in Previous 3 Years? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Granted in Previous 3 Years? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Patent Office / Jurisdiction",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Official Status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "P",
+          "label": "Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "Q",
+          "label": "Verified by",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "R",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 50
+    },
+    {
+      "id": "rp-research-funding",
+      "module": "RP",
+      "name": "Research Funding",
+      "description": "Record each eligible receipt transaction for the previous three financial years. Enter amounts actually received, not sanctioned or committed amounts.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:O24",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Name of the PI",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Project Title",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Funding Agency",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Sanction / Project ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Project Period",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Financial Year of Receipt",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Amount Actually Received (INR)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Receipt Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Bank / Ledger Voucher Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Funding Type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Verified by Accounts",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 20
+    },
+    {
+      "id": "rp-consultancy",
+      "module": "RP",
+      "name": "Consultancy",
+      "description": "Record each eligible consultancy receipt transaction for the previous three financial years. Enter amounts actually received, not contract value or billed amount.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:M24",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Consultant Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Consultancy Project / Assignment",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Client Organisation",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Agreement / Work Order ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Financial Year of Receipt",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Amount Actually Received (INR)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Receipt Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Bank / Ledger Voucher Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Verified by Accounts / Consultancy Cell",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 20
+    },
+    {
+      "id": "rp-rp-summary",
+      "module": "RP",
+      "name": "RP Summary",
+      "description": "Consolidated raw indicators and score inputs for RP = PU (35) + QP (40) + IPR (15) + FPPP (10). Apply only official NIRF normalization functions.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:E30",
+      "formulaCount": 16,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Indicator",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Consolidated value",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Marks available",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Calculation / status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 26
+    },
+    {
+      "id": "go-read-me",
+      "module": "GO",
+      "name": "Read Me",
+      "description": "Institution-wide data collection workbook | GO = GPH (40) + GUE (15) + GMS (25) + GPHD (20)",
+      "view": "guidance",
+      "scope": "authenticated-guidance",
+      "dimension": "A1:D40",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Data requirement / responsible section",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Important definition / control",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 36
+    },
+    {
+      "id": "go-gph-placement-higher-studies",
+      "module": "GO",
+      "name": "GPH Placement Higher Studies",
+      "description": "Enter one row per programme per graduating cohort for each of the previous three years. Use unique student headcounts and a consistent eligible graduating cohort denominator.",
+      "view": "mixed",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:O800",
+      "formulaCount": 1592,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Level (UG/PG)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Academic Year / Graduating Cohort",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Total Graduating Students (denominator)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Students Placed (unique headcount)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Placement % (Np)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Students Selected for Higher Studies (unique headcount)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Higher Studies % (Nhs)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Placement Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Higher Studies Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Verified by T&P / HOD",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 796
+    },
+    {
+      "id": "go-gue-exam-results",
+      "module": "GO",
+      "name": "GUE Exam Results",
+      "description": "Enter one row per programme and cohort/year for each of the previous three years. Count students passing within the stipulated programme duration.",
+      "view": "mixed",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:M74",
+      "formulaCount": 70,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Level (UG/PG)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Academic Year / Examination Cohort",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Approved Intake for Cohort",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "No. of Students Passing in Stipulated Time",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Pass Percentage (Ng)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Examination / Result Reference of VTU/ COE",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Verified by Exam Section",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "HOD Verification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 70
+    },
+    {
+      "id": "go-gms-median-salary",
+      "module": "GO",
+      "name": "GMS Median Salary",
+      "description": "Enter one row per eligible placed graduate for each of the previous three years. Use annual salary/CTC in INR and anonymised student identifiers. Restrict access to this sheet.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:N992",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Level (UG/PG)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Graduating Academic Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Student USN",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Employer",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Annual Salary / CTC (INR)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Salary Basis (Annual CTC / Other)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Placement Verified? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Offer / Appointment Evidence Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Verified by T&P",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 988
+    },
+    {
+      "id": "go-gphd-phd-graduates",
+      "module": "GO",
+      "name": "GPHD PhD Graduates",
+      "description": "Enter one row per Ph.D. degree awarded during the previous three years. Reconcile the list with approved Annual Reports and Convocation Reports.",
+      "view": "records",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:O74",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Research Centre",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Scholar Name ",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Scholar ID/ USN",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Research Area / Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Ph.D. Award Year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Date of Degree Award",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Included in Previous 3 Years? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Convocation / Annual Report Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "University / Awarding Authority",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "If Others, Specify University Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Verified by Research / Registrar",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "N",
+          "label": "Verification Date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "O",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 70
+    },
+    {
+      "id": "go-go-summary",
+      "module": "GO",
+      "name": "GO Summary",
+      "description": "Institutional consolidation | GO = GPH (40) + GUE (15) + GMS (25) + GPHD (20). Verify official reporting rules and conversion functions before sign-off.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:E22",
+      "formulaCount": 14,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Indicator",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Consolidated value",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Marks available",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Calculation / status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 18
+    },
+    {
+      "id": "oi-read-me",
+      "module": "OI",
+      "name": "Read Me",
+      "description": "Institutional primary-data collection workbook | OI = RD (30) + WD (30) + ESCS (20) + PCS (20) | Ranking weight: 0.10",
+      "view": "guidance",
+      "scope": "authenticated-guidance",
+      "dimension": "A1:F50",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Purpose",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 46
+    },
+    {
+      "id": "oi-rd-student-origin",
+      "module": "OI",
+      "name": "RD Student Origin",
+      "description": "One row per currently enrolled student in the applicable NIRF reference year. Use anonymised student IDs in the circulated workbook.",
+      "view": "mixed",
+      "scope": "trusted-identity-mapping-required",
+      "dimension": "A1:P504",
+      "formulaCount": 6,
+      "fields": [
+        {
+          "key": "A",
+          "label": "USN",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Level (UG/PG/PhD)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG",
+            "PhD"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Year of Study ",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Semester",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Origin category (Indian/Foreign)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Name of the State/UT (Indian students)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Name of the Country (foreign students)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Basis/source for origin classification",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Document Reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 500
+    },
+    {
+      "id": "oi-wd-student-gender",
+      "module": "OI",
+      "name": "WD Student Gender",
+      "description": "One row per enrolled student for the same reference year used in RD.",
+      "view": "mixed",
+      "scope": "trusted-identity-mapping-required",
+      "dimension": "A1:J498",
+      "formulaCount": 4,
+      "fields": [
+        {
+          "key": "A",
+          "label": "USN",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Level (UG/PG/PhD)",
+          "type": "select",
+          "options": [
+            "UG",
+            "PG",
+            "PhD"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Year of Study",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Semester ",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Gender as recorded in official MIS",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Source / report reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 494
+    },
+    {
+      "id": "oi-wd-faculty-leadership",
+      "module": "OI",
+      "name": "WD Faculty Leadership",
+      "description": "Enter each faculty member once. Record leadership role separately to avoid counting the same person twice in the faculty denominator.",
+      "view": "mixed",
+      "scope": "verified-department-and-category-assignment",
+      "dimension": "A1:K56",
+      "formulaCount": 5,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Faculty ID ",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Department",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": true
+        },
+        {
+          "key": "C",
+          "label": "Appointment category",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Gender as recorded in HR",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Included in faculty denominator? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Senior administrative role (if any)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Role effective date / period",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "HR source / order reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 52
+    },
+    {
+      "id": "oi-escs-fee-reimbursement",
+      "module": "OI",
+      "name": "ESCS Fee Reimbursement",
+      "description": "One row per UG student. Count only students receiving full tuition-fee reimbursement from the institution, subject to current NIRF instructions.",
+      "view": "mixed",
+      "scope": "trusted-identity-mapping-required",
+      "dimension": "A1:O878",
+      "formulaCount": 3,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Student ID (masked)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Programme",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Academic year",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "UG year of Study",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Annual tuition fee (₹)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Institution tuition reimbursement (₹)",
+          "type": "number",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Reimbursement type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Full tuition reimbursed by institution? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Approval / scholarship order reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Accounts / student MIS source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 874
+    },
+    {
+      "id": "oi-pcs-facilities-checklist",
+      "module": "OI",
+      "name": "PCS Facilities Checklist",
+      "description": "Editable evidence checklist. Replace/add items to match the exact prescribed NIRF questionnaire for the applicable cycle.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:N17",
+      "formulaCount": 5,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Facility / accessibility provision",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "What to verify / expected evidence",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Applicable? (Yes/No)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Available & functional? (Yes/No/Partial)",
+          "type": "select",
+          "options": [
+            "Yes",
+            "No",
+            "Partial"
+          ],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Location / coverage",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Evidence reference / file name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Verification date & verifier",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Remarks / corrective action",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 13
+    },
+    {
+      "id": "oi-oi-summary",
+      "module": "OI",
+      "name": "OI Summary",
+      "description": "Review raw data outputs, validate against source records and enter official normalized component scores only where required.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:F29",
+      "formulaCount": 13,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Component / indicator",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Raw value / ratio",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Score (marks)",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Method / validation note",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 25
+    },
+    {
+      "id": "pr-read-me",
+      "module": "PR",
+      "name": "Read Me",
+      "description": "Institutional stakeholder intelligence and survey-readiness workbook | PR = 100 marks | Ranking weight = 0.10",
+      "view": "guidance",
+      "scope": "authenticated-guidance",
+      "dimension": "A1:E33",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Worksheet",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Suggested owner",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Purpose / data to maintain",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Key control",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Output",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 29
+    },
+    {
+      "id": "pr-stakeholder-universe",
+      "module": "PR",
+      "name": "Stakeholder Universe",
+      "description": "Master register for broad coverage across employers, professionals and academic peers.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:M504",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Stakeholder ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Stakeholder category",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Designation / role",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Organisation / institution",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Sector / discipline",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Region / state / country",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Organisation type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Professional relevance / relationship",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Official work email / contact",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Source of contact",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Last verified date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "M",
+          "label": "Status / notes",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 500
+    },
+    {
+      "id": "pr-employer-professional-contacts",
+      "module": "PR",
+      "name": "Employer Professional Contacts",
+      "description": "Detailed employer/professional register; one row per individual contact.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:L304",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Contact ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Organisation",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Designation",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Sector / industry",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Organisation type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Region",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Role in recruitment / professional practice",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Relationship basis / source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Official work contact",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Last interaction date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Verification status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 300
+    },
+    {
+      "id": "pr-academic-peer-contacts",
+      "module": "PR",
+      "name": "Academic Peer Contacts",
+      "description": "Academic contacts across institutions, disciplines and regions; one row per individual.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:L304",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Contact ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Name",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Designation / academic role",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Institution",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Department / discipline",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Institution type",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Region / state / country",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Academic / research expertise",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Professional basis / source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "J",
+          "label": "Official work contact",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "K",
+          "label": "Last verified date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "L",
+          "label": "Status",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 300
+    },
+    {
+      "id": "pr-update-verification-log",
+      "module": "PR",
+      "name": "Update Verification Log",
+      "description": "Maintain a traceable record of stakeholder-list maintenance and data quality reviews.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:I204",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Review ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Review date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Reviewer",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Stakeholder ID",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Action (Add/Verify/Update/Deactivate)",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Field(s) checked / changed",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Verification source",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Next review due",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Remarks / approval",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 200
+    },
+    {
+      "id": "pr-survey-readiness-evidence",
+      "module": "PR",
+      "name": "Survey Readiness Evidence",
+      "description": "Factual institutional information and evidence that may support legitimate institutional communication.",
+      "view": "mixed",
+      "scope": "institutional",
+      "dimension": "A1:I14",
+      "formulaCount": 0,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Sl. No.",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Information area",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Factual information / claim to be verified",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Responsible section",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "E",
+          "label": "Evidence / document reference",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "F",
+          "label": "Last updated",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "G",
+          "label": "Verified by",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "H",
+          "label": "Verification date",
+          "type": "date",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "I",
+          "label": "Remarks",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 10
+    },
+    {
+      "id": "pr-pr-summary",
+      "module": "PR",
+      "name": "PR Summary",
+      "description": "Internal monitoring only. This sheet does not calculate the official NIRF perception score.",
+      "view": "analytics",
+      "scope": "institutional",
+      "dimension": "A1:D27",
+      "formulaCount": 10,
+      "fields": [
+        {
+          "key": "A",
+          "label": "Coverage indicator",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "B",
+          "label": "Count",
+          "type": "text",
+          "options": [],
+          "computed": true,
+          "department": false
+        },
+        {
+          "key": "C",
+          "label": "Target / review standard",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        },
+        {
+          "key": "D",
+          "label": "Interpretation / action",
+          "type": "text",
+          "options": [],
+          "computed": false,
+          "department": false
+        }
+      ],
+      "capacity": 23
+    }
+  ]
+}

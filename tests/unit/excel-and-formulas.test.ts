@@ -1,0 +1,131 @@
+import { describe, it, expect } from "vitest";
+import { MASTER_WORKBOOKS } from "@/features/workbooks/manifest-data";
+import { CalculationEngine, ModuleScores } from "@/formula-engine/calculation-engine";
+import { ExcelEngine } from "@/lib/excel/excel-engine";
+import ExcelJS from "exceljs";
+
+describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants", () => {
+  describe("Phase 07: 36 Worksheets & Manifest Integrity", () => {
+    it("MASTER_WORKBOOKS contains all 5 workbooks", () => {
+      expect(Object.keys(MASTER_WORKBOOKS)).toEqual(["TLR", "RP", "GO", "OI", "PR"]);
+    });
+
+    it("sheet counts match exact baseline across all 5 workbooks", () => {
+      expect(MASTER_WORKBOOKS.TLR.sheetCount).toBe(7);
+      expect(MASTER_WORKBOOKS.RP.sheetCount).toBe(9);
+      expect(MASTER_WORKBOOKS.GO.sheetCount).toBe(6);
+      expect(MASTER_WORKBOOKS.OI.sheetCount).toBe(7);
+      expect(MASTER_WORKBOOKS.PR.sheetCount).toBe(7);
+
+      const totalSheets = Object.values(MASTER_WORKBOOKS).reduce((acc, wb) => acc + wb.sheetCount, 0);
+      expect(totalSheets).toBe(36);
+    });
+
+    it("formula counts match exact baseline of 2,282 cells", () => {
+      expect(MASTER_WORKBOOKS.TLR.formulaCount).toBe(535);
+      expect(MASTER_WORKBOOKS.RP.formulaCount).toBe(25);
+      expect(MASTER_WORKBOOKS.GO.formulaCount).toBe(1676);
+      expect(MASTER_WORKBOOKS.OI.formulaCount).toBe(36);
+      expect(MASTER_WORKBOOKS.PR.formulaCount).toBe(10);
+
+      const totalFormulas = Object.values(MASTER_WORKBOOKS).reduce((acc, wb) => acc + wb.formulaCount, 0);
+      expect(totalFormulas).toBe(2282);
+    });
+  });
+
+  describe("Phase 08: Excel Import & Export Engine", () => {
+    it("staged import detects and rejects cross-department rows", async () => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Faculty Master");
+      ws.addRow(["ID", "Department", "Name"]);
+      ws.addRow(["Header 2", "", ""]);
+      ws.addRow(["Header 3", "", ""]);
+      ws.addRow(["1", "CSE", "Prof. Alice"]);
+      ws.addRow(["2", "ECE", "Prof. Bob"]); // Unauthorized for CSE coordinator!
+
+      const buf = await wb.xlsx.writeBuffer();
+      const result = await ExcelEngine.validateImport(buf, "TLR", "CSE");
+
+      expect(result.isValid).toBe(false);
+      expect(result.rejectedCount).toBe(1);
+      expect(result.addedCount).toBe(1);
+      expect(result.errors[0].message).toContain("Cross-department record detected (ECE)");
+    });
+
+    it("staged import passes when all rows belong to the authorized department", async () => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Faculty Master");
+      ws.addRow(["ID", "Department", "Name"]);
+      ws.addRow(["Header 2", "", ""]);
+      ws.addRow(["Header 3", "", ""]);
+      ws.addRow(["1", "CSE", "Prof. Alice"]);
+      ws.addRow(["2", "CSE", "Prof. Charlie"]);
+
+      const buf = await wb.xlsx.writeBuffer();
+      const result = await ExcelEngine.validateImport(buf, "TLR", "CSE");
+
+      expect(result.isValid).toBe(true);
+      expect(result.rejectedCount).toBe(0);
+      expect(result.addedCount).toBe(2);
+    });
+  });
+
+  describe("Phase 09: Formula Engine & Calculation Invariants", () => {
+    it("calculates accurate composite weighted NIRF score when all 5 components are present", () => {
+      const scores: ModuleScores = {
+        tlrScore: 80.0,
+        rpScore: 70.0,
+        goScore: 85.0,
+        oiScore: 60.0,
+        prScore: 75.0,
+      };
+
+      const result = CalculationEngine.calculateCompositeScore(scores);
+      expect(result.isCalculable).toBe(true);
+      expect(result.status).toBe("CALCULATED");
+      // 80*0.3 (24) + 70*0.3 (21) + 85*0.2 (17) + 60*0.1 (6) + 75*0.1 (7.5) = 75.5
+      expect(result.overallScore).toBe(75.5);
+      expect(result.breakdown.tlrWeighted).toBe(24);
+      expect(result.breakdown.rpWeighted).toBe(21);
+      expect(result.breakdown.goWeighted).toBe(17);
+      expect(result.breakdown.oiWeighted).toBe(6);
+      expect(result.breakdown.prWeighted).toBe(7.5);
+    });
+
+    it("does NOT fabricate zero when official scores are missing", () => {
+      const incompleteScores: ModuleScores = {
+        tlrScore: 80.0,
+        rpScore: 70.0,
+        goScore: 85.0,
+        oiScore: 60.0,
+        prScore: null, // PR survey pending
+      };
+
+      const result = CalculationEngine.calculateCompositeScore(incompleteScores);
+      expect(result.isCalculable).toBe(false);
+      expect(result.overallScore).toBeNull();
+      expect(result.status).toBe("PENDING_OFFICIAL_INPUTS");
+      expect(result.notice).toContain("pending verified component scores");
+    });
+
+    it("quarantines known circular defects in RP Summary and GO Summary", () => {
+      const rpC16 = CalculationEngine.evaluateQuarantinedFormula("RP_Summary_C16");
+      expect(rpC16.status).toBe("QUARANTINED_DEFECT");
+      expect(rpC16.error).toContain("circular self-reference");
+
+      const goC17 = CalculationEngine.evaluateQuarantinedFormula("GO_Summary_C17");
+      expect(goC17.status).toBe("QUARANTINED_DEFECT");
+      expect(goC17.error).toContain("circular self-reference");
+
+      const validCell = CalculationEngine.evaluateQuarantinedFormula("TLR_B5");
+      expect(validCell.status).toBe("VALID");
+    });
+
+    it("custom MEDIANIFS backend helper computes median of filtered criteria", () => {
+      const values = [300000, 450000, 600000, 800000, 1200000];
+      const criteria = [true, true, true, false, true]; // [300k, 450k, 600k, 1200k] -> median is (450k + 600k)/2 = 525k
+      const median = CalculationEngine.calculateMedianIfs(values, criteria);
+      expect(median).toBe(525000);
+    });
+  });
+});

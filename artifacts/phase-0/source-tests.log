@@ -1,0 +1,22 @@
+$ python3 -m unittest discover -s tests/source-audit -v
+test_actual_inventory_and_duplicate_identity (test_source_audit.SourceAuditTests) ... ok
+test_all_normalized_expressions_match_independent_exceljs (test_source_audit.SourceAuditTests) ... ok
+test_capacity_expansion_denied (test_source_audit.SourceAuditTests) ... ok
+test_controlled_edit_all_five_templates_and_independent_reader (test_source_audit.SourceAuditTests) ... ok
+test_dependency_scope_ranges_and_string_literals (test_source_audit.SourceAuditTests) ... ok
+test_dtd_denied (test_source_audit.SourceAuditTests) ... ok
+test_external_relationships_denied (test_source_audit.SourceAuditTests) ... ok
+test_formula_edits_denied (test_source_audit.SourceAuditTests) ... ok
+test_indirect_cycles_and_downstream_unavailability (test_source_audit.SourceAuditTests) ... ok
+test_known_source_circular_defects_reproduced (test_source_audit.SourceAuditTests) ... ok
+test_no_change_round_trip_all_original_package_parts (test_source_audit.SourceAuditTests) ... ok
+test_restricted_exports_fail_closed (test_source_audit.SourceAuditTests) ... ok
+test_shared_formula_translation_preserves_absolute_and_quoted_tokens (test_source_audit.SourceAuditTests) ... ok
+test_sources_with_no_department_require_trusted_mapping (test_source_audit.SourceAuditTests) ... ok
+test_unknown_sheet_remains_unvalidated (test_source_audit.SourceAuditTests) ... ok
+test_unsafe_paths_denied (test_source_audit.SourceAuditTests) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 26.210s
+
+OK

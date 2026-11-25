@@ -1,0 +1,8 @@
+$ python3 scripts/source_audit.py
+{
+  "uniqueWorkbooks": 5,
+  "sheets": 36,
+  "formulas": 2282,
+  "runtimeVerification": "BLOCKED: Deno/Supabase unavailable",
+  "privateValues": "artifacts/private/original-workbooks.json (ignored)"
+}

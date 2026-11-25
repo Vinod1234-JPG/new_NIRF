@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-24",
+  "url": "http://localhost:3000",
+  "application": "existing legacy NIRF app",
+  "checks": [
+    {
+      "path": "/",
+      "status": 200,
+      "html": true
+    },
+    {
+      "path": "/auth/login",
+      "status": 200,
+      "html": true
+    },
+    {
+      "path": "/super-admin",
+      "status": 200,
+      "html": true
+    }
+  ],
+  "initialRequest": 500,
+  "subsequentRequests": 200,
+  "supabaseHealth": "Request failed; connectivity unverified",
+  "completion": false
+}

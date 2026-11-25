@@ -1,0 +1,190 @@
+import { describe, it, expect } from "vitest";
+import { AuthService } from "@/features/authentication/auth-service";
+import { ProvisioningService, ProvisionUserRequest } from "@/features/authentication/provisioning-service";
+import { UserProfile } from "@/types/auth";
+
+describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () => {
+  const mockDeveloper: UserProfile = {
+    id: "u-dev-1",
+    email: "dev@mitmysore.ac.in",
+    fullName: "Lead Developer",
+    role: "developer",
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  const mockSuperAdmin: UserProfile = {
+    id: "u-sa-1",
+    email: "super.admin@mitmysore.ac.in",
+    fullName: "Institutional Chair",
+    role: "super_admin",
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  const mockDean: UserProfile = {
+    id: "u-dean-1",
+    email: "dean@mitmysore.ac.in",
+    fullName: "Dean Quality",
+    role: "dean",
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  const mockCseDeptAdmin: UserProfile = {
+    id: "u-hod-cse",
+    email: "cse.hod@mitmysore.ac.in",
+    fullName: "CSE HOD",
+    role: "department_admin",
+    departmentId: "dept-cse-1",
+    departmentCode: "CSE",
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  const mockCoordinator: UserProfile = {
+    id: "u-coord-1",
+    email: "cse.coord@mitmysore.ac.in",
+    fullName: "CSE Coordinator",
+    role: "coordinator",
+    departmentId: "dept-cse-1",
+    departmentCode: "CSE",
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  describe("1. Five-Role Route Protection & Developer Separation", () => {
+    it("Developer accesses /developer only and has zero default institutional portal access", () => {
+      expect(AuthService.isRoutePermitted("developer", "/developer")).toBe(true);
+      expect(AuthService.isRoutePermitted("developer", "/super-admin")).toBe(false);
+      expect(AuthService.isRoutePermitted("developer", "/dean")).toBe(false);
+      expect(AuthService.isRoutePermitted("developer", "/department-admin")).toBe(false);
+      expect(AuthService.isRoutePermitted("developer", "/coordinator")).toBe(false);
+    });
+
+    it("Super Admin and Dean have separate dedicated portal routes", () => {
+      expect(AuthService.isRoutePermitted("super_admin", "/super-admin")).toBe(true);
+      expect(AuthService.isRoutePermitted("super_admin", "/dean")).toBe(false);
+      expect(AuthService.isRoutePermitted("dean", "/dean")).toBe(true);
+      expect(AuthService.isRoutePermitted("dean", "/super-admin")).toBe(false);
+      expect(AuthService.isRoutePermitted("dean", "/developer")).toBe(false);
+    });
+
+    it("Dean cannot mutate institutional records", () => {
+      expect(AuthService.canMutateRecords("dean")).toBe(false);
+      expect(AuthService.canMutateRecords("developer")).toBe(false);
+      expect(AuthService.canMutateRecords("super_admin")).toBe(true);
+      expect(AuthService.canMutateRecords("department_admin")).toBe(true);
+      expect(AuthService.canMutateRecords("coordinator")).toBe(true);
+    });
+
+    it("Department Admin accesses HOD and Coordinator views cleanly", () => {
+      expect(AuthService.isRoutePermitted("department_admin", "/department-admin")).toBe(true);
+      expect(AuthService.isRoutePermitted("department_admin", "/coordinator")).toBe(true);
+      expect(AuthService.isRoutePermitted("department_admin", "/super-admin")).toBe(false);
+      expect(AuthService.isRoutePermitted("coordinator", "/coordinator")).toBe(true);
+      expect(AuthService.isRoutePermitted("coordinator", "/department-admin")).toBe(false);
+    });
+
+    it("Dedicated login routes exist for all five roles", () => {
+      expect(AuthService.getRoleLoginRoute("developer")).toBe("/developer/login");
+      expect(AuthService.getRoleLoginRoute("super_admin")).toBe("/super-admin/login");
+      expect(AuthService.getRoleLoginRoute("dean")).toBe("/dean/login");
+      expect(AuthService.getRoleLoginRoute("department_admin")).toBe("/department-admin/login");
+      expect(AuthService.getRoleLoginRoute("coordinator")).toBe("/coordinator/login");
+    });
+
+    it("Inactive user authentication is rejected", () => {
+      const inactiveUser = { ...mockCoordinator, isActive: false };
+      const authCheck = AuthService.canAuthenticate(inactiveUser);
+      expect(authCheck.allowed).toBe(false);
+      expect(authCheck.reason).toContain("deactivated");
+    });
+  });
+
+  describe("2. User Provisioning Hierarchy & Isolation Invariants", () => {
+    it("Dean, Coordinator, and Developer cannot provision institutional users by default", () => {
+      for (const actor of [mockCoordinator, mockDean, mockDeveloper]) {
+        const res = ProvisioningService.prepareProvisioningPayload({
+          actor,
+          targetRole: "coordinator",
+          fullName: "Test User",
+          email: "test@mitmysore.ac.in",
+        });
+        expect(res.success).toBe(false);
+      }
+    });
+
+    it("Department Admin can provision multiple coordinators locked to own department", () => {
+      const res1 = ProvisioningService.prepareProvisioningPayload({
+        actor: mockCseDeptAdmin,
+        targetRole: "coordinator",
+        targetDepartmentId: "dept-cse-1",
+        fullName: "Coordinator 1",
+        email: "coord1@mitmysore.ac.in",
+      });
+      expect(res1.success).toBe(true);
+      expect(res1.user?.departmentId).toBe("dept-cse-1");
+
+      const res2 = ProvisioningService.prepareProvisioningPayload({
+        actor: mockCseDeptAdmin,
+        targetRole: "coordinator",
+        fullName: "Coordinator 2",
+        email: "coord2@mitmysore.ac.in",
+      });
+      expect(res2.success).toBe(true);
+      expect(res2.user?.departmentId).toBe("dept-cse-1");
+    });
+
+    it("Department Admin cannot provision users for another department", () => {
+      const res = ProvisioningService.prepareProvisioningPayload({
+        actor: mockCseDeptAdmin,
+        targetRole: "coordinator",
+        targetDepartmentId: "dept-ece-999",
+        fullName: "ECE User",
+        email: "ece@mitmysore.ac.in",
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("Cross-department violation");
+    });
+
+    it("Department Admin cannot escalate privileges", () => {
+      const res = ProvisioningService.prepareProvisioningPayload({
+        actor: mockCseDeptAdmin,
+        targetRole: "dean",
+        fullName: "Unauthorized Dean",
+        email: "rogue@mitmysore.ac.in",
+      });
+      expect(res.success).toBe(false);
+    });
+
+    it("Super Admin provisions Dean (institutional) and HOD (department-bound)", () => {
+      const deanRes = ProvisioningService.prepareProvisioningPayload({
+        actor: mockSuperAdmin,
+        targetRole: "dean",
+        fullName: "Dean Academic Quality",
+        email: "dean@mitmysore.ac.in",
+      });
+      expect(deanRes.success).toBe(true);
+      expect(deanRes.user?.departmentId).toBeUndefined();
+
+      const hodRes = ProvisioningService.prepareProvisioningPayload({
+        actor: mockSuperAdmin,
+        targetRole: "department_admin",
+        targetDepartmentId: "dept-me-3",
+        fullName: "ME HOD",
+        email: "me.hod@mitmysore.ac.in",
+      });
+      expect(hodRes.success).toBe(true);
+      expect(hodRes.user?.departmentId).toBe("dept-me-3");
+
+      const missingDeptRes = ProvisioningService.prepareProvisioningPayload({
+        actor: mockSuperAdmin,
+        targetRole: "department_admin",
+        fullName: "Missing Dept HOD",
+        email: "missing@mitmysore.ac.in",
+      });
+      expect(missingDeptRes.success).toBe(false);
+    });
+  });
+});

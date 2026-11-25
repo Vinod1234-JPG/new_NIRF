@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-24",
+  "platform": "macOS-27.2-arm64-arm-64bit",
+  "tools": {
+    "node": "/Users/bhavishs/.local/bin/node",
+    "pnpm": "/opt/homebrew/bin/pnpm",
+    "python3": "/usr/bin/python3",
+    "deno": null,
+    "supabase": null,
+    "docker": null
+  },
+  "gitBaseline": "a21806de77ea014413d81c7749a7e93fcdc42b8c",
+  "gitBranchCreation": "BLOCKED: .git refs are read-only",
+  "runtimeGate": "BLOCKED"
+}

@@ -1,0 +1,11 @@
+# Decisions and constraints
+
+- 2026-11-24: Owner instructed correction of the existing repository using NIRF_CODEX_MASTER_BUILD_PROMPT (1).md, without further target-selection questions. MASTER_BUILD_PROMPT.md is an exact working copy.
+- Latest prompt overrides old approval/spreadsheet/four-role requirements. Original documents and templates are not rewritten.
+- References/Excels is the audit's canonical path. The five files directly under References are byte-identical duplicates, not ten unique workbooks.
+- No missing ownership, official normalization or source formula correction is inferred. OI student categories require trusted identity mapping; PR contact categories remain institutional.
+- Source metadata and formula registry may be recorded in review artifacts; original cell values and embedded document media stay under ignored artifacts/private.
+- git switch -c codex/dashboard-first-rebuild failed because the workspace cannot write .git/refs. No escalation, remote push or history rewrite was attempted. Baseline Git archive and prompt copy are at /tmp/nirf-checkpoint-20261124; this is a recovery copy, not a Git branch/commit.
+- Local Python ZIP/XML code is an audit proof only. It does not replace Supabase Edge Functions or demonstrate Deno runtime feasibility.
+- External relationships exist in original RP and PR packages. Trusted-source audit preserves and never follows them. Untrusted packages with external relationships are rejected by the proof. Production compatibility/quarantine rules remain to implement.
+- Restricted exports remain blocked in the proof. No full institutional template is returned under department scope.
