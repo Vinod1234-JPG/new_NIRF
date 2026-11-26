@@ -89,8 +89,23 @@ export function InstitutionalDashboardHub({
   const [invEmail, setInvEmail] = useState("");
   const [invRole, setInvRole] = useState<"dean" | "department_admin" | "coordinator">("department_admin");
   const [invDept, setInvDept] = useState("");
+  const [invPassword, setInvPassword] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [activationLink, setActivationLink] = useState<string | null>(null);
+
+  const [resetTarget, setResetTarget] = useState<{
+    user_id: string;
+    full_name: string;
+    role: string;
+  } | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<{
+    mode: "password_updated" | "recovery_link";
+    email: string;
+    activationLink?: string;
+  } | null>(null);
+
   const [busy, setBusy] = useState(false);
 
   // Module stats derived purely from live backend `overview`
@@ -196,18 +211,20 @@ export function InstitutionalDashboardHub({
           email: invEmail.trim(),
           role: invRole,
           department: invRole === "dean" ? "" : invDept,
+          password: invPassword.trim(),
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to send invitation.");
+      if (!res.ok) throw new Error(json.error || "Failed to provision account.");
 
       if (json.activationLink && !json.emailDispatched) {
         setActivationLink(json.activationLink);
         setInvName("");
         setInvEmail("");
+        setInvPassword("");
         setBanner({
           tone: "success",
-          text: "Account created! Share the activation link below with the user (email rate limit bypassed).",
+          text: "Account created! Share the activation link below with the user.",
         });
         await refreshWorkspace();
         return;
@@ -216,18 +233,61 @@ export function InstitutionalDashboardHub({
       setInviteModalOpen(false);
       setInvName("");
       setInvEmail("");
+      setInvPassword("");
       setBanner({
         tone: "success",
-        text: "Account invitation dispatched through Supabase Auth.",
+        text: json.directPasswordSet
+          ? "Account provisioned and activated immediately with the assigned password."
+          : "Account invitation dispatched through Supabase Auth.",
       });
       await refreshWorkspace();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Invitation failed.";
+      const msg = err instanceof Error ? err.message : "Provisioning failed.";
       setInviteError(msg);
       setBanner({
         tone: "error",
         text: msg,
       });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetAccess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setBusy(true);
+    setResetError(null);
+    setResetResult(null);
+    try {
+      const res = await fetch("/api/portal/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reset-access",
+          userId: resetTarget.user_id,
+          password: resetPassword.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update account access.");
+
+      setResetResult({
+        mode: json.mode,
+        email: json.email,
+        activationLink: json.activationLink,
+      });
+      setResetPassword("");
+      setBanner({
+        tone: "success",
+        text:
+          json.mode === "password_updated"
+            ? `Password updated and confirmed for ${json.email}.`
+            : `Recovery activation link generated for ${json.email}.`,
+      });
+      await refreshWorkspace();
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : "Access reset failed.");
     } finally {
       setBusy(false);
     }
@@ -647,6 +707,7 @@ export function InstitutionalDashboardHub({
                     <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Department</th>
                     <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Access</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-surface">
@@ -670,6 +731,28 @@ export function InstitutionalDashboardHub({
                         >
                           {m.is_active ? "Active" : "Disabled"}
                         </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        {["dean", "department_admin", "coordinator"].includes(m.role) ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetError(null);
+                              setResetResult(null);
+                              setResetPassword("");
+                              setResetTarget({
+                                user_id: m.user_id,
+                                full_name: m.full_name,
+                                role: m.role,
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-border hover:bg-forest-50 text-forest-800 font-bold transition-colors"
+                          >
+                            Reset Password / Link
+                          </button>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1016,12 +1099,29 @@ export function InstitutionalDashboardHub({
                   </select>
                 </div>
               )}
+              <div>
+                <label className="block font-bold mb-1">
+                  Option: Set Password Directly (Instant Login)
+                </label>
+                <input
+                  type="password"
+                  minLength={8}
+                  value={invPassword}
+                  onChange={(e) => setInvPassword(e.target.value)}
+                  placeholder="Min 8 chars for instant login, or leave blank for activation link"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
+                />
+                <p className="text-[11px] text-text-muted mt-1">
+                  Leaving blank creates an activation link. Entering a password confirms the account immediately without needing email delivery.
+                </p>
+              </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
                   onClick={() => {
                     setInviteError(null);
                     setActivationLink(null);
+                    setInvPassword("");
                     setInviteModalOpen(false);
                   }}
                   className="px-4 py-2 rounded-xl border border-border font-bold"
@@ -1033,10 +1133,121 @@ export function InstitutionalDashboardHub({
                   disabled={busy}
                   className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
                 >
-                  {busy ? "Provisioning..." : "Send Invitation"}
+                  {busy
+                    ? "Provisioning..."
+                    : invPassword.trim()
+                    ? "Create Active Account"
+                    : "Send Invitation"}
                 </button>
               </div>
             </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* RESET ACCESS / PASSWORD MODAL (Super Admin) */}
+      {resetTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset account access"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
+            <h3 className="text-base font-extrabold text-text-primary mb-1">
+              Reset Access — {resetTarget.full_name}
+            </h3>
+            <p className="text-xs text-text-muted mb-4">
+              Set a new password directly for immediate sign-in, or leave blank to generate a one-time Supabase recovery link.
+            </p>
+            {resetError && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                {resetError}
+              </div>
+            )}
+            {resetResult ? (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
+                  <p className="font-bold">
+                    {resetResult.mode === "password_updated"
+                      ? `Password updated & confirmed for ${resetResult.email}`
+                      : `Recovery link generated for ${resetResult.email}`}
+                  </p>
+                  {resetResult.activationLink && (
+                    <input
+                      readOnly
+                      value={resetResult.activationLink}
+                      onClick={(e) => e.currentTarget.select()}
+                      className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                    />
+                  )}
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                  {resetResult.activationLink && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(resetResult.activationLink!);
+                      }}
+                      className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
+                    >
+                      Copy Link
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetResult(null);
+                      setResetError(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleResetAccess} className="space-y-4 text-xs">
+                <div>
+                  <label className="block font-bold mb-1">
+                    New Password (Optional — Leave blank for Recovery Link)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={8}
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                    placeholder="Min 8 characters to set password directly"
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetError(null);
+                      setResetPassword("");
+                    }}
+                    className="px-4 py-2 rounded-xl border border-border font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
+                  >
+                    {busy
+                      ? "Updating..."
+                      : resetPassword.trim()
+                      ? "Update Password"
+                      : "Generate Recovery Link"}
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         </div>

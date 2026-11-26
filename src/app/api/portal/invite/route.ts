@@ -7,11 +7,37 @@ import { ProvisioningService } from "@/features/authentication/provisioning-serv
 export const dynamic = "force-dynamic";
 
 const inviteSchema = z.object({
+  action: z.literal("invite").optional(),
   name: z.string().trim().min(2).max(160),
   email: z.string().trim().email(),
   role: z.enum(["dean", "department_admin", "coordinator"]),
   department: z.string().uuid().optional().or(z.literal("")),
+  password: z
+    .string()
+    .min(8, "Initial password must be at least 8 characters.")
+    .max(128)
+    .optional()
+    .or(z.literal("")),
 });
+
+const resetAccessSchema = z.object({
+  action: z.literal("reset-access"),
+  userId: z.string().uuid(),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters.")
+    .max(128)
+    .optional()
+    .or(z.literal("")),
+});
+
+function loginPathForRole(role: string): string {
+  if (role === "dean") return "/dean/login";
+  if (role === "department_admin") return "/department-admin/login";
+  if (role === "coordinator") return "/coordinator/login";
+  if (role === "super_admin") return "/super-admin/login";
+  return "/auth/login";
+}
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) {
@@ -26,7 +52,129 @@ export async function POST(request: Request) {
     );
   }
 
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  if (
+    !serviceRoleKey ||
+    serviceRoleKey.includes("your-service-role") ||
+    supabaseUrl.includes("mock-local.supabase.co")
+  ) {
+    return NextResponse.json(
+      {
+        error:
+          "Supabase Auth Admin credentials are not configured on the server. Set SUPABASE_SERVICE_ROLE_KEY to manage institutional accounts.",
+      },
+      { status: 503 }
+    );
+  }
+
   const rawBody = await request.json().catch(() => null);
+  const origin = new URL(request.url).origin;
+
+  const admin = createSupabaseAdmin(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  // Action: Reset password or generate recovery link for an existing member
+  if (rawBody && typeof rawBody === "object" && rawBody.action === "reset-access") {
+    const resetParsed = resetAccessSchema.safeParse(rawBody);
+    if (!resetParsed.success) {
+      return NextResponse.json(
+        { error: resetParsed.error.issues[0]?.message || "Invalid reset request." },
+        { status: 400 }
+      );
+    }
+
+    const { data: targetMember, error: memErr } = await admin
+      .from("nirf_memberships")
+      .select("user_id,full_name,role,department_id,is_active")
+      .eq("user_id", resetParsed.data.userId)
+      .single();
+
+    if (memErr || !targetMember) {
+      return NextResponse.json({ error: "Target account membership not found." }, { status: 404 });
+    }
+
+    const canManage =
+      (membership.role === "super_admin" &&
+        ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
+      (membership.role === "department_admin" &&
+        targetMember.role === "coordinator" &&
+        targetMember.department_id === membership.department_id);
+
+    if (!canManage) {
+      return NextResponse.json(
+        { error: "You are not authorized to reset credentials for this account." },
+        { status: 403 }
+      );
+    }
+
+    try {
+      const authUserRes = await admin.auth.admin.getUserById(targetMember.user_id);
+      const targetEmail = authUserRes.data.user?.email;
+      if (!targetEmail) {
+        return NextResponse.json({ error: "Target Auth user email not found." }, { status: 404 });
+      }
+
+      const newPassword = resetParsed.data.password?.trim() || "";
+      if (newPassword) {
+        const updRes = await admin.auth.admin.updateUserById(targetMember.user_id, {
+          password: newPassword,
+          email_confirm: true,
+        });
+        if (updRes.error) {
+          return NextResponse.json({ error: updRes.error.message }, { status: 400 });
+        }
+        await admin.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          department_id: targetMember.department_id,
+          action: "member.password_reset",
+          after_values: { role: targetMember.role, email: targetEmail },
+        });
+        return NextResponse.json({
+          ok: true,
+          mode: "password_updated",
+          email: targetEmail,
+        });
+      }
+
+      const redirectTo = `${origin}${loginPathForRole(targetMember.role)}`;
+      const recRes = await admin.auth.admin.generateLink({
+        type: "recovery",
+        email: targetEmail,
+        options: { redirectTo },
+      });
+      if (recRes.error || !recRes.data.properties?.action_link) {
+        return NextResponse.json(
+          { error: recRes.error?.message || "Failed to generate recovery link." },
+          { status: 400 }
+        );
+      }
+
+      await admin.from("nirf_audit").insert({
+        actor_id: membership.user_id,
+        actor_role: membership.role,
+        department_id: targetMember.department_id,
+        action: "member.recovery_link",
+        after_values: { role: targetMember.role, email: targetEmail },
+      });
+
+      return NextResponse.json({
+        ok: true,
+        mode: "recovery_link",
+        email: targetEmail,
+        activationLink: recRes.data.properties.action_link,
+      });
+    } catch {
+      return NextResponse.json(
+        { error: "Unable to reset account access." },
+        { status: 503 }
+      );
+    }
+  }
+
+  // Action: Provision new institutional account (invite link OR direct initial password)
   const parsed = inviteSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json(
@@ -58,122 +206,142 @@ export async function POST(request: Request) {
     );
   }
 
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  if (
-    !serviceRoleKey ||
-    serviceRoleKey.includes("your-service-role") ||
-    supabaseUrl.includes("mock-local.supabase.co")
-  ) {
-    return NextResponse.json(
-      {
-        error:
-          "Supabase Auth Admin credentials are not configured on the server. Set SUPABASE_SERVICE_ROLE_KEY to send account invitations.",
-      },
-      { status: 503 }
-    );
-  }
-
   try {
-    const admin = createSupabaseAdmin(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    const origin = new URL(request.url).origin;
-    const roleLoginPath =
-      check.user.role === "dean"
-        ? "/dean/login"
-        : check.user.role === "department_admin"
-        ? "/department-admin/login"
-        : "/coordinator/login";
-    const redirectTo = `${origin}${roleLoginPath}`;
+    const redirectTo = `${origin}${loginPathForRole(check.user.role || parsed.data.role)}`;
     const targetEmail = check.user.email!;
+    const initialPassword = parsed.data.password?.trim() || "";
 
     let targetUserId: string | null = null;
     let emailDispatched = false;
+    let directPasswordSet = false;
     let activationLink: string | null = null;
 
-    const inviteRes = await admin.auth.admin.inviteUserByEmail(targetEmail, {
-      data: {
-        full_name: check.user.fullName,
-        role: check.user.role,
-      },
-      redirectTo,
-    });
-
-    if (!inviteRes.error && inviteRes.data.user) {
-      targetUserId = inviteRes.data.user.id;
-      emailDispatched = true;
-    } else {
-      const errMsg = inviteRes.error?.message || "";
-      const errCode = (inviteRes.error as { code?: string } | null)?.code || "";
-      const isRateOrEmailErr =
-        inviteRes.error?.status === 429 ||
-        errCode === "over_email_send_rate_limit" ||
-        /rate limit|smtp|email.*limit/i.test(errMsg);
-
-      if (isRateOrEmailErr) {
-        const linkRes = await admin.auth.admin.generateLink({
-          type: "invite",
-          email: targetEmail,
-          options: {
-            data: {
-              full_name: check.user.fullName,
-              role: check.user.role,
-            },
-            redirectTo,
-          },
-        });
-        if (!linkRes.error && linkRes.data.user) {
-          targetUserId = linkRes.data.user.id;
-          activationLink = linkRes.data.properties?.action_link || null;
-        } else if (
-          linkRes.error &&
-          !/already.*registered/i.test(linkRes.error.message)
-        ) {
-          return NextResponse.json(
-            { error: linkRes.error.message || "Failed to generate invitation link." },
-            { status: 400 }
-          );
-        }
-      }
-
-      // Handle case where user already exists in auth.users (repair orphaned auth user or reject duplicate)
-      if (!targetUserId) {
+    if (initialPassword) {
+      const createRes = await admin.auth.admin.createUser({
+        email: targetEmail,
+        password: initialPassword,
+        email_confirm: true,
+        user_metadata: {
+          full_name: check.user.fullName,
+          role: check.user.role,
+        },
+      });
+      if (!createRes.error && createRes.data.user) {
+        targetUserId = createRes.data.user.id;
+        directPasswordSet = true;
+      } else {
+        const errMsg = createRes.error?.message || "";
         const listRes = await admin.auth.admin.listUsers({ perPage: 1000 });
         const existingUser = listRes.data?.users?.find(
           (u) => u.email?.toLowerCase() === targetEmail.toLowerCase()
         );
-
         if (existingUser) {
           const existingMember = await admin
             .from("nirf_memberships")
             .select("user_id")
             .eq("user_id", existingUser.id)
             .maybeSingle();
-
           if (existingMember.data) {
             return NextResponse.json(
               { error: "An institutional account with this email already exists." },
               { status: 409 }
             );
           }
-
-          targetUserId = existingUser.id;
-          const recRes = await admin.auth.admin.generateLink({
-            type: "recovery",
-            email: targetEmail,
-            options: { redirectTo },
+          await admin.auth.admin.updateUserById(existingUser.id, {
+            password: initialPassword,
+            email_confirm: true,
           });
-          activationLink = recRes.data?.properties?.action_link || null;
+          targetUserId = existingUser.id;
+          directPasswordSet = true;
         } else {
           return NextResponse.json(
-            {
-              error:
-                errMsg || "Failed to dispatch invitation via Supabase Auth.",
-            },
+            { error: errMsg || "Failed to create institutional account." },
             { status: 400 }
           );
+        }
+      }
+    } else {
+      const inviteRes = await admin.auth.admin.inviteUserByEmail(targetEmail, {
+        data: {
+          full_name: check.user.fullName,
+          role: check.user.role,
+        },
+        redirectTo,
+      });
+
+      if (!inviteRes.error && inviteRes.data.user) {
+        targetUserId = inviteRes.data.user.id;
+        emailDispatched = true;
+      } else {
+        const errMsg = inviteRes.error?.message || "";
+        const errCode = (inviteRes.error as { code?: string } | null)?.code || "";
+        const isRateOrEmailErr =
+          inviteRes.error?.status === 429 ||
+          errCode === "over_email_send_rate_limit" ||
+          /rate limit|smtp|email.*limit/i.test(errMsg);
+
+        if (isRateOrEmailErr) {
+          const linkRes = await admin.auth.admin.generateLink({
+            type: "invite",
+            email: targetEmail,
+            options: {
+              data: {
+                full_name: check.user.fullName,
+                role: check.user.role,
+              },
+              redirectTo,
+            },
+          });
+          if (!linkRes.error && linkRes.data.user) {
+            targetUserId = linkRes.data.user.id;
+            activationLink = linkRes.data.properties?.action_link || null;
+          } else if (
+            linkRes.error &&
+            !/already.*registered/i.test(linkRes.error.message)
+          ) {
+            return NextResponse.json(
+              { error: linkRes.error.message || "Failed to generate invitation link." },
+              { status: 400 }
+            );
+          }
+        }
+
+        if (!targetUserId) {
+          const listRes = await admin.auth.admin.listUsers({ perPage: 1000 });
+          const existingUser = listRes.data?.users?.find(
+            (u) => u.email?.toLowerCase() === targetEmail.toLowerCase()
+          );
+
+          if (existingUser) {
+            const existingMember = await admin
+              .from("nirf_memberships")
+              .select("user_id")
+              .eq("user_id", existingUser.id)
+              .maybeSingle();
+
+            if (existingMember.data) {
+              return NextResponse.json(
+                { error: "An institutional account with this email already exists." },
+                { status: 409 }
+              );
+            }
+
+            targetUserId = existingUser.id;
+            const recRes = await admin.auth.admin.generateLink({
+              type: "recovery",
+              email: targetEmail,
+              options: { redirectTo },
+            });
+            activationLink = recRes.data?.properties?.action_link || null;
+          } else {
+            return NextResponse.json(
+              {
+                error:
+                  errMsg || "Failed to dispatch invitation via Supabase Auth.",
+              },
+              { status: 400 }
+            );
+          }
         }
       }
     }
@@ -191,7 +359,7 @@ export async function POST(request: Request) {
         {
           error:
             insertRes.error.message ||
-            "Invitation created in Auth, but membership record failed to save.",
+            "Account created in Auth, but membership record failed to save.",
         },
         { status: 500 }
       );
@@ -201,7 +369,7 @@ export async function POST(request: Request) {
       actor_id: membership.user_id,
       actor_role: membership.role,
       department_id: check.user.departmentId || null,
-      action: "member.invited",
+      action: directPasswordSet ? "member.provisioned" : "member.invited",
       after_values: { role: check.user.role, email: targetEmail },
     });
 
@@ -209,11 +377,12 @@ export async function POST(request: Request) {
       ok: true,
       userId: targetUserId,
       emailDispatched,
+      directPasswordSet,
       activationLink,
     });
   } catch {
     return NextResponse.json(
-      { error: "Unable to complete Supabase Admin invitation." },
+      { error: "Unable to complete Supabase Admin provisioning." },
       { status: 503 }
     );
   }

@@ -278,7 +278,13 @@ export function RoleLoginCard({
       { redirectTo: `${window.location.origin}/${role.replace("_", "-")}/login` }
     );
     if (resetErr) {
-      setError(resetErr.message);
+      if (/rate limit|429/i.test(resetErr.message)) {
+        setError(
+          "Supabase email rate limit reached. Ask your Super Admin or Department HOD to set your password or generate a direct recovery link in their portal."
+        );
+      } else {
+        setError(resetErr.message);
+      }
     } else {
       setInfoMsg("If this institutional account exists, a reset email has been dispatched.");
     }

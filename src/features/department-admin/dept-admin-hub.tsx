@@ -50,6 +50,7 @@ export function DepartmentAdminHub() {
   const [assignCatId, setAssignCatId] = useState(deptCategories[0]?.id || "");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
+  const [invPassword, setInvPassword] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [activationLink, setActivationLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,6 +74,7 @@ export function DepartmentAdminHub() {
           email: invEmail.trim(),
           role: "coordinator",
           department: member?.department_id || "",
+          password: invPassword.trim(),
         }),
       });
       const json = await res.json();
@@ -82,9 +84,10 @@ export function DepartmentAdminHub() {
         setActivationLink(json.activationLink);
         setInvName("");
         setInvEmail("");
+        setInvPassword("");
         setBanner({
           tone: "success",
-          text: "Coordinator account created! Share the activation link below (email rate limit bypassed).",
+          text: "Coordinator account created! Share the activation link below.",
         });
         await refreshWorkspace();
         return;
@@ -93,9 +96,12 @@ export function DepartmentAdminHub() {
       setInviteOpen(false);
       setInvName("");
       setInvEmail("");
+      setInvPassword("");
       setBanner({
         tone: "success",
-        text: "Department coordinator invitation dispatched via Supabase Auth.",
+        text: json.directPasswordSet
+          ? "Coordinator account provisioned and activated immediately."
+          : "Department coordinator invitation dispatched via Supabase Auth.",
       });
       await refreshWorkspace();
     } catch (err) {
@@ -582,12 +588,26 @@ export function DepartmentAdminHub() {
                   className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
                 />
               </div>
+              <div>
+                <label className="block font-bold mb-1">
+                  Option: Set Password Directly (Instant Login)
+                </label>
+                <input
+                  type="password"
+                  minLength={8}
+                  value={invPassword}
+                  onChange={(e) => setInvPassword(e.target.value)}
+                  placeholder="Min 8 chars for instant login, or leave blank for link"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
+                />
+              </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
                   onClick={() => {
                     setInviteError(null);
                     setActivationLink(null);
+                    setInvPassword("");
                     setInviteOpen(false);
                   }}
                   className="px-4 py-2 rounded-xl border border-border font-bold"
@@ -599,7 +619,11 @@ export function DepartmentAdminHub() {
                   disabled={busy}
                   className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
                 >
-                  {busy ? "Provisioning..." : "Send Invitation"}
+                  {busy
+                    ? "Provisioning..."
+                    : invPassword.trim()
+                    ? "Create Active Coordinator"
+                    : "Send Invitation"}
                 </button>
               </div>
             </form>
