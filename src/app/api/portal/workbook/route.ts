@@ -11,6 +11,7 @@ import {
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) {
@@ -201,32 +202,48 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Select an assessment cycle before committing." }, { status: 400 });
       }
 
-      let committed = 0;
+      const schema = recordSchema(category);
+      const validPayloads: Array<{ rowIndex: number; data: Record<string, unknown> }> = [];
       for (const row of validation.previewRows) {
         if (row.status !== "valid") continue;
-        const parsed = recordSchema(category).safeParse(row.values);
+        const parsed = schema.safeParse(row.values);
         if (!parsed.success) {
           return NextResponse.json(
             { error: `Row ${row.rowIndex}: ${parsed.error.issues[0]?.message}` },
             { status: 400 }
           );
         }
-        const saveRes = await client.rpc("nirf_save_record", {
-          p_category: category.id,
-          p_cycle: cycleId,
-          p_department: category.scope === "institutional" ? null : effectiveDeptId,
-          p_values: parsed.data,
-          p_id: null,
-          p_revision: null,
-          p_delete: false,
-        });
-        if (saveRes.error) {
-          return NextResponse.json(
-            { error: `Commit aborted at row ${row.rowIndex}: ${saveRes.error.message}` },
-            { status: 409 }
-          );
+        validPayloads.push({ rowIndex: row.rowIndex, data: parsed.data });
+      }
+
+      let committed = 0;
+      const BATCH_SIZE = 20;
+      const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
+      for (let i = 0; i < validPayloads.length; i += BATCH_SIZE) {
+        const batch = validPayloads.slice(i, i + BATCH_SIZE);
+        const results = await Promise.all(
+          batch.map((item) =>
+            client.rpc("nirf_save_record", {
+              p_category: category.id,
+              p_cycle: cycleId,
+              p_department: targetDept,
+              p_values: item.data,
+              p_id: null,
+              p_revision: null,
+              p_delete: false,
+            })
+          )
+        );
+        for (let j = 0; j < results.length; j++) {
+          const saveRes = results[j];
+          if (saveRes.error) {
+            return NextResponse.json(
+              { error: `Commit aborted at row ${batch[j].rowIndex}: ${saveRes.error.message}` },
+              { status: 409 }
+            );
+          }
+          committed++;
         }
-        committed++;
       }
 
       return NextResponse.json({ ok: true, committed });

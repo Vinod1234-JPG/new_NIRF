@@ -32,6 +32,10 @@ function columnLettersToIndex(letters: string): number {
 function normalizeDeptLabel(value: string): string {
   return value
     .replace(/&/g, " and ")
+    .replace(/\bengg\.?\b/gi, "engineering")
+    .replace(/\bdept\.?\b/gi, "department")
+    .replace(/\bof\b/gi, " ")
+    .replace(/\bdepartment\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
@@ -44,25 +48,202 @@ function matchesAuthorizedDepartment(
 ): boolean {
   const normRaw = normalizeDeptLabel(rawDept);
   const normCode = normalizeDeptLabel(authCode);
+  if (!normRaw) return true;
   if (normRaw === normCode) return true;
   if (normRaw === `${normCode} research centre` || normRaw === `${normCode} research center`) {
     return true;
   }
-  if (authName && normRaw === normalizeDeptLabel(authName)) {
-    return true;
+  if (authName) {
+    const normAuthName = normalizeDeptLabel(authName);
+    if (normRaw === normAuthName) return true;
+    if (normRaw === `${normAuthName} research centre` || normRaw === `${normAuthName} research center`) {
+      return true;
+    }
   }
+  // Common compact code variants e.g. "CS&E" -> "cs and e" or "CSE (AI&ML)" -> starts with "cse "
+  const compactRaw = normRaw.replace(/\band\b|\s+/g, "");
+  const compactCode = normCode.replace(/\s+/g, "");
+  if (compactRaw === compactCode) return true;
+  if (normRaw.startsWith(`${normCode} `)) return true;
   return false;
 }
 
-function formatCellValue(cellVal: ExcelJS.Cell, isDateField: boolean): string {
-  if (isDateField && cellVal.value instanceof Date && !Number.isNaN(cellVal.value.getTime())) {
-    return cellVal.value.toISOString().slice(0, 10);
+function extractRawCellText(cellVal: ExcelJS.Cell): string {
+  const val = cellVal.value;
+  if (val === null || val === undefined) return "";
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === "object") {
+    if ("result" in val && val.result !== undefined && val.result !== null) {
+      if (val.result instanceof Date) return val.result.toISOString();
+      return String(val.result).trim();
+    }
+    if ("richText" in val && Array.isArray(val.richText)) {
+      return val.richText.map((r) => r.text || "").join("").trim();
+    }
+    if ("text" in val && typeof val.text === "string") {
+      return val.text.trim();
+    }
   }
-  const raw = cellVal.text?.trim() ?? "";
-  if (isDateField && /^\d{4}[/]\d{2}[/]\d{2}$/.test(raw)) {
-    return raw.replace(/\//g, "-");
+  return (cellVal.text ?? String(val)).trim();
+}
+
+const EMPTY_PLACEHOLDERS = new Set([
+  "-",
+  "--",
+  "---",
+  "na",
+  "n/a",
+  "nil",
+  "none",
+  "null",
+  "active",
+  "present",
+  "continuing",
+  "not applicable",
+]);
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function buildValidatedIsoDate(year: number, month: number, day: number): string | null {
+  if (year < 1900 || year > 2199 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
   }
-  return raw;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function normalizeDateCell(cellVal: ExcelJS.Cell): { ok: boolean; value: string; raw: string } {
+  const rawVal = cellVal.value;
+  if (rawVal instanceof Date && !Number.isNaN(rawVal.getTime())) {
+    // Handle ExcelJS UTC dates cleanly (add 12h buffer for local timezone shifts like IST +05:30)
+    const adjusted = new Date(rawVal.getTime() + 12 * 3600 * 1000);
+    return { ok: true, value: adjusted.toISOString().slice(0, 10), raw: rawVal.toISOString() };
+  }
+  if (
+    rawVal &&
+    typeof rawVal === "object" &&
+    "result" in rawVal &&
+    rawVal.result instanceof Date &&
+    !Number.isNaN(rawVal.result.getTime())
+  ) {
+    const adjusted = new Date(rawVal.result.getTime() + 12 * 3600 * 1000);
+    return { ok: true, value: adjusted.toISOString().slice(0, 10), raw: rawVal.result.toISOString() };
+  }
+
+  // Excel serial number (days since 1899-12-30)
+  if (typeof rawVal === "number" && Number.isFinite(rawVal) && rawVal > 1000 && rawVal < 100000) {
+    const utcMs = Math.round((rawVal - 25569) * 86400 * 1000);
+    const dt = new Date(utcMs);
+    if (!Number.isNaN(dt.getTime())) {
+      return { ok: true, value: dt.toISOString().slice(0, 10), raw: String(rawVal) };
+    }
+  }
+
+  const raw = extractRawCellText(cellVal);
+  if (!raw || EMPTY_PLACEHOLDERS.has(raw.toLowerCase())) {
+    return { ok: true, value: "", raw };
+  }
+
+  // ISO YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (including inside longer text)
+  const isoMatch = raw.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+  if (isoMatch) {
+    const iso = buildValidatedIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
+    if (iso) return { ok: true, value: iso, raw };
+  }
+
+  // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (or MM/DD/YYYY if middle > 12)
+  const dmyMatch = raw.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
+  if (dmyMatch) {
+    const a = Number(dmyMatch[1]);
+    const b = Number(dmyMatch[2]);
+    let yr = Number(dmyMatch[3]);
+    if (yr < 100) yr += yr >= 50 ? 1900 : 2000;
+    // Standard DD/MM/YYYY unless middle > 12 (then MM/DD/YYYY)
+    const day = b > 12 ? b : a;
+    const month = b > 12 ? a : b;
+    const iso = buildValidatedIsoDate(yr, month, day);
+    if (iso) return { ok: true, value: iso, raw };
+  }
+
+  // Text months: "19 Dec 2023", "19-Dec-2023", "Dec 19, 2023"
+  const dMonY = raw.match(/\b(\d{1,2})[\s,-]+([A-Za-z]{3,9})[\s,-]+(\d{2,4})\b/);
+  if (dMonY && MONTH_MAP[dMonY[2].toLowerCase()]) {
+    let yr = Number(dMonY[3]);
+    if (yr < 100) yr += yr >= 50 ? 1900 : 2000;
+    const iso = buildValidatedIsoDate(yr, MONTH_MAP[dMonY[2].toLowerCase()], Number(dMonY[1]));
+    if (iso) return { ok: true, value: iso, raw };
+  }
+  const monDY = raw.match(/\b([A-Za-z]{3,9})[\s,-]+(\d{1,2})[\s,.-]+(\d{2,4})\b/);
+  if (monDY && MONTH_MAP[monDY[1].toLowerCase()]) {
+    let yr = Number(monDY[3]);
+    if (yr < 100) yr += yr >= 50 ? 1900 : 2000;
+    const iso = buildValidatedIsoDate(yr, MONTH_MAP[monDY[1].toLowerCase()], Number(monDY[2]));
+    if (iso) return { ok: true, value: iso, raw };
+  }
+
+  return { ok: false, value: raw, raw };
+}
+
+function normalizeOptionValue(raw: string, options: string[]): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase())) return "";
+  const lower = trimmed.toLowerCase();
+  const exact = options.find((opt) => opt.toLowerCase() === lower);
+  if (exact) return exact;
+
+  // Handle common Yes/No shorthands
+  const hasYes = options.includes("Yes");
+  const hasNo = options.includes("No");
+  if (hasYes && (lower === "y" || lower === "true" || lower === "1" || lower.startsWith("yes"))) {
+    return "Yes";
+  }
+  if (hasNo && (lower === "n" || lower === "false" || lower === "0" || lower.startsWith("no"))) {
+    return "No";
+  }
+  return null;
+}
+
+function normalizeNumberValue(raw: string): { ok: boolean; value: number | null } {
+  const trimmed = raw.trim();
+  if (!trimmed || EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase())) {
+    return { ok: true, value: null };
+  }
+  const cleaned = trimmed
+    .replace(/[₹$]/g, "")
+    .replace(/\b(rs\.?|inr)\b/gi, "")
+    .replace(/\s*(yrs?|years?)\s*$/i, "")
+    .replace(/,/g, "")
+    .trim();
+  if (!cleaned) return { ok: true, value: null };
+  const num = Number(cleaned);
+  if (!Number.isFinite(num) || num < 0) {
+    return { ok: false, value: null };
+  }
+  return { ok: true, value: num };
 }
 
 export class ExcelEngine {
@@ -140,46 +321,69 @@ export class ExcelEngine {
           if (field.computed) continue;
           const colIdx = columnLettersToIndex(field.key);
           const cellVal = row.getCell(colIdx);
-          const rawText = formatCellValue(cellVal, field.type === "date");
-          if (rawText !== "") {
-            hasAnyValue = true;
-            if (field.type === "number") {
-              const num = Number(rawText.replace(/,/g, ""));
-              if (!Number.isFinite(num) || num < 0) {
-                rejectedCount++;
-                errors.push({
-                  sheet: targetSheet.name,
-                  coordinate: `${field.key}${rowNumber}`,
-                  message: `Invalid non-negative numeric value "${rawText}" for "${field.label}".`,
-                });
-                return;
-              }
-              rowValues[field.key] = num;
-            } else {
-              if (field.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(rawText)) {
-                rejectedCount++;
-                errors.push({
-                  sheet: targetSheet.name,
-                  coordinate: `${field.key}${rowNumber}`,
-                  message: `Invalid date "${rawText}" for "${field.label}". Expected YYYY-MM-DD.`,
-                });
-                return;
-              }
-              if (field.options.length > 0 && !field.options.includes(rawText)) {
-                rejectedCount++;
-                errors.push({
-                  sheet: targetSheet.name,
-                  coordinate: `${field.key}${rowNumber}`,
-                  message: `Value "${rawText}" is not in allowed dropdown options for "${field.label}".`,
-                });
-                return;
-              }
-              rowValues[field.key] = rawText;
+
+          if (field.type === "date") {
+            const parsedDate = normalizeDateCell(cellVal);
+            if (!parsedDate.ok) {
+              rejectedCount++;
+              errors.push({
+                sheet: targetSheet.name,
+                coordinate: `${field.key}${rowNumber}`,
+                message: `Invalid date "${parsedDate.raw}" for "${field.label}". Expected YYYY-MM-DD or DD/MM/YYYY.`,
+              });
+              return;
             }
+            if (parsedDate.value !== "") {
+              hasAnyValue = true;
+              rowValues[field.key] = parsedDate.value;
+            }
+            continue;
           }
+
+          const rawText = extractRawCellText(cellVal);
+          if (rawText === "") continue;
+
+          if (field.type === "number") {
+            const numRes = normalizeNumberValue(rawText);
+            if (!numRes.ok) {
+              rejectedCount++;
+              errors.push({
+                sheet: targetSheet.name,
+                coordinate: `${field.key}${rowNumber}`,
+                message: `Invalid non-negative numeric value "${rawText}" for "${field.label}".`,
+              });
+              return;
+            }
+            if (numRes.value !== null) {
+              hasAnyValue = true;
+              rowValues[field.key] = numRes.value;
+            }
+            continue;
+          }
+
+          if (field.options.length > 0) {
+            const matchedOpt = normalizeOptionValue(rawText, field.options);
+            if (matchedOpt === null) {
+              rejectedCount++;
+              errors.push({
+                sheet: targetSheet.name,
+                coordinate: `${field.key}${rowNumber}`,
+                message: `Value "${rawText}" is not in allowed dropdown options (${field.options.join(", ")}) for "${field.label}".`,
+              });
+              return;
+            }
+            if (matchedOpt !== "") {
+              hasAnyValue = true;
+              rowValues[field.key] = matchedOpt;
+            }
+            continue;
+          }
+
+          hasAnyValue = true;
+          rowValues[field.key] = rawText;
         }
       } else {
-        const text = row.getCell(3).text?.trim() || "";
+        const text = extractRawCellText(row.getCell(3));
         if (text) hasAnyValue = true;
       }
 
@@ -198,7 +402,7 @@ export class ExcelEngine {
 
       const deptField = category?.fields.find((f) => f.department);
       const deptColIndex = deptField ? columnLettersToIndex(deptField.key) : 2;
-      const rawRowDept = row.getCell(deptColIndex).text?.trim() || "";
+      const rawRowDept = extractRawCellText(row.getCell(deptColIndex));
       let rowDept = rawRowDept || authorizedDepartmentCode || "INSTITUTIONAL";
 
       const isAuthorizedMatch =

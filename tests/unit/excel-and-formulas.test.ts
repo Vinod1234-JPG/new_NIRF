@@ -117,6 +117,111 @@ describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants"
       expect(res.previewRows[0].values.F).toBe("2021-08-01");
       expect(res.previewRows[1].values.B).toBe("CSE");
     });
+
+    it("accepts DD/MM/YYYY, DD-MM-YYYY, named month dates, placeholders, case-insensitive Yes/No, and formatted numbers in Faculty Master", async () => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Faculty Master");
+      ws.addRow(["Title"]);
+      ws.addRow(["Scope"]);
+      ws.addRow(["Note"]);
+      ws.addRow([
+        "Sl. No.",
+        "Department",
+        "Faculty Name",
+        "Employee ID",
+        "Designation",
+        "Appointment Type",
+        "Full-time?",
+        "Date of Joining",
+        "Date of Relieving",
+        "Highest Qualification",
+        "Discipline",
+        "Ph.D.",
+        "M.Tech",
+        "Sem1",
+        "Sem2",
+        "AY",
+        "Experience",
+      ]);
+      ws.addRow([
+        "1",
+        "Department of CSE",
+        "Prof. A",
+        "EMP-01",
+        "Assistant Professor",
+        "Regular",
+        "yes",
+        "19/12/2023",
+        "-",
+        "M.Tech",
+        "CS",
+        "no",
+        "YES",
+        "y",
+        "Yes",
+        "2025-26",
+        "2 yrs",
+      ]);
+      ws.addRow([
+        "2",
+        "Computer Science & Engg",
+        "Prof. B",
+        "EMP-02",
+        "Professor",
+        "Regular",
+        "Yes",
+        "15-07-2013",
+        "Active",
+        "Ph.D.",
+        "CS",
+        "Yes",
+        "No",
+        "Yes",
+        "Yes",
+        "2025-26",
+        "12",
+      ]);
+      ws.addRow([
+        "3",
+        "CSE",
+        "Prof. C",
+        "EMP-03",
+        "Assistant Professor",
+        "Regular",
+        "Yes",
+        "24 Apr 2023",
+        "N/A",
+        "M.Tech",
+        "CS",
+        "No",
+        "Yes",
+        "Yes",
+        "Yes",
+        "2025-26",
+        45279,
+      ]);
+
+      const buf = await wb.xlsx.writeBuffer();
+      const res = await ExcelEngine.validateImport(
+        buf,
+        "TLR",
+        "CSE",
+        "tlr-faculty-master",
+        "Computer Science and Engineering"
+      );
+
+      expect(res.isValid).toBe(true);
+      expect(res.addedCount).toBe(3);
+      expect(res.rejectedCount).toBe(0);
+      expect(res.previewRows[0].values.H).toBe("2023-12-19");
+      expect(res.previewRows[0].values.I).toBeUndefined();
+      expect(res.previewRows[0].values.G).toBe("Yes");
+      expect(res.previewRows[0].values.L).toBe("No");
+      expect(res.previewRows[0].values.Q).toBe(2);
+      expect(res.previewRows[1].values.H).toBe("2013-07-15");
+      expect(res.previewRows[1].values.B).toBe("CSE");
+      expect(res.previewRows[2].values.H).toBe("2023-04-24");
+    });
   });
 
   describe("Phase 09: Formula Engine & Calculation Invariants", () => {
