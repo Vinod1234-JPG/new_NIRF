@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -46,12 +46,81 @@ export function RoleLoginCard({
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [activateMode, setActivateMode] = useState(false);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!backendConfigured || typeof window === "undefined") return;
+    const hash = window.location.hash.replace(/^#/, "");
+    const search = window.location.search.replace(/^\?/, "");
+    const hashParams = new URLSearchParams(hash);
+    const queryParams = new URLSearchParams(search);
+
+    const accessToken = hashParams.get("access_token");
+    const refreshToken = hashParams.get("refresh_token");
+    const linkType = hashParams.get("type") || queryParams.get("type");
+    const tokenHash = queryParams.get("token_hash");
+    const authCode = queryParams.get("code");
+
+    const supabase = createClient();
+
+    const activateFromLink = async () => {
+      if (accessToken && refreshToken) {
+        const { error: sessErr } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        if (!sessErr && (linkType === "invite" || linkType === "recovery")) {
+          setActivateMode(true);
+          setInfoMsg("Invitation verified. Choose a password to activate your account.");
+          window.history.replaceState(null, "", window.location.pathname);
+        } else if (sessErr) {
+          setError(sessErr.message);
+        }
+      } else if (tokenHash && (linkType === "invite" || linkType === "recovery")) {
+        const { error: otpErr } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: linkType,
+        });
+        if (!otpErr) {
+          setActivateMode(true);
+          setInfoMsg("Invitation verified. Choose a password to activate your account.");
+          window.history.replaceState(null, "", window.location.pathname);
+        } else {
+          setError(otpErr.message);
+        }
+      } else if (authCode) {
+        const { error: codeErr } = await supabase.auth.exchangeCodeForSession(authCode);
+        if (!codeErr) {
+          setActivateMode(true);
+          setInfoMsg("Invitation verified. Choose a password to activate your account.");
+          window.history.replaceState(null, "", window.location.pathname);
+        } else {
+          setError(codeErr.message);
+        }
+      }
+    };
+
+    void activateFromLink();
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setActivateMode(true);
+        setInfoMsg("Choose a new password for your institutional account.");
+      }
+    });
+
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, [backendConfigured]);
 
   const getRoleIcon = () => {
     switch (role) {
@@ -215,6 +284,33 @@ export function RoleLoginCard({
     }
   };
 
+  const handleSetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (newPassword.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const supabase = createClient();
+      const { error: updErr } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (updErr) throw new Error(updErr.message);
+      setActivateMode(false);
+      await verifyServerMembershipAndRedirect();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to set password.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center p-4 sm:p-6 lg:p-8">
       <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 bg-surface rounded-3xl shadow-xl border border-border overflow-hidden">
@@ -330,7 +426,64 @@ export function RoleLoginCard({
               </div>
             )}
 
-            {mfaFactorId ? (
+            {activateMode ? (
+              <form onSubmit={handleSetPassword} className="space-y-5">
+                <div>
+                  <label
+                    htmlFor="new-password"
+                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                  >
+                    Create Your Password
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
+                      <Lock className="h-4 w-4" />
+                    </div>
+                    <input
+                      id="new-password"
+                      type="password"
+                      minLength={8}
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="confirm-password"
+                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                  >
+                    Confirm Password
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
+                      <Lock className="h-4 w-4" />
+                    </div>
+                    <input
+                      id="confirm-password"
+                      type="password"
+                      minLength={8}
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <span>{loading ? "Activating..." : "Set Password & Activate Account"}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            ) : mfaFactorId ? (
               <form onSubmit={handleVerifyMfa} className="space-y-5">
                 <div>
                   <label

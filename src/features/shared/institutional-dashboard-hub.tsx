@@ -89,6 +89,8 @@ export function InstitutionalDashboardHub({
   const [invEmail, setInvEmail] = useState("");
   const [invRole, setInvRole] = useState<"dean" | "department_admin" | "coordinator">("department_admin");
   const [invDept, setInvDept] = useState("");
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [activationLink, setActivationLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Module stats derived purely from live backend `overview`
@@ -183,6 +185,8 @@ export function InstitutionalDashboardHub({
     e.preventDefault();
     setBusy(true);
     setBanner(null);
+    setInviteError(null);
+    setActivationLink(null);
     try {
       const res = await fetch("/api/portal/invite", {
         method: "POST",
@@ -196,6 +200,19 @@ export function InstitutionalDashboardHub({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to send invitation.");
+
+      if (json.activationLink && !json.emailDispatched) {
+        setActivationLink(json.activationLink);
+        setInvName("");
+        setInvEmail("");
+        setBanner({
+          tone: "success",
+          text: "Account created! Share the activation link below with the user (email rate limit bypassed).",
+        });
+        await refreshWorkspace();
+        return;
+      }
+
       setInviteModalOpen(false);
       setInvName("");
       setInvEmail("");
@@ -205,9 +222,11 @@ export function InstitutionalDashboardHub({
       });
       await refreshWorkspace();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Invitation failed.";
+      setInviteError(msg);
       setBanner({
         tone: "error",
-        text: err instanceof Error ? err.message : "Invitation failed.",
+        text: msg,
       });
     } finally {
       setBusy(false);
@@ -896,8 +915,53 @@ export function InstitutionalDashboardHub({
               Invite Institutional Account
             </h3>
             <p className="text-xs text-text-muted mb-4">
-              Activation links are dispatched via Supabase Auth. Passwords are never emailed.
+              Activation links are generated via Supabase Auth. Passwords are never emailed.
             </p>
+            {inviteError && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                {inviteError}
+              </div>
+            )}
+            {activationLink ? (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
+                  <p className="font-bold">
+                    Account provisioned successfully!
+                  </p>
+                  <p className="text-[11px] leading-relaxed">
+                    Supabase email delivery rate limit was reached, so a direct one-time activation link has been generated. Open or share this link with the user so they can set their password:
+                  </p>
+                  <input
+                    readOnly
+                    value={activationLink}
+                    onClick={(e) => e.currentTarget.select()}
+                    className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(activationLink);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
+                  >
+                    Copy Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivationLink(null);
+                      setInviteError(null);
+                      setInviteModalOpen(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleInviteMember} className="space-y-4 text-xs">
               <div>
                 <label className="block font-bold mb-1">Full Name</label>
@@ -955,7 +1019,11 @@ export function InstitutionalDashboardHub({
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setInviteModalOpen(false)}
+                  onClick={() => {
+                    setInviteError(null);
+                    setActivationLink(null);
+                    setInviteModalOpen(false);
+                  }}
                   className="px-4 py-2 rounded-xl border border-border font-bold"
                 >
                   Cancel
@@ -963,12 +1031,13 @@ export function InstitutionalDashboardHub({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
+                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
                 >
-                  Send Invitation
+                  {busy ? "Provisioning..." : "Send Invitation"}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

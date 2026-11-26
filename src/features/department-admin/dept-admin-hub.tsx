@@ -50,6 +50,8 @@ export function DepartmentAdminHub() {
   const [assignCatId, setAssignCatId] = useState(deptCategories[0]?.id || "");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [activationLink, setActivationLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{
     tone: "success" | "error";
@@ -60,6 +62,8 @@ export function DepartmentAdminHub() {
     e.preventDefault();
     setBusy(true);
     setBanner(null);
+    setInviteError(null);
+    setActivationLink(null);
     try {
       const res = await fetch("/api/portal/invite", {
         method: "POST",
@@ -73,6 +77,19 @@ export function DepartmentAdminHub() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to invite coordinator.");
+
+      if (json.activationLink && !json.emailDispatched) {
+        setActivationLink(json.activationLink);
+        setInvName("");
+        setInvEmail("");
+        setBanner({
+          tone: "success",
+          text: "Coordinator account created! Share the activation link below (email rate limit bypassed).",
+        });
+        await refreshWorkspace();
+        return;
+      }
+
       setInviteOpen(false);
       setInvName("");
       setInvEmail("");
@@ -82,9 +99,11 @@ export function DepartmentAdminHub() {
       });
       await refreshWorkspace();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Invitation failed.";
+      setInviteError(msg);
       setBanner({
         tone: "error",
-        text: err instanceof Error ? err.message : "Invitation failed.",
+        text: msg,
       });
     } finally {
       setBusy(false);
@@ -498,6 +517,51 @@ export function DepartmentAdminHub() {
             <p className="text-xs text-text-muted mb-4">
               Department is automatically locked to your HOD membership ({dept?.code}).
             </p>
+            {inviteError && (
+              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+                {inviteError}
+              </div>
+            )}
+            {activationLink ? (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
+                  <p className="font-bold">
+                    Coordinator account provisioned!
+                  </p>
+                  <p className="text-[11px] leading-relaxed">
+                    Supabase email delivery limit was reached, so a direct one-time activation link was generated. Share this link with the coordinator to set their password:
+                  </p>
+                  <input
+                    readOnly
+                    value={activationLink}
+                    onClick={(e) => e.currentTarget.select()}
+                    className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(activationLink);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
+                  >
+                    Copy Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivationLink(null);
+                      setInviteError(null);
+                      setInviteOpen(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleInviteCoordinator} className="space-y-4 text-xs">
               <div>
                 <label className="block font-bold mb-1">Coordinator Full Name</label>
@@ -521,7 +585,11 @@ export function DepartmentAdminHub() {
               <div className="flex justify-end gap-2 pt-3 border-t border-border">
                 <button
                   type="button"
-                  onClick={() => setInviteOpen(false)}
+                  onClick={() => {
+                    setInviteError(null);
+                    setActivationLink(null);
+                    setInviteOpen(false);
+                  }}
                   className="px-4 py-2 rounded-xl border border-border font-bold"
                 >
                   Cancel
@@ -529,12 +597,13 @@ export function DepartmentAdminHub() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
+                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
                 >
-                  Send Invitation
+                  {busy ? "Provisioning..." : "Send Invitation"}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

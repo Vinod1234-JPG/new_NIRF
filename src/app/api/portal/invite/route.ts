@@ -79,22 +79,107 @@ export async function POST(request: Request) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const inviteRes = await admin.auth.admin.inviteUserByEmail(check.user.email!, {
+    const origin = new URL(request.url).origin;
+    const roleLoginPath =
+      check.user.role === "dean"
+        ? "/dean/login"
+        : check.user.role === "department_admin"
+        ? "/department-admin/login"
+        : "/coordinator/login";
+    const redirectTo = `${origin}${roleLoginPath}`;
+    const targetEmail = check.user.email!;
+
+    let targetUserId: string | null = null;
+    let emailDispatched = false;
+    let activationLink: string | null = null;
+
+    const inviteRes = await admin.auth.admin.inviteUserByEmail(targetEmail, {
       data: {
         full_name: check.user.fullName,
         role: check.user.role,
       },
+      redirectTo,
     });
 
-    if (inviteRes.error || !inviteRes.data.user) {
-      return NextResponse.json(
-        { error: inviteRes.error?.message || "Failed to dispatch invitation via Supabase Auth." },
-        { status: 400 }
-      );
+    if (!inviteRes.error && inviteRes.data.user) {
+      targetUserId = inviteRes.data.user.id;
+      emailDispatched = true;
+    } else {
+      const errMsg = inviteRes.error?.message || "";
+      const errCode = (inviteRes.error as { code?: string } | null)?.code || "";
+      const isRateOrEmailErr =
+        inviteRes.error?.status === 429 ||
+        errCode === "over_email_send_rate_limit" ||
+        /rate limit|smtp|email.*limit/i.test(errMsg);
+
+      if (isRateOrEmailErr) {
+        const linkRes = await admin.auth.admin.generateLink({
+          type: "invite",
+          email: targetEmail,
+          options: {
+            data: {
+              full_name: check.user.fullName,
+              role: check.user.role,
+            },
+            redirectTo,
+          },
+        });
+        if (!linkRes.error && linkRes.data.user) {
+          targetUserId = linkRes.data.user.id;
+          activationLink = linkRes.data.properties?.action_link || null;
+        } else if (
+          linkRes.error &&
+          !/already.*registered/i.test(linkRes.error.message)
+        ) {
+          return NextResponse.json(
+            { error: linkRes.error.message || "Failed to generate invitation link." },
+            { status: 400 }
+          );
+        }
+      }
+
+      // Handle case where user already exists in auth.users (repair orphaned auth user or reject duplicate)
+      if (!targetUserId) {
+        const listRes = await admin.auth.admin.listUsers({ perPage: 1000 });
+        const existingUser = listRes.data?.users?.find(
+          (u) => u.email?.toLowerCase() === targetEmail.toLowerCase()
+        );
+
+        if (existingUser) {
+          const existingMember = await admin
+            .from("nirf_memberships")
+            .select("user_id")
+            .eq("user_id", existingUser.id)
+            .maybeSingle();
+
+          if (existingMember.data) {
+            return NextResponse.json(
+              { error: "An institutional account with this email already exists." },
+              { status: 409 }
+            );
+          }
+
+          targetUserId = existingUser.id;
+          const recRes = await admin.auth.admin.generateLink({
+            type: "recovery",
+            email: targetEmail,
+            options: { redirectTo },
+          });
+          activationLink = recRes.data?.properties?.action_link || null;
+        } else {
+          return NextResponse.json(
+            {
+              error:
+                errMsg || "Failed to dispatch invitation via Supabase Auth.",
+            },
+            { status: 400 }
+          );
+        }
+      }
     }
 
     const insertRes = await admin.from("nirf_memberships").insert({
-      user_id: inviteRes.data.user.id,
+      user_id: targetUserId,
       full_name: check.user.fullName,
       role: check.user.role,
       department_id: check.user.departmentId || null,
@@ -103,7 +188,11 @@ export async function POST(request: Request) {
 
     if (insertRes.error) {
       return NextResponse.json(
-        { error: "Invitation created in Auth, but membership record failed to save." },
+        {
+          error:
+            insertRes.error.message ||
+            "Invitation created in Auth, but membership record failed to save.",
+        },
         { status: 500 }
       );
     }
@@ -113,10 +202,15 @@ export async function POST(request: Request) {
       actor_role: membership.role,
       department_id: check.user.departmentId || null,
       action: "member.invited",
-      after_values: { role: check.user.role, email: check.user.email },
+      after_values: { role: check.user.role, email: targetEmail },
     });
 
-    return NextResponse.json({ ok: true, userId: inviteRes.data.user.id });
+    return NextResponse.json({
+      ok: true,
+      userId: targetUserId,
+      emailDispatched,
+      activationLink,
+    });
   } catch {
     return NextResponse.json(
       { error: "Unable to complete Supabase Admin invitation." },
