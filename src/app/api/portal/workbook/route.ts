@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
+import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { categoryById, modules, canWrite, recordSchema } from "@/features/portal/model";
+import {
+  categories,
+  categoryById,
+  modules,
+  canWrite,
+  recordSchema,
+} from "@/features/portal/model";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
 export const dynamic = "force-dynamic";
@@ -40,44 +45,93 @@ export async function POST(request: Request) {
         );
       }
 
-      // Restricted department exports remain fail-closed until full package leakage scrub is proven
-      if (membership.role === "department_admin" || membership.role === "coordinator") {
-        return NextResponse.json(
-          {
-            error:
-              "Restricted departmental export is blocked until full OOXML package-wide leakage scrubbing is verified (Phase 8 gate). Only Super Admin and Dean institutional exports are enabled.",
-          },
-          { status: 422 }
-        );
-      }
-
       const mod = modules.find((m) => m.code === category.module);
       if (!mod) {
         return NextResponse.json({ error: "Module template metadata missing" }, { status: 404 });
       }
 
-      const templatePath = path.resolve(process.cwd(), "References/Excels", mod.filename);
-      if (!fs.existsSync(templatePath)) {
-        return NextResponse.json({ error: "Original immutable workbook template not found on server" }, { status: 404 });
+      // Derive authorized department code so department exports include only their own records
+      const effectiveDeptId =
+        membership.role === "department_admin" || membership.role === "coordinator"
+          ? membership.department_id
+          : requestedDeptId || null;
+
+      let authDeptCode: string | null = null;
+      if (effectiveDeptId) {
+        const deptQuery = await client
+          .from("nirf_departments")
+          .select("code")
+          .eq("id", effectiveDeptId)
+          .single();
+        authDeptCode = deptQuery.data?.code || null;
       }
 
-      const templateBytes = fs.readFileSync(templatePath);
-      const outputBuffer = await ExcelEngine.exportScopedWorkbook(templateBytes);
+      // Query strictly RLS-authorized live records for all categories in this module
+      const moduleCategoryIds = categories
+        .filter((c) => c.module === mod.code)
+        .map((c) => c.id);
 
-      await client.from("nirf_audit").insert({
-        actor_id: membership.user_id,
-        actor_role: membership.role,
-        department_id: null,
-        category_id: category.id,
-        action: "workbook.exported",
-      });
+      let recordsQuery = client
+        .from("nirf_records")
+        .select("category_id,values")
+        .in("category_id", moduleCategoryIds)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: true });
+
+      if (cycleId) {
+        recordsQuery = recordsQuery.eq("cycle_id", cycleId);
+      }
+      if (effectiveDeptId) {
+        recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
+      }
+
+      const recordsRes = await recordsQuery;
+      const scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {};
+      for (const row of recordsRes.data || []) {
+        if (!scopedRecordsByCategory[row.category_id]) {
+          scopedRecordsByCategory[row.category_id] = [];
+        }
+        if (row.values && typeof row.values === "object") {
+          scopedRecordsByCategory[row.category_id].push(
+            row.values as Record<string, string | number>
+          );
+        }
+      }
+
+      const outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
+        mod.code,
+        scopedRecordsByCategory,
+        authDeptCode
+      );
+
+      // Record audit event via service role if available (non-blocking for export)
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (serviceKey && supabaseUrl) {
+        try {
+          const adminClient = createSupabaseAdmin(supabaseUrl, serviceKey);
+          await adminClient.from("nirf_audit").insert({
+            actor_id: membership.user_id,
+            actor_role: membership.role,
+            department_id: effectiveDeptId,
+            category_id: category.id,
+            action: "workbook.exported",
+          });
+        } catch {
+          // Ignore audit insert failure so file download still succeeds
+        }
+      }
+
+      const downloadName = authDeptCode
+        ? `${authDeptCode}_${mod.filename}`
+        : mod.filename;
 
       return new NextResponse(new Uint8Array(outputBuffer), {
         status: 200,
         headers: {
           "Content-Type":
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          "Content-Disposition": `attachment; filename="${mod.filename}"`,
+          "Content-Disposition": `attachment; filename="${downloadName}"`,
           "Cache-Control": "no-store",
         },
       });

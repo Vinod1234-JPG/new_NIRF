@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { categoryById, Category } from "@/features/portal/model";
+import { categories, categoryById, Category, modules } from "@/features/portal/model";
 
 export interface ImportValidationResult {
   isValid: boolean;
@@ -236,6 +236,98 @@ export class ExcelEngine {
           }
         });
       });
+    }
+
+    const exported = await workbook.xlsx.writeBuffer();
+    return Buffer.from(exported);
+  }
+
+  /**
+   * Generates a clean, zero-leakage .xlsx workbook template (or scoped data export)
+   * directly from canonical catalog.json definitions, preserving exact 4-row headers,
+   * column keys, and dropdown validations so downloaded files work seamlessly on serverless hosts
+   * and re-pass validateImport round-trips.
+   */
+  static async generateCleanTemplateWorkbook(
+    moduleCode: string,
+    scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {},
+    authorizedDepartmentCode?: string | null
+  ): Promise<Buffer> {
+    const mod = modules.find((m) => m.code === moduleCode);
+    const modCategories = categories.filter((c) => c.module === moduleCode);
+    if (!mod || modCategories.length === 0) {
+      throw new Error(`Unknown workbook module: ${moduleCode}`);
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "MIT Mysore NIRF Portal";
+    workbook.created = new Date();
+
+    for (const cat of modCategories) {
+      const sheetName = cat.name.slice(0, 31);
+      const ws = workbook.addWorksheet(sheetName);
+
+      // Rows 1-3 preserve the canonical 4-row template header structure expected by validateImport
+      ws.addRow([`NIRF ${mod.code} — ${mod.name} | Sheet: ${cat.name}`]);
+      ws.addRow([
+        `Scope: ${cat.scope} | View: ${cat.view} | Capacity: ${cat.capacity} rows${
+          authorizedDepartmentCode ? ` | Authorized Department: ${authorizedDepartmentCode}` : ""
+        }`,
+      ]);
+      ws.addRow(["Enter values starting at Row 5. Do not rename column headers in Row 4."]);
+
+      // Style title row
+      ws.getRow(1).font = { bold: true, size: 12, color: { argb: "FF064E3B" } };
+      ws.getRow(2).font = { italic: true, size: 10, color: { argb: "FF475569" } };
+      ws.getRow(3).font = { italic: true, size: 9, color: { argb: "FF64748B" } };
+
+      // Row 4: exact source headers mapped by field.key column index
+      const headerRow = ws.getRow(4);
+      for (const field of cat.fields) {
+        const colIdx = columnLettersToIndex(field.key);
+        const cell = headerRow.getCell(colIdx);
+        cell.value = field.label;
+        cell.font = { bold: true, size: 10, color: { argb: "FFFFFFFF" } };
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: field.computed ? "FF334155" : "FF065F46" },
+        };
+        cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        ws.getColumn(colIdx).width = Math.min(42, Math.max(16, field.label.length + 4));
+      }
+      headerRow.height = 28;
+      ws.views = [{ state: "frozen", ySplit: 4 }];
+
+      // Populate authorized records starting at Row 5
+      const rows = scopedRecordsByCategory[cat.id] || [];
+      let nextRowIndex = 5;
+      for (const recValues of rows) {
+        const dataRow = ws.getRow(nextRowIndex++);
+        for (const field of cat.fields) {
+          if (field.computed) continue;
+          const val = recValues[field.key];
+          if (val !== undefined && val !== "") {
+            dataRow.getCell(columnLettersToIndex(field.key)).value = val;
+          }
+        }
+      }
+
+      // Add Excel dropdown validations for select fields on data entry rows
+      const validationEndRow = Math.max(nextRowIndex + 25, Math.min(cat.capacity + 4, 100));
+      for (const field of cat.fields) {
+        if (field.options && field.options.length > 0 && !field.computed) {
+          const colIdx = columnLettersToIndex(field.key);
+          const formulaList = `"${field.options.join(",")}"`;
+          for (let r = 5; r <= validationEndRow; r++) {
+            ws.getCell(r, colIdx).dataValidation = {
+              type: "list",
+              allowBlank: true,
+              formulae: [formulaList],
+            };
+          }
+        }
+      }
     }
 
     const exported = await workbook.xlsx.writeBuffer();

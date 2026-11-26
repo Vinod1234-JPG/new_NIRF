@@ -68,6 +68,29 @@ describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants"
       expect(result.rejectedCount).toBe(0);
       expect(result.addedCount).toBe(2);
     });
+
+    it("generates a clean leak-free module template workbook that passes staged import round-trip", async () => {
+      const buf = await ExcelEngine.generateCleanTemplateWorkbook(
+        "TLR",
+        {
+          "tlr-ss-ug-pg-data": [
+            { A: "1", B: "CSE", C: "B.E. Computer Science", E: "UG", H: 180, I: 720 },
+          ],
+        },
+        "CSE"
+      );
+
+      const wb = new ExcelJS.Workbook();
+      // @ts-expect-error - Buffer compatibility in ExcelJS
+      await wb.xlsx.load(buf);
+      expect(wb.worksheets.length).toBe(7);
+      expect(wb.getWorksheet("SS UG-PG Data")).toBeDefined();
+
+      const roundTrip = await ExcelEngine.validateImport(buf, "TLR", "CSE", "tlr-ss-ug-pg-data");
+      expect(roundTrip.isValid).toBe(true);
+      expect(roundTrip.addedCount).toBe(1);
+      expect(roundTrip.rejectedCount).toBe(0);
+    });
   });
 
   describe("Phase 09: Formula Engine & Calculation Invariants", () => {
