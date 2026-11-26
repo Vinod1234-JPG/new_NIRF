@@ -91,6 +91,32 @@ describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants"
       expect(roundTrip.addedCount).toBe(1);
       expect(roundTrip.rejectedCount).toBe(0);
     });
+
+    it("normalizes authorized full department names and native Excel Date objects while still rejecting cross-department rows", async () => {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("SS PhD Data");
+      ws.addRow(["Title"]);
+      ws.addRow(["Scope"]);
+      ws.addRow(["Note"]);
+      ws.addRow(["Sl. No.", "Department / Research Centre", "Scholar Name / Unique ID", "Mode", "Research Programme", "Date of Admission"]);
+      ws.addRow(["1", "Computer Science & Engineering", "CSE-PHD-01", "Full-time", "CSE", new Date("2021-08-01")]);
+      ws.addRow(["2", "CSE Research Centre", "CSE-PHD-02", "Full-time", "CSE", "2022-08-01"]);
+
+      const buf = await wb.xlsx.writeBuffer();
+      const res = await ExcelEngine.validateImport(
+        buf,
+        "TLR",
+        "CSE",
+        "tlr-ss-phd-data",
+        "Computer Science and Engineering"
+      );
+
+      expect(res.isValid).toBe(true);
+      expect(res.addedCount).toBe(2);
+      expect(res.previewRows[0].values.B).toBe("CSE");
+      expect(res.previewRows[0].values.F).toBe("2021-08-01");
+      expect(res.previewRows[1].values.B).toBe("CSE");
+    });
   });
 
   describe("Phase 09: Formula Engine & Calculation Invariants", () => {

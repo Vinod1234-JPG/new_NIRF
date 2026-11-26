@@ -153,17 +153,19 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Only .xlsx workbooks are accepted" }, { status: 400 });
       }
 
-      // Derive authorized department code from DB membership when departmental
+      // Derive authorized department code & full name from DB membership when departmental
       let authDeptCode: string | null = null;
+      let authDeptName: string | null = null;
       const effectiveDeptId = membership.department_id || requestedDeptId || null;
 
       if (effectiveDeptId) {
         const deptQuery = await client
           .from("nirf_departments")
-          .select("code")
+          .select("code,name")
           .eq("id", effectiveDeptId)
           .single();
         authDeptCode = deptQuery.data?.code || null;
+        authDeptName = deptQuery.data?.name || null;
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
@@ -171,7 +173,8 @@ export async function POST(request: Request) {
         buffer,
         category.module,
         authDeptCode,
-        category.id
+        category.id,
+        authDeptName
       );
 
       if (operation === "preview") {

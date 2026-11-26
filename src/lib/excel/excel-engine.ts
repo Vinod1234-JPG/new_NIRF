@@ -29,6 +29,42 @@ function columnLettersToIndex(letters: string): number {
   return index;
 }
 
+function normalizeDeptLabel(value: string): string {
+  return value
+    .replace(/&/g, " and ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function matchesAuthorizedDepartment(
+  rawDept: string,
+  authCode: string,
+  authName?: string | null
+): boolean {
+  const normRaw = normalizeDeptLabel(rawDept);
+  const normCode = normalizeDeptLabel(authCode);
+  if (normRaw === normCode) return true;
+  if (normRaw === `${normCode} research centre` || normRaw === `${normCode} research center`) {
+    return true;
+  }
+  if (authName && normRaw === normalizeDeptLabel(authName)) {
+    return true;
+  }
+  return false;
+}
+
+function formatCellValue(cellVal: ExcelJS.Cell, isDateField: boolean): string {
+  if (isDateField && cellVal.value instanceof Date && !Number.isNaN(cellVal.value.getTime())) {
+    return cellVal.value.toISOString().slice(0, 10);
+  }
+  const raw = cellVal.text?.trim() ?? "";
+  if (isDateField && /^\d{4}[/]\d{2}[/]\d{2}$/.test(raw)) {
+    return raw.replace(/\//g, "-");
+  }
+  return raw;
+}
+
 export class ExcelEngine {
   /**
    * Staged validation of uploaded Excel file against exact source category schema from catalog.json
@@ -37,7 +73,8 @@ export class ExcelEngine {
     buffer: Buffer | ArrayBuffer,
     expectedWorkbookCode: string,
     authorizedDepartmentCode: string | null,
-    categoryId?: string
+    categoryId?: string,
+    authorizedDepartmentName?: string | null
   ): Promise<ImportValidationResult> {
     const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
     if (bufBytes > 10 * 1024 * 1024) {
@@ -103,7 +140,7 @@ export class ExcelEngine {
           if (field.computed) continue;
           const colIdx = columnLettersToIndex(field.key);
           const cellVal = row.getCell(colIdx);
-          const rawText = cellVal.text?.trim() ?? "";
+          const rawText = formatCellValue(cellVal, field.type === "date");
           if (rawText !== "") {
             hasAnyValue = true;
             if (field.type === "number") {
@@ -119,6 +156,15 @@ export class ExcelEngine {
               }
               rowValues[field.key] = num;
             } else {
+              if (field.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(rawText)) {
+                rejectedCount++;
+                errors.push({
+                  sheet: targetSheet.name,
+                  coordinate: `${field.key}${rowNumber}`,
+                  message: `Invalid date "${rawText}" for "${field.label}". Expected YYYY-MM-DD.`,
+                });
+                return;
+              }
               if (field.options.length > 0 && !field.options.includes(rawText)) {
                 rejectedCount++;
                 errors.push({
@@ -152,14 +198,16 @@ export class ExcelEngine {
 
       const deptField = category?.fields.find((f) => f.department);
       const deptColIndex = deptField ? columnLettersToIndex(deptField.key) : 2;
-      const rowDept = row.getCell(deptColIndex).text?.trim() || authorizedDepartmentCode || "INSTITUTIONAL";
+      const rawRowDept = row.getCell(deptColIndex).text?.trim() || "";
+      let rowDept = rawRowDept || authorizedDepartmentCode || "INSTITUTIONAL";
 
-      if (
-        authorizedDepartmentCode &&
-        rowDept !== authorizedDepartmentCode &&
-        rowDept !== "" &&
-        rowDept !== "INSTITUTIONAL"
-      ) {
+      const isAuthorizedMatch =
+        !authorizedDepartmentCode ||
+        rowDept === "" ||
+        rowDept === "INSTITUTIONAL" ||
+        matchesAuthorizedDepartment(rowDept, authorizedDepartmentCode, authorizedDepartmentName);
+
+      if (!isAuthorizedMatch) {
         rejectedCount++;
         errors.push({
           sheet: targetSheet.name,
@@ -174,6 +222,11 @@ export class ExcelEngine {
           values: rowValues,
         });
       } else {
+        // Normalize recognized full department name / research centre label to canonical department code
+        if (authorizedDepartmentCode && deptField && rawRowDept) {
+          rowDept = authorizedDepartmentCode;
+          rowValues[deptField.key] = authorizedDepartmentCode;
+        }
         addedCount++;
         previewRows.push({
           sheet: targetSheet.name,
