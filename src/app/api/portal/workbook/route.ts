@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import fs from "fs";
+import path from "path";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin } from "@/features/portal/server";
 import {
@@ -30,12 +32,16 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const operation = String(form.get("operation") || "");
     const categoryId = String(form.get("category") || "");
+    const moduleParam = String(form.get("module") || "").toUpperCase();
     const cycleId = String(form.get("cycle") || "");
     const requestedDeptId = String(form.get("department") || "");
 
-    const category = categoryById(categoryId);
-    if (!category) {
-      return NextResponse.json({ error: "Unknown source category" }, { status: 404 });
+    const category = categoryId ? categoryById(categoryId) : undefined;
+    const effectiveModuleCode = category?.module || moduleParam;
+    const mod = modules.find((m) => m.code === effectiveModuleCode);
+
+    if (!mod) {
+      return NextResponse.json({ error: "Unknown source module or category" }, { status: 404 });
     }
 
     if (operation === "export") {
@@ -46,12 +52,6 @@ export async function POST(request: Request) {
         );
       }
 
-      const mod = modules.find((m) => m.code === category.module);
-      if (!mod) {
-        return NextResponse.json({ error: "Module template metadata missing" }, { status: 404 });
-      }
-
-      // Derive authorized department code so department exports include only their own records
       const effectiveDeptId =
         membership.role === "department_admin" || membership.role === "coordinator"
           ? membership.department_id
@@ -67,7 +67,6 @@ export async function POST(request: Request) {
         authDeptCode = deptQuery.data?.code || null;
       }
 
-      // Query strictly RLS-authorized live records for all categories in this module
       const moduleCategoryIds = categories
         .filter((c) => c.module === mod.code)
         .map((c) => c.id);
@@ -99,13 +98,26 @@ export async function POST(request: Request) {
         }
       }
 
-      const outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
-        mod.code,
-        scopedRecordsByCategory,
-        authDeptCode
+      // Use exact clean official Excel template (with original styles, dropdowns & formulas)
+      const officialTemplatePath = path.resolve(
+        process.cwd(),
+        "src",
+        "templates",
+        "excels",
+        mod.filename
       );
+      const outputBuffer = fs.existsSync(officialTemplatePath)
+        ? await ExcelEngine.exportFromOfficialTemplate(
+            fs.readFileSync(officialTemplatePath),
+            mod.code,
+            scopedRecordsByCategory
+          )
+        : await ExcelEngine.generateCleanTemplateWorkbook(
+            mod.code,
+            scopedRecordsByCategory,
+            authDeptCode
+          );
 
-      // Record audit event via service role if available (non-blocking for export)
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (serviceKey && supabaseUrl) {
@@ -115,17 +127,15 @@ export async function POST(request: Request) {
             actor_id: membership.user_id,
             actor_role: membership.role,
             department_id: effectiveDeptId,
-            category_id: category.id,
+            category_id: category?.id || moduleCategoryIds[0],
             action: "workbook.exported",
           });
         } catch {
-          // Ignore audit insert failure so file download still succeeds
+          // Ignore non-critical audit insert error
         }
       }
 
-      const downloadName = authDeptCode
-        ? `${authDeptCode}_${mod.filename}`
-        : mod.filename;
+      const downloadName = authDeptCode ? `${authDeptCode}_${mod.filename}` : mod.filename;
 
       return new NextResponse(new Uint8Array(outputBuffer), {
         status: 200,
@@ -138,12 +148,14 @@ export async function POST(request: Request) {
       });
     }
 
-    if (operation === "preview" || operation === "commit") {
+    if (
+      operation === "preview" ||
+      operation === "commit" ||
+      operation === "preview-workbook" ||
+      operation === "commit-workbook"
+    ) {
       if (!canWrite(membership.role)) {
         return NextResponse.json({ error: "Your role has read-only access." }, { status: 403 });
-      }
-      if (category.view === "guidance" || category.view === "analytics") {
-        return NextResponse.json({ error: "Target category is read-only." }, { status: 400 });
       }
 
       const file = form.get("file");
@@ -154,7 +166,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Only .xlsx workbooks are accepted" }, { status: 400 });
       }
 
-      // Derive authorized department code & full name from DB membership when departmental
       let authDeptCode: string | null = null;
       let authDeptName: string | null = null;
       const effectiveDeptId = membership.department_id || requestedDeptId || null;
@@ -170,6 +181,129 @@ export async function POST(request: Request) {
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
+
+      // Multi-sheet Full Workbook Import Path
+      if (operation === "preview-workbook" || operation === "commit-workbook") {
+        let assignedIds: string[] = [];
+        if (membership.role === "coordinator") {
+          const assignRes = await client
+            .from("nirf_assignments")
+            .select("category_id")
+            .eq("user_id", membership.user_id);
+          assignedIds = (assignRes.data || []).map((a) => a.category_id);
+        }
+
+        const wbValidation = await ExcelEngine.validateFullWorkbook(
+          buffer,
+          mod.code,
+          membership.role,
+          authDeptCode,
+          authDeptName,
+          assignedIds
+        );
+
+        if (operation === "preview-workbook") {
+          return NextResponse.json({
+            added: wbValidation.addedCount,
+            rejected: wbValidation.rejectedCount,
+            isValid: wbValidation.isValid,
+            errors: wbValidation.errors.map(
+              (e) => `${e.sheet}!${e.coordinate}: ${e.message}`
+            ),
+            sheets: wbValidation.sheetResults.map((s) => ({
+              categoryId: s.categoryId,
+              sheetName: s.sheetName,
+              status: s.status,
+              note: s.note,
+              addedCount: s.addedCount,
+              rejectedCount: s.rejectedCount,
+            })),
+          });
+        }
+
+        if (!wbValidation.isValid) {
+          return NextResponse.json(
+            { error: "Workbook import blocked due to validation errors. Resolve staged errors first." },
+            { status: 400 }
+          );
+        }
+        if (!cycleId) {
+          return NextResponse.json(
+            { error: "Select an assessment cycle before committing." },
+            { status: 400 }
+          );
+        }
+
+        let committed = 0;
+        const sheetBreakdown: Array<{ sheetName: string; committed: number }> = [];
+        const BATCH_SIZE = 20;
+
+        for (const sheetRes of wbValidation.sheetResults) {
+          if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
+          const sheetCat = categoryById(sheetRes.categoryId);
+          if (!sheetCat) continue;
+
+          const schema = recordSchema(sheetCat);
+          const payloads: Array<{ rowIndex: number; data: Record<string, unknown> }> = [];
+
+          for (const row of sheetRes.previewRows) {
+            if (row.status !== "valid") continue;
+            const parsed = schema.safeParse(row.values);
+            if (!parsed.success) {
+              return NextResponse.json(
+                {
+                  error: `${sheetRes.sheetName} Row ${row.rowIndex}: ${parsed.error.issues[0]?.message}`,
+                },
+                { status: 400 }
+              );
+            }
+            payloads.push({ rowIndex: row.rowIndex, data: parsed.data });
+          }
+
+          const targetDept = sheetCat.scope === "institutional" ? null : effectiveDeptId;
+          let sheetCommitted = 0;
+          for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
+            const batch = payloads.slice(i, i + BATCH_SIZE);
+            const results = await Promise.all(
+              batch.map((item) =>
+                client.rpc("nirf_save_record", {
+                  p_category: sheetCat.id,
+                  p_cycle: cycleId,
+                  p_department: targetDept,
+                  p_values: item.data,
+                  p_id: null,
+                  p_revision: null,
+                  p_delete: false,
+                })
+              )
+            );
+            for (let j = 0; j < results.length; j++) {
+              if (results[j].error) {
+                return NextResponse.json(
+                  {
+                    error: `${sheetRes.sheetName} Row ${batch[j].rowIndex}: ${results[j].error?.message}`,
+                  },
+                  { status: 409 }
+                );
+              }
+              sheetCommitted++;
+              committed++;
+            }
+          }
+          sheetBreakdown.push({ sheetName: sheetRes.sheetName, committed: sheetCommitted });
+        }
+
+        return NextResponse.json({ ok: true, committed, sheetBreakdown });
+      }
+
+      // Single-Category Import Path
+      if (!category) {
+        return NextResponse.json({ error: "Unknown source category" }, { status: 404 });
+      }
+      if (category.view === "guidance" || category.view === "analytics") {
+        return NextResponse.json({ error: "Target category is read-only." }, { status: 400 });
+      }
+
       const validation = await ExcelEngine.validateImport(
         buffer,
         category.module,
@@ -191,7 +325,6 @@ export async function POST(request: Request) {
         });
       }
 
-      // Commit path
       if (!validation.isValid) {
         return NextResponse.json(
           { error: "Import blocked due to validation errors. Resolve staged errors first." },
@@ -199,7 +332,10 @@ export async function POST(request: Request) {
         );
       }
       if (!cycleId) {
-        return NextResponse.json({ error: "Select an assessment cycle before committing." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Select an assessment cycle before committing." },
+          { status: 400 }
+        );
       }
 
       const schema = recordSchema(category);

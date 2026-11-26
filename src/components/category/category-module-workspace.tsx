@@ -140,13 +140,22 @@ export function CategoryModuleWorkspace({
 
   // Staged Import Modal
   const [importOpen, setImportOpen] = useState(false);
+  const [importScope, setImportScope] = useState<"category" | "workbook">("category");
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importPreview, setImportPreview] = useState<{
     added: number;
-    updated: number;
+    updated?: number;
     rejected: number;
     isValid: boolean;
     errors: string[];
+    sheets?: Array<{
+      categoryId: string;
+      sheetName: string;
+      status: "valid" | "error" | "skipped_readonly" | "skipped_scope";
+      note?: string;
+      addedCount: number;
+      rejectedCount: number;
+    }>;
   } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -177,6 +186,17 @@ export function CategoryModuleWorkspace({
       (activeCategory.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
           assignedIds.includes(activeCategory.id))));
+
+  const userCanWriteAnyInModule =
+    Boolean(member) &&
+    canWrite(role) &&
+    moduleCategories.some(
+      (cat) =>
+        !["guidance", "analytics"].includes(cat.view) &&
+        (role === "super_admin" ||
+          (cat.scope === "verified-department-and-category-assignment" &&
+            (role === "department_admin" || assignedIds.includes(cat.id))))
+    );
 
   const groupField = activeCategory.fields.find(
     (f) =>
@@ -410,8 +430,19 @@ export function CategoryModuleWorkspace({
     setImportBusy(true);
     setImportError(null);
     try {
+      const isWorkbook = importScope === "workbook";
       const body = new FormData();
-      body.set("operation", commit ? "commit" : "preview");
+      body.set(
+        "operation",
+        isWorkbook
+          ? commit
+            ? "commit-workbook"
+            : "preview-workbook"
+          : commit
+          ? "commit"
+          : "preview"
+      );
+      body.set("module", moduleCode);
       body.set("category", activeCategory.id);
       body.set("cycle", formCycleId || activeCycleId || cycles[0]?.id || "");
       body.set("department", member?.department_id || activeDepartmentId || "");
@@ -427,9 +458,14 @@ export function CategoryModuleWorkspace({
         setImportOpen(false);
         setImportPreview(null);
         setImportFile(null);
+        const sheetSummary = Array.isArray(json.sheetBreakdown)
+          ? ` across ${json.sheetBreakdown.length} sheet(s) (${json.sheetBreakdown
+              .map((s: { sheetName: string; committed: number }) => `${s.sheetName}: ${s.committed}`)
+              .join(", ")})`
+          : ` into ${activeCategory.name}`;
         setActionBanner({
           tone: "success",
-          text: `Imported ${json.committed} verified record(s) into ${activeCategory.name}.`,
+          text: `Imported ${json.committed} verified record(s)${sheetSummary}.`,
         });
         await loadCategoryData();
         await refreshWorkspace();
@@ -523,11 +559,28 @@ export function CategoryModuleWorkspace({
               <span>{exportBusy ? "Generating..." : "Export Original Template"}</span>
             </button>
 
+            {userCanWriteAnyInModule && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImportScope("workbook");
+                  setImportError(null);
+                  setImportPreview(null);
+                  setImportOpen(true);
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
+              >
+                <Upload className="h-4 w-4 text-emerald-300" />
+                <span>Import Workbook (.xlsx)</span>
+              </button>
+            )}
+
             {userCanWriteCategory && (
               <>
                 <button
                   type="button"
                   onClick={() => {
+                    setImportScope("category");
                     setImportError(null);
                     setImportPreview(null);
                     setImportOpen(true);
@@ -535,7 +588,7 @@ export function CategoryModuleWorkspace({
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
                 >
                   <Upload className="h-4 w-4 text-emerald-300" />
-                  <span>Import XLSX</span>
+                  <span>Import Sheet XLSX</span>
                 </button>
                 <button
                   type="button"
@@ -1431,14 +1484,18 @@ export function CategoryModuleWorkspace({
           aria-label="Import Excel data"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
         >
-          <div className="w-full max-w-lg bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border space-y-5">
+          <div className="w-full max-w-xl bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-border">
               <div>
                 <h3 className="text-base font-extrabold text-text-primary">
-                  Staged XLSX Import — {activeCategory.name}
+                  {importScope === "workbook"
+                    ? `Multi-Sheet Workbook Import — ${moduleCode}`
+                    : `Staged XLSX Import — ${activeCategory.name}`}
                 </h3>
                 <p className="text-xs text-text-muted mt-0.5">
-                  Upload original-format .xlsx workbook for schema and department validation before transactional commit.
+                  {importScope === "workbook"
+                    ? `Validates and imports all authorized, writable worksheets in this ${moduleCode} .xlsx workbook in one step.`
+                    : "Upload original-format .xlsx workbook for schema and department validation before transactional commit."}
                 </p>
               </div>
               <button
@@ -1461,6 +1518,46 @@ export function CategoryModuleWorkspace({
             )}
 
             <div className="space-y-4 text-xs">
+              {userCanWriteCategory && (
+                <div>
+                  <label className="block font-bold text-text-primary mb-1.5">
+                    Import Scope
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportScope("workbook");
+                        setImportPreview(null);
+                        setImportError(null);
+                      }}
+                      className={`min-h-[38px] px-3 py-2 rounded-xl font-bold border transition-colors ${
+                        importScope === "workbook"
+                          ? "bg-forest-800 text-white border-forest-800"
+                          : "bg-surface text-text-secondary border-border hover:bg-canvas"
+                      }`}
+                    >
+                      All Writable Sheets ({moduleCode})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportScope("category");
+                        setImportPreview(null);
+                        setImportError(null);
+                      }}
+                      className={`min-h-[38px] px-3 py-2 rounded-xl font-bold border transition-colors ${
+                        importScope === "category"
+                          ? "bg-forest-800 text-white border-forest-800"
+                          : "bg-surface text-text-secondary border-border hover:bg-canvas"
+                      }`}
+                    >
+                      Active Sheet Only ({activeCategory.name})
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block font-bold text-text-primary mb-1.5">
                   Target Assessment Cycle
@@ -1497,7 +1594,7 @@ export function CategoryModuleWorkspace({
               </label>
 
               {importPreview && (
-                <div className="rounded-2xl border border-border bg-canvas/60 p-4 space-y-2">
+                <div className="rounded-2xl border border-border bg-canvas/60 p-4 space-y-2.5">
                   <div className="flex flex-wrap gap-3 font-bold tabular-nums">
                     <span className="text-semantic-success">
                       {importPreview.added} Valid Additions
@@ -1506,7 +1603,36 @@ export function CategoryModuleWorkspace({
                       {importPreview.rejected} Rejected Rows
                     </span>
                   </div>
-                  {importPreview.errors.slice(0, 5).map((err, i) => (
+                  {importPreview.sheets && importPreview.sheets.length > 0 && (
+                    <div className="space-y-1.5 pt-1 border-t border-border/60">
+                      {importPreview.sheets.map((s) => (
+                        <div
+                          key={s.categoryId}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="font-semibold text-text-primary truncate">
+                            {s.sheetName}
+                          </span>
+                          <span
+                            className={`shrink-0 font-bold ${
+                              s.status === "valid"
+                                ? "text-semantic-success"
+                                : s.status === "error"
+                                ? "text-semantic-error"
+                                : "text-text-muted"
+                            }`}
+                          >
+                            {s.status === "valid"
+                              ? `${s.addedCount} rows ready`
+                              : s.status === "error"
+                              ? `${s.rejectedCount} rejected`
+                              : s.note || s.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {importPreview.errors.slice(0, 8).map((err, i) => (
                     <p key={i} className="text-semantic-error">
                       {err}
                     </p>

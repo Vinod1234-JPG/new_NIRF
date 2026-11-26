@@ -1,6 +1,14 @@
 import ExcelJS from "exceljs";
 import { categories, categoryById, Category, modules } from "@/features/portal/model";
 
+export interface ImportPreviewRow {
+  sheet: string;
+  rowIndex: number;
+  department: string;
+  status: "valid" | "rejected";
+  values: Record<string, string | number>;
+}
+
 export interface ImportValidationResult {
   isValid: boolean;
   workbookCode: string;
@@ -12,13 +20,29 @@ export interface ImportValidationResult {
   modifiedCount: number;
   rejectedCount: number;
   errors: Array<{ sheet: string; coordinate: string; message: string }>;
-  previewRows: Array<{
-    sheet: string;
-    rowIndex: number;
-    department: string;
-    status: "valid" | "rejected";
-    values: Record<string, string | number>;
-  }>;
+  previewRows: ImportPreviewRow[];
+}
+
+export interface SheetImportSummary {
+  categoryId: string;
+  sheetName: string;
+  scope: string;
+  status: "valid" | "error" | "skipped_readonly" | "skipped_scope";
+  note?: string;
+  addedCount: number;
+  rejectedCount: number;
+  errors: Array<{ sheet: string; coordinate: string; message: string }>;
+  previewRows: ImportPreviewRow[];
+}
+
+export interface FullWorkbookValidationResult {
+  isValid: boolean;
+  workbookCode: string;
+  sheetCount: number;
+  addedCount: number;
+  rejectedCount: number;
+  errors: Array<{ sheet: string; coordinate: string; message: string }>;
+  sheetResults: SheetImportSummary[];
 }
 
 function columnLettersToIndex(letters: string): number {
@@ -56,11 +80,13 @@ function matchesAuthorizedDepartment(
   if (authName) {
     const normAuthName = normalizeDeptLabel(authName);
     if (normRaw === normAuthName) return true;
-    if (normRaw === `${normAuthName} research centre` || normRaw === `${normAuthName} research center`) {
+    if (
+      normRaw === `${normAuthName} research centre` ||
+      normRaw === `${normAuthName} research center`
+    ) {
       return true;
     }
   }
-  // Common compact code variants e.g. "CS&E" -> "cs and e" or "CSE (AI&ML)" -> starts with "cse "
   const compactRaw = normRaw.replace(/\band\b|\s+/g, "");
   const compactCode = normCode.replace(/\s+/g, "");
   if (compactRaw === compactCode) return true;
@@ -102,6 +128,36 @@ const EMPTY_PLACEHOLDERS = new Set([
   "not applicable",
 ]);
 
+function isFooterOrNoteRow(row: ExcelJS.Row): boolean {
+  const c1 = extractRawCellText(row.getCell(1));
+  const c2 = extractRawCellText(row.getCell(2));
+  const c3 = extractRawCellText(row.getCell(3));
+  const c4 = extractRawCellText(row.getCell(4));
+  const c5 = extractRawCellText(row.getCell(5));
+  // Merged horizontal note/footer cells across columns (e.g. Quality QP row 13, FRU Data rows 9-11 & 17)
+  if ((c1 && c1 === c2 && c1 === c3) || (c3 && c3 === c4 && c3 === c5 && c3.length > 20)) {
+    return true;
+  }
+  const lower = c1.toLowerCase();
+  return (
+    lower.startsWith("method note") ||
+    lower.startsWith("important") ||
+    lower.startsWith("caution") ||
+    lower.startsWith("note:") ||
+    lower.startsWith("approved by") ||
+    lower.startsWith("date of certification") ||
+    lower.startsWith("reporting period") ||
+    lower.startsWith("bc –") ||
+    lower.startsWith("bc -") ||
+    lower.startsWith("bo –") ||
+    lower.startsWith("bo -") ||
+    lower.startsWith("fru score") ||
+    lower.startsWith("fru =") ||
+    lower.startsWith("f(bc)") ||
+    lower.startsWith("f(bo)")
+  );
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -136,10 +192,12 @@ const MONTH_MAP: Record<string, number> = {
   dec: 12, december: 12,
 };
 
-function normalizeDateCell(cellVal: ExcelJS.Cell): { ok: boolean; value: string; raw: string } {
+function normalizeDateCell(
+  cellVal: ExcelJS.Cell,
+  allowTextOnlyVerifier = false
+): { ok: boolean; value: string; raw: string } {
   const rawVal = cellVal.value;
   if (rawVal instanceof Date && !Number.isNaN(rawVal.getTime())) {
-    // Handle ExcelJS UTC dates cleanly (add 12h buffer for local timezone shifts like IST +05:30)
     const adjusted = new Date(rawVal.getTime() + 12 * 3600 * 1000);
     return { ok: true, value: adjusted.toISOString().slice(0, 10), raw: rawVal.toISOString() };
   }
@@ -151,10 +209,13 @@ function normalizeDateCell(cellVal: ExcelJS.Cell): { ok: boolean; value: string;
     !Number.isNaN(rawVal.result.getTime())
   ) {
     const adjusted = new Date(rawVal.result.getTime() + 12 * 3600 * 1000);
-    return { ok: true, value: adjusted.toISOString().slice(0, 10), raw: rawVal.result.toISOString() };
+    return {
+      ok: true,
+      value: adjusted.toISOString().slice(0, 10),
+      raw: rawVal.result.toISOString(),
+    };
   }
 
-  // Excel serial number (days since 1899-12-30)
   if (typeof rawVal === "number" && Number.isFinite(rawVal) && rawVal > 1000 && rawVal < 100000) {
     const utcMs = Math.round((rawVal - 25569) * 86400 * 1000);
     const dt = new Date(utcMs);
@@ -168,28 +229,24 @@ function normalizeDateCell(cellVal: ExcelJS.Cell): { ok: boolean; value: string;
     return { ok: true, value: "", raw };
   }
 
-  // ISO YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (including inside longer text)
   const isoMatch = raw.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
   if (isoMatch) {
     const iso = buildValidatedIsoDate(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]));
     if (iso) return { ok: true, value: iso, raw };
   }
 
-  // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (or MM/DD/YYYY if middle > 12)
   const dmyMatch = raw.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
   if (dmyMatch) {
     const a = Number(dmyMatch[1]);
     const b = Number(dmyMatch[2]);
     let yr = Number(dmyMatch[3]);
     if (yr < 100) yr += yr >= 50 ? 1900 : 2000;
-    // Standard DD/MM/YYYY unless middle > 12 (then MM/DD/YYYY)
     const day = b > 12 ? b : a;
     const month = b > 12 ? a : b;
     const iso = buildValidatedIsoDate(yr, month, day);
     if (iso) return { ok: true, value: iso, raw };
   }
 
-  // Text months: "19 Dec 2023", "19-Dec-2023", "Dec 19, 2023"
   const dMonY = raw.match(/\b(\d{1,2})[\s,-]+([A-Za-z]{3,9})[\s,-]+(\d{2,4})\b/);
   if (dMonY && MONTH_MAP[dMonY[2].toLowerCase()]) {
     let yr = Number(dMonY[3]);
@@ -205,6 +262,10 @@ function normalizeDateCell(cellVal: ExcelJS.Cell): { ok: boolean; value: string;
     if (iso) return { ok: true, value: iso, raw };
   }
 
+  if (allowTextOnlyVerifier && !/\d/.test(raw)) {
+    return { ok: true, value: "", raw };
+  }
+
   return { ok: false, value: raw, raw };
 }
 
@@ -215,7 +276,6 @@ function normalizeOptionValue(raw: string, options: string[]): string | null {
   const exact = options.find((opt) => opt.toLowerCase() === lower);
   if (exact) return exact;
 
-  // Handle common Yes/No shorthands
   const hasYes = options.includes("Yes");
   const hasNo = options.includes("No");
   if (hasYes && (lower === "y" || lower === "true" || lower === "1" || lower.startsWith("yes"))) {
@@ -227,23 +287,266 @@ function normalizeOptionValue(raw: string, options: string[]): string | null {
   return null;
 }
 
-function normalizeNumberValue(raw: string): { ok: boolean; value: number | null } {
+function parseSingleNumberToken(token: string, isSalaryField: boolean): number | null {
+  const cleaned = token
+    .replace(/[₹$]/g, "")
+    .replace(/\b(rs\.?|inr)\b/gi, "")
+    .replace(/,/g, "")
+    .trim();
+  if (!cleaned) return null;
+
+  const lpaMatch = cleaned.match(/^([\d.]+)\s*(lpa|lac|lacs|lakh|lakhs|ctc)$/i);
+  if (lpaMatch) {
+    const val = Number(lpaMatch[1]);
+    if (!Number.isFinite(val) || val < 0) return null;
+    if (lpaMatch[2].toLowerCase() === "ctc") {
+      return val < 100 ? Math.round(val * 100000) : val;
+    }
+    return Math.round(val * 100000);
+  }
+
+  const kMatch = cleaned.match(/^([\d.]+)\s*k$/i);
+  if (kMatch) {
+    const val = Number(kMatch[1]);
+    if (!Number.isFinite(val) || val < 0) return null;
+    return Math.round(val * 1000);
+  }
+
+  const numOnly = cleaned.replace(/\s*(yrs?|years?)\s*$/i, "").trim();
+  const num = Number(numOnly);
+  if (!Number.isFinite(num) || num < 0) return null;
+  if (isSalaryField && num > 0 && num < 100) {
+    // Handles values like "8.3" entered in lakhs in GMS Median Salary
+    return Math.round(num * 100000);
+  }
+  return num;
+}
+
+function normalizeNumberValue(
+  raw: string,
+  isSalaryField = false
+): { ok: boolean; value: number | null } {
   const trimmed = raw.trim();
   if (!trimmed || EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase())) {
     return { ok: true, value: null };
   }
-  const cleaned = trimmed
-    .replace(/[₹$]/g, "")
-    .replace(/\b(rs\.?|inr)\b/gi, "")
-    .replace(/\s*(yrs?|years?)\s*$/i, "")
-    .replace(/,/g, "")
-    .trim();
-  if (!cleaned) return { ok: true, value: null };
-  const num = Number(cleaned);
-  if (!Number.isFinite(num) || num < 0) {
-    return { ok: false, value: null };
+
+  if (isSalaryField) {
+    // Handle parenthesized range/amount like "Based on Performance (3.5 - 4 LPA)"
+    const parenMatch = trimmed.match(/\(([^)]*\d[^)]*)\)/);
+    if (parenMatch) {
+      const inner = normalizeNumberValue(parenMatch[1], true);
+      if (inner.ok && inner.value !== null) {
+        return inner;
+      }
+    }
+    if (/^(based on performance|performance based|variable|tbd|to be decided|negotiable|as per norms|confidential|not disclosed)$/i.test(trimmed)) {
+      return { ok: true, value: null };
+    }
   }
-  return { ok: true, value: num };
+
+  // Handle range expressions like "5k-15K" or "4.5-6.5 lpa"
+  const rangeMatch = trimmed.match(/^(.+?)\s*[-–]\s*(.+)$/);
+  if (rangeMatch && !trimmed.startsWith("-")) {
+    const suffixMatch = rangeMatch[2].match(/(lpa|lac|lacs|lakh|lakhs|k)$/i);
+    let leftToken = rangeMatch[1].trim();
+    if (suffixMatch && !/(lpa|lac|lacs|lakh|lakhs|k)$/i.test(leftToken)) {
+      leftToken = `${leftToken} ${suffixMatch[1]}`;
+    }
+    const leftVal = parseSingleNumberToken(leftToken, isSalaryField);
+    const rightVal = parseSingleNumberToken(rangeMatch[2].trim(), isSalaryField);
+    if (leftVal !== null && rightVal !== null) {
+      return { ok: true, value: Math.round((leftVal + rightVal) / 2) };
+    }
+  }
+
+  const parsed = parseSingleNumberToken(trimmed, isSalaryField);
+  if (parsed === null) return { ok: false, value: null };
+  return { ok: true, value: parsed };
+}
+
+function isSerialColumnLabel(label: string): boolean {
+  return /^(sl\.?\s*no\.?|sr\.?\s*no\.?|s\.?\s*no\.?)$/i.test(label.trim());
+}
+
+function validateWorksheetRows(
+  targetSheet: ExcelJS.Worksheet,
+  category: Category | undefined,
+  authorizedDepartmentCode: string | null,
+  authorizedDepartmentName?: string | null
+): {
+  addedCount: number;
+  rejectedCount: number;
+  errors: Array<{ sheet: string; coordinate: string; message: string }>;
+  previewRows: ImportPreviewRow[];
+} {
+  let addedCount = 0;
+  let rejectedCount = 0;
+  const errors: Array<{ sheet: string; coordinate: string; message: string }> = [];
+  const previewRows: ImportPreviewRow[] = [];
+  const capacityLimit = category?.capacity || 1000;
+  let parsedRows = 0;
+
+  targetSheet.eachRow((row, rowNumber) => {
+    const headerRowThreshold = category ? 4 : 3;
+    if (rowNumber <= headerRowThreshold) return;
+    if (category && isFooterOrNoteRow(row)) return;
+
+    const rowValues: Record<string, string | number> = {};
+    let hasAnySubstantiveValue = false;
+
+    if (category) {
+      for (const field of category.fields) {
+        if (field.computed) continue;
+        const colIdx = columnLettersToIndex(field.key);
+        const cellVal = row.getCell(colIdx);
+        const isSerial = isSerialColumnLabel(field.label);
+
+        if (field.type === "date") {
+          const parsedDate = normalizeDateCell(
+            cellVal,
+            field.label.toLowerCase().includes("verifier")
+          );
+          if (!parsedDate.ok) {
+            rejectedCount++;
+            errors.push({
+              sheet: targetSheet.name,
+              coordinate: `${field.key}${rowNumber}`,
+              message: `Invalid date "${parsedDate.raw}" for "${field.label}". Expected YYYY-MM-DD or DD/MM/YYYY.`,
+            });
+            return;
+          }
+          if (parsedDate.value !== "") {
+            if (!isSerial) hasAnySubstantiveValue = true;
+            rowValues[field.key] = parsedDate.value;
+          }
+          continue;
+        }
+
+        const rawText = extractRawCellText(cellVal);
+        if (rawText === "") continue;
+
+        if (field.type === "number") {
+          const isSalary = /salary|ctc/i.test(field.label);
+          const numRes = normalizeNumberValue(rawText, isSalary);
+          if (!numRes.ok) {
+            rejectedCount++;
+            errors.push({
+              sheet: targetSheet.name,
+              coordinate: `${field.key}${rowNumber}`,
+              message: `Invalid non-negative numeric value "${rawText}" for "${field.label}".`,
+            });
+            return;
+          }
+          if (numRes.value !== null) {
+            if (!isSerial) hasAnySubstantiveValue = true;
+            rowValues[field.key] = numRes.value;
+          }
+          continue;
+        }
+
+        if (field.options.length > 0) {
+          const matchedOpt = normalizeOptionValue(rawText, field.options);
+          if (matchedOpt === null) {
+            rejectedCount++;
+            errors.push({
+              sheet: targetSheet.name,
+              coordinate: `${field.key}${rowNumber}`,
+              message: `Value "${rawText}" is not in allowed dropdown options (${field.options.join(", ")}) for "${field.label}".`,
+            });
+            return;
+          }
+          if (matchedOpt !== "") {
+            if (!isSerial) hasAnySubstantiveValue = true;
+            rowValues[field.key] = matchedOpt;
+          }
+          continue;
+        }
+
+        if (!isSerial) hasAnySubstantiveValue = true;
+        rowValues[field.key] = rawText;
+      }
+    } else {
+      const text = extractRawCellText(row.getCell(3));
+      if (text) hasAnySubstantiveValue = true;
+    }
+
+    // Skip unused pre-numbered blank template rows (where only Sl. No. is present)
+    if (!hasAnySubstantiveValue) return;
+    parsedRows++;
+
+    if (parsedRows > capacityLimit) {
+      rejectedCount++;
+      errors.push({
+        sheet: targetSheet.name,
+        coordinate: `A${rowNumber}`,
+        message: `Row count exceeds protected template capacity (${capacityLimit} rows). Capacity expansion requires versioned template approval.`,
+      });
+      return;
+    }
+
+    const deptField = category?.fields.find((f) => f.department);
+    const deptColIndex = deptField ? columnLettersToIndex(deptField.key) : 2;
+    const rawRowDept = extractRawCellText(row.getCell(deptColIndex));
+    let rowDept = rawRowDept || authorizedDepartmentCode || "INSTITUTIONAL";
+
+    let isAuthorizedMatch =
+      !authorizedDepartmentCode ||
+      rowDept === "" ||
+      rowDept === "INSTITUTIONAL" ||
+      matchesAuthorizedDepartment(rowDept, authorizedDepartmentCode, authorizedDepartmentName);
+
+    // SS PhD Data: Research Centre "MRF" rows list the department in Column E (Research Programme / Discipline)
+    if (
+      !isAuthorizedMatch &&
+      category?.id === "tlr-ss-phd-data" &&
+      authorizedDepartmentCode &&
+      /^(mrf|mitm|research\s*centre|mit\s*mysore)$/i.test(rawRowDept)
+    ) {
+      const disciplineText = extractRawCellText(row.getCell(5));
+      if (
+        disciplineText &&
+        matchesAuthorizedDepartment(
+          disciplineText,
+          authorizedDepartmentCode,
+          authorizedDepartmentName
+        )
+      ) {
+        isAuthorizedMatch = true;
+      }
+    }
+
+    if (!isAuthorizedMatch) {
+      rejectedCount++;
+      errors.push({
+        sheet: targetSheet.name,
+        coordinate: `${deptField?.key || "B"}${rowNumber}`,
+        message: `Cross-department record detected (${rowDept}). User is restricted to ${authorizedDepartmentCode}.`,
+      });
+      previewRows.push({
+        sheet: targetSheet.name,
+        rowIndex: rowNumber,
+        department: rowDept,
+        status: "rejected",
+        values: rowValues,
+      });
+    } else {
+      if (authorizedDepartmentCode && deptField && rawRowDept) {
+        rowDept = authorizedDepartmentCode;
+        rowValues[deptField.key] = authorizedDepartmentCode;
+      }
+      addedCount++;
+      previewRows.push({
+        sheet: targetSheet.name,
+        rowIndex: rowNumber,
+        department: rowDept,
+        status: "valid",
+        values: rowValues,
+      });
+    }
+  });
+
+  return { addedCount, rejectedCount, errors, previewRows };
 }
 
 export class ExcelEngine {
@@ -267,12 +570,13 @@ export class ExcelEngine {
     await workbook.xlsx.load(buffer);
 
     const sheetCount = workbook.worksheets.length;
-    const errors: Array<{ sheet: string; coordinate: string; message: string }> = [];
-    const previewRows: ImportValidationResult["previewRows"] = [];
-
     const category: Category | undefined = categoryId ? categoryById(categoryId) : undefined;
     const targetSheet =
-      (category ? workbook.getWorksheet(category.name) : undefined) ||
+      (category
+        ? workbook.worksheets.find(
+            (w) => w.name.trim().toLowerCase() === category.name.trim().toLowerCase()
+          )
+        : undefined) ||
       workbook.worksheets.find((w) => !w.name.toLowerCase().includes("read me")) ||
       workbook.worksheets[0];
 
@@ -287,175 +591,175 @@ export class ExcelEngine {
         addedCount: 0,
         modifiedCount: 0,
         rejectedCount: 1,
-        errors: [{ sheet: "Workbook", coordinate: "A1", message: "No valid worksheet found in uploaded file." }],
+        errors: [
+          {
+            sheet: "Workbook",
+            coordinate: "A1",
+            message: "No valid worksheet found in uploaded file.",
+          },
+        ],
         previewRows: [],
       };
     }
 
-    if (category && workbook.getWorksheet(category.name) === undefined && categoryId) {
-      // Check if an explicit sheet was expected when multiple sheets exist
-      if (sheetCount > 1) {
-        errors.push({
-          sheet: category.name,
-          coordinate: "A1",
-          message: `Expected worksheet "${category.name}" was not found in the uploaded workbook.`,
-        });
-      }
+    const preErrors: Array<{ sheet: string; coordinate: string; message: string }> = [];
+    if (
+      category &&
+      !workbook.worksheets.some(
+        (w) => w.name.trim().toLowerCase() === category.name.trim().toLowerCase()
+      ) &&
+      categoryId &&
+      sheetCount > 1
+    ) {
+      preErrors.push({
+        sheet: category.name,
+        coordinate: "A1",
+        message: `Expected worksheet "${category.name}" was not found in the uploaded workbook.`,
+      });
     }
 
-    let addedCount = 0;
-    let rejectedCount = 0;
-    const capacityLimit = category?.capacity || 1000;
-    let parsedRows = 0;
-
-    targetSheet.eachRow((row, rowNumber) => {
-      // Original templates keep title/instructions in rows 1-3 and column headings in row 4
-      const headerRowThreshold = category ? 4 : 3;
-      if (rowNumber <= headerRowThreshold) return;
-
-      const rowValues: Record<string, string | number> = {};
-      let hasAnyValue = false;
-
-      if (category) {
-        for (const field of category.fields) {
-          if (field.computed) continue;
-          const colIdx = columnLettersToIndex(field.key);
-          const cellVal = row.getCell(colIdx);
-
-          if (field.type === "date") {
-            const parsedDate = normalizeDateCell(cellVal);
-            if (!parsedDate.ok) {
-              rejectedCount++;
-              errors.push({
-                sheet: targetSheet.name,
-                coordinate: `${field.key}${rowNumber}`,
-                message: `Invalid date "${parsedDate.raw}" for "${field.label}". Expected YYYY-MM-DD or DD/MM/YYYY.`,
-              });
-              return;
-            }
-            if (parsedDate.value !== "") {
-              hasAnyValue = true;
-              rowValues[field.key] = parsedDate.value;
-            }
-            continue;
-          }
-
-          const rawText = extractRawCellText(cellVal);
-          if (rawText === "") continue;
-
-          if (field.type === "number") {
-            const numRes = normalizeNumberValue(rawText);
-            if (!numRes.ok) {
-              rejectedCount++;
-              errors.push({
-                sheet: targetSheet.name,
-                coordinate: `${field.key}${rowNumber}`,
-                message: `Invalid non-negative numeric value "${rawText}" for "${field.label}".`,
-              });
-              return;
-            }
-            if (numRes.value !== null) {
-              hasAnyValue = true;
-              rowValues[field.key] = numRes.value;
-            }
-            continue;
-          }
-
-          if (field.options.length > 0) {
-            const matchedOpt = normalizeOptionValue(rawText, field.options);
-            if (matchedOpt === null) {
-              rejectedCount++;
-              errors.push({
-                sheet: targetSheet.name,
-                coordinate: `${field.key}${rowNumber}`,
-                message: `Value "${rawText}" is not in allowed dropdown options (${field.options.join(", ")}) for "${field.label}".`,
-              });
-              return;
-            }
-            if (matchedOpt !== "") {
-              hasAnyValue = true;
-              rowValues[field.key] = matchedOpt;
-            }
-            continue;
-          }
-
-          hasAnyValue = true;
-          rowValues[field.key] = rawText;
-        }
-      } else {
-        const text = extractRawCellText(row.getCell(3));
-        if (text) hasAnyValue = true;
-      }
-
-      if (!hasAnyValue) return;
-      parsedRows++;
-
-      if (parsedRows > capacityLimit) {
-        rejectedCount++;
-        errors.push({
-          sheet: targetSheet.name,
-          coordinate: `A${rowNumber}`,
-          message: `Row count exceeds protected template capacity (${capacityLimit} rows). Capacity expansion requires versioned template approval.`,
-        });
-        return;
-      }
-
-      const deptField = category?.fields.find((f) => f.department);
-      const deptColIndex = deptField ? columnLettersToIndex(deptField.key) : 2;
-      const rawRowDept = extractRawCellText(row.getCell(deptColIndex));
-      let rowDept = rawRowDept || authorizedDepartmentCode || "INSTITUTIONAL";
-
-      const isAuthorizedMatch =
-        !authorizedDepartmentCode ||
-        rowDept === "" ||
-        rowDept === "INSTITUTIONAL" ||
-        matchesAuthorizedDepartment(rowDept, authorizedDepartmentCode, authorizedDepartmentName);
-
-      if (!isAuthorizedMatch) {
-        rejectedCount++;
-        errors.push({
-          sheet: targetSheet.name,
-          coordinate: `${deptField?.key || "B"}${rowNumber}`,
-          message: `Cross-department record detected (${rowDept}). User is restricted to ${authorizedDepartmentCode}.`,
-        });
-        previewRows.push({
-          sheet: targetSheet.name,
-          rowIndex: rowNumber,
-          department: rowDept,
-          status: "rejected",
-          values: rowValues,
-        });
-      } else {
-        // Normalize recognized full department name / research centre label to canonical department code
-        if (authorizedDepartmentCode && deptField && rawRowDept) {
-          rowDept = authorizedDepartmentCode;
-          rowValues[deptField.key] = authorizedDepartmentCode;
-        }
-        addedCount++;
-        previewRows.push({
-          sheet: targetSheet.name,
-          rowIndex: rowNumber,
-          department: rowDept,
-          status: "valid",
-          values: rowValues,
-        });
-      }
-    });
-
-    const isValid = errors.length === 0;
+    const rowValidation = validateWorksheetRows(
+      targetSheet,
+      category,
+      authorizedDepartmentCode,
+      authorizedDepartmentName
+    );
+    const errors = [...preErrors, ...rowValidation.errors];
 
     return {
-      isValid,
+      isValid: errors.length === 0,
       workbookCode: expectedWorkbookCode,
       categoryId: category?.id || expectedWorkbookCode,
       sheetName: targetSheet.name,
       matchedTemplate: `NIRF_${expectedWorkbookCode}_Original`,
       sheetCount,
-      addedCount,
+      addedCount: rowValidation.addedCount,
       modifiedCount: 0,
-      rejectedCount,
+      rejectedCount: rowValidation.rejectedCount,
       errors,
-      previewRows,
+      previewRows: rowValidation.previewRows,
+    };
+  }
+
+  /**
+   * Whole-workbook multi-sheet validation across every worksheet in a consolidated workbook (.xlsx).
+   */
+  static async validateFullWorkbook(
+    buffer: Buffer | ArrayBuffer,
+    expectedWorkbookCode: string,
+    role: string,
+    authorizedDepartmentCode: string | null,
+    authorizedDepartmentName?: string | null,
+    assignedCategoryIds: string[] = []
+  ): Promise<FullWorkbookValidationResult> {
+    const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
+    if (bufBytes > 10 * 1024 * 1024) {
+      throw new Error("Uploaded workbook exceeds maximum 10 MiB boundary.");
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
+    await workbook.xlsx.load(buffer);
+
+    const sheetResults: SheetImportSummary[] = [];
+    const allErrors: Array<{ sheet: string; coordinate: string; message: string }> = [];
+    let totalAdded = 0;
+    let totalRejected = 0;
+
+    const moduleCats = categories.filter((c) => c.module === expectedWorkbookCode);
+
+    for (const ws of workbook.worksheets) {
+      const cat = moduleCats.find(
+        (c) => c.name.trim().toLowerCase() === ws.name.trim().toLowerCase()
+      );
+      if (!cat) {
+        sheetResults.push({
+          categoryId: "",
+          sheetName: ws.name,
+          scope: "unknown",
+          status: "skipped_readonly",
+          note: `Unrecognized worksheet "${ws.name}" for ${expectedWorkbookCode} (skipped).`,
+          addedCount: 0,
+          rejectedCount: 0,
+          errors: [],
+          previewRows: [],
+        });
+        continue;
+      }
+
+      if (cat.view === "guidance" || cat.view === "analytics") {
+        sheetResults.push({
+          categoryId: cat.id,
+          sheetName: cat.name,
+          scope: cat.scope,
+          status: "skipped_readonly",
+          note: `${cat.view === "guidance" ? "Guidance" : "Analytics/Formula"} sheet (auto-calculated in portal).`,
+          addedCount: 0,
+          rejectedCount: 0,
+          errors: [],
+          previewRows: [],
+        });
+        continue;
+      }
+
+      const isAuthorizedSheet =
+        role === "super_admin" ||
+        (cat.scope === "verified-department-and-category-assignment" &&
+          (role === "department_admin" ||
+            (role === "coordinator" && assignedCategoryIds.includes(cat.id))));
+
+      if (!isAuthorizedSheet) {
+        sheetResults.push({
+          categoryId: cat.id,
+          sheetName: cat.name,
+          scope: cat.scope,
+          status: "skipped_scope",
+          note:
+            cat.scope === "verified-department-and-category-assignment"
+              ? "Not assigned to your coordinator account (skipped)."
+              : "Institutional scope — editable by Super Admin only (skipped).",
+          addedCount: 0,
+          rejectedCount: 0,
+          errors: [],
+          previewRows: [],
+        });
+        continue;
+      }
+
+      const res = validateWorksheetRows(
+        ws,
+        cat,
+        role === "super_admin" ? null : authorizedDepartmentCode,
+        authorizedDepartmentName
+      );
+      totalAdded += res.addedCount;
+      totalRejected += res.rejectedCount;
+      allErrors.push(...res.errors);
+
+      sheetResults.push({
+        categoryId: cat.id,
+        sheetName: cat.name,
+        scope: cat.scope,
+        status: res.errors.length > 0 ? "error" : "valid",
+        note:
+          res.addedCount === 0 && res.errors.length === 0
+            ? "No non-empty records entered on this sheet."
+            : undefined,
+        addedCount: res.addedCount,
+        rejectedCount: res.rejectedCount,
+        errors: res.errors,
+        previewRows: res.previewRows,
+      });
+    }
+
+    return {
+      isValid: allErrors.length === 0,
+      workbookCode: expectedWorkbookCode,
+      sheetCount: workbook.worksheets.length,
+      addedCount: totalAdded,
+      rejectedCount: totalRejected,
+      errors: allErrors,
+      sheetResults,
     };
   }
 
@@ -500,10 +804,54 @@ export class ExcelEngine {
   }
 
   /**
-   * Generates a clean, zero-leakage .xlsx workbook template (or scoped data export)
-   * directly from canonical catalog.json definitions, preserving exact 4-row headers,
-   * column keys, and dropdown validations so downloaded files work seamlessly on serverless hosts
-   * and re-pass validateImport round-trips.
+   * Exports from the official clean template buffer (preserving all original OOXML styles,
+   * dropdown validations, guidance sheets, and live Excel formulas) and populates strictly
+   * RLS-authorized records into input cells without overwriting formulas.
+   */
+  static async exportFromOfficialTemplate(
+    templateBuffer: Buffer | ArrayBuffer,
+    moduleCode: string,
+    scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {}
+  ): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
+    await workbook.xlsx.load(templateBuffer);
+
+    const modCategories = categories.filter((c) => c.module === moduleCode);
+
+    for (const cat of modCategories) {
+      if (cat.view === "guidance" || cat.view === "analytics") continue;
+      const rows = scopedRecordsByCategory[cat.id] || [];
+      if (rows.length === 0) continue;
+
+      const ws = workbook.worksheets.find(
+        (w) => w.name.trim().toLowerCase() === cat.name.trim().toLowerCase()
+      );
+      if (!ws) continue;
+
+      let rowIdx = 5;
+      for (const recValues of rows) {
+        const targetRow = ws.getRow(rowIdx++);
+        for (const field of cat.fields) {
+          if (field.computed) continue;
+          const cell = targetRow.getCell(columnLettersToIndex(field.key));
+          if (cell.value && typeof cell.value === "object" && "formula" in cell.value) {
+            continue;
+          }
+          const val = recValues[field.key];
+          if (val !== undefined && val !== "") {
+            cell.value = val;
+          }
+        }
+      }
+    }
+
+    const exported = await workbook.xlsx.writeBuffer();
+    return Buffer.from(exported);
+  }
+
+  /**
+   * Fallback generator if clean template file is absent.
    */
   static async generateCleanTemplateWorkbook(
     moduleCode: string,
@@ -524,7 +872,6 @@ export class ExcelEngine {
       const sheetName = cat.name.slice(0, 31);
       const ws = workbook.addWorksheet(sheetName);
 
-      // Rows 1-3 preserve the canonical 4-row template header structure expected by validateImport
       ws.addRow([`NIRF ${mod.code} — ${mod.name} | Sheet: ${cat.name}`]);
       ws.addRow([
         `Scope: ${cat.scope} | View: ${cat.view} | Capacity: ${cat.capacity} rows${
@@ -533,12 +880,10 @@ export class ExcelEngine {
       ]);
       ws.addRow(["Enter values starting at Row 5. Do not rename column headers in Row 4."]);
 
-      // Style title row
       ws.getRow(1).font = { bold: true, size: 12, color: { argb: "FF064E3B" } };
       ws.getRow(2).font = { italic: true, size: 10, color: { argb: "FF475569" } };
       ws.getRow(3).font = { italic: true, size: 9, color: { argb: "FF64748B" } };
 
-      // Row 4: exact source headers mapped by field.key column index
       const headerRow = ws.getRow(4);
       for (const field of cat.fields) {
         const colIdx = columnLettersToIndex(field.key);
@@ -556,7 +901,6 @@ export class ExcelEngine {
       headerRow.height = 28;
       ws.views = [{ state: "frozen", ySplit: 4 }];
 
-      // Populate authorized records starting at Row 5
       const rows = scopedRecordsByCategory[cat.id] || [];
       let nextRowIndex = 5;
       for (const recValues of rows) {
@@ -570,7 +914,6 @@ export class ExcelEngine {
         }
       }
 
-      // Add Excel dropdown validations for select fields on data entry rows
       const validationEndRow = Math.max(nextRowIndex + 25, Math.min(cat.capacity + 4, 100));
       for (const field of cat.fields) {
         if (field.options && field.options.length > 0 && !field.computed) {

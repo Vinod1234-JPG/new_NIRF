@@ -851,7 +851,7 @@
           "type": "text",
           "options": [],
           "computed": false,
-          "department": true
+          "department": false
         },
         {
           "key": "H",
@@ -1019,7 +1019,7 @@
           "type": "text",
           "options": [],
           "computed": false,
-          "department": true
+          "department": false
         },
         {
           "key": "Q",

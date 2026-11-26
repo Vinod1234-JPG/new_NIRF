@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { MASTER_WORKBOOKS } from "@/features/workbooks/manifest-data";
 import { CalculationEngine, ModuleScores } from "@/formula-engine/calculation-engine";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { modules } from "@/features/portal/model";
 import ExcelJS from "exceljs";
 
 describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants", () => {
@@ -221,6 +224,164 @@ describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants"
       expect(res.previewRows[1].values.H).toBe("2013-07-15");
       expect(res.previewRows[1].values.B).toBe("CSE");
       expect(res.previewRows[2].values.H).toBe("2023-04-24");
+    });
+
+    it("validates multi-sheet TLR workbooks, skips pre-numbered blank Sl. No. rows, and skips institutional sheets for HOD", async () => {
+      const wb = new ExcelJS.Workbook();
+      const wsGuide = wb.addWorksheet("Read Me");
+      wsGuide.addRow(["Guide"]);
+
+      const wsUg = wb.addWorksheet("SS UG-PG Data");
+      wsUg.addRow(["Title"]);
+      wsUg.addRow(["Scope"]);
+      wsUg.addRow(["Note"]);
+      wsUg.addRow(["Sl. No.", "Department", "Programme Name", "Code", "Level", "Degree", "AY", "Intake", "Enrolled"]);
+      wsUg.addRow(["1", "CSE", "B.E. CSE", "CSE-UG1", "UG", "B.E.", "2025-26", 180, 705]);
+      // Pre-numbered empty rows should be ignored cleanly
+      for (let i = 2; i <= 15; i++) wsUg.addRow([String(i)]);
+
+      const wsPhd = wb.addWorksheet("SS PhD Data");
+      wsPhd.addRow(["Title"]);
+      wsPhd.addRow(["Scope"]);
+      wsPhd.addRow(["Note"]);
+      wsPhd.addRow(["Sl. No.", "Research Centre", "Scholar", "Mode", "Programme", "Date", "AY", "Status", "Include"]);
+      wsPhd.addRow(["1", "MRF", "Scholar 01", "Full-time", "Computer Science & Engineering", "15.08.2023", "2023-24", "Continuing", "yes"]);
+
+      const wsFru = wb.addWorksheet("FRU Data");
+      wsFru.addRow(["Title"]);
+      wsFru.addRow(["Scope"]);
+      wsFru.addRow(["Note"]);
+      wsFru.addRow(["Financial Year", "Capital Expenditure", "Exclude Building?", "Operational Expenditure"]);
+      wsFru.addRow(["2024-25", 1000000, "Yes", 2000000]);
+
+      const buf = await wb.xlsx.writeBuffer();
+      const fullRes = await ExcelEngine.validateFullWorkbook(
+        buf,
+        "TLR",
+        "department_admin",
+        "CSE",
+        "Computer Science and Engineering"
+      );
+
+      expect(fullRes.isValid).toBe(true);
+      expect(fullRes.addedCount).toBe(2);
+      expect(fullRes.rejectedCount).toBe(0);
+      expect(fullRes.sheetResults.find((s) => s.sheetName === "Read Me")?.status).toBe("skipped_readonly");
+      expect(fullRes.sheetResults.find((s) => s.sheetName === "FRU Data")?.status).toBe("skipped_scope");
+      expect(fullRes.sheetResults.find((s) => s.sheetName === "SS PhD Data")?.previewRows[0].values.B).toBe("CSE");
+      expect(fullRes.sheetResults.find((s) => s.sheetName === "SS PhD Data")?.previewRows[0].values.F).toBe("2023-08-15");
+    });
+
+    it("parses Indian salary notations in GMS Median Salary, ignores horizontal merged note footers, and accepts Verified by Department='yes'", async () => {
+      // GMS Median Salary with 3.5lpa, 8.36 LPA, 5k-15K, and tailing Sl. No. 999 empty row
+      const wbGo = new ExcelJS.Workbook();
+      const wsGms = wbGo.addWorksheet("GMS Median Salary");
+      wsGms.addRow(["Title"]);
+      wsGms.addRow(["Scope"]);
+      wsGms.addRow(["Note"]);
+      wsGms.addRow([
+        "Sl. No.",
+        "Department",
+        "Programme",
+        "Level (UG/PG)",
+        "Graduating Academic Year",
+        "Student USN",
+        "Employer",
+        "Annual Salary / CTC (INR)",
+      ]);
+      wsGms.addRow([1, "CSE", "B.E. CSE", "UG", "2024-25", "4MH21CS001", "Acme", "3.5lpa"]);
+      wsGms.addRow([2, "CSE", "B.E. CSE", "UG", "2024-25", "4MH21CS002", "Beta", "8.36 LPA"]);
+      wsGms.addRow([3, "CSE", "B.E. CSE", "UG", "2024-25", "4MH21CS003", "Gamma", "5k-15K"]);
+      wsGms.addRow([4, "CSE", "B.E. CSE", "UG", "2024-25", "4MH21CS004", "Delta", "Based on Performance (3.5 - 4 LPA)"]);
+      wsGms.addRow([5, "CSE", "B.E. CSE", "UG", "2024-25", "4MH21CS005", "Epsilon", "Based on Performance"]);
+      wsGms.addRow([999]);
+      wsGms.addRow([1000]);
+
+      const goBuf = await wbGo.xlsx.writeBuffer();
+      const goRes = await ExcelEngine.validateImport(goBuf, "GO", "CSE", "go-gms-median-salary");
+      expect(goRes.isValid).toBe(true);
+      expect(goRes.addedCount).toBe(5);
+      expect(goRes.previewRows[0].values.H).toBe(350000);
+      expect(goRes.previewRows[1].values.H).toBe(836000);
+      expect(goRes.previewRows[2].values.H).toBe(10000);
+      expect(goRes.previewRows[3].values.H).toBe(375000);
+      expect(goRes.previewRows[4].values.H).toBeUndefined();
+
+      // Quality QP with merged footer note + Publications PU with Verified by Department = "yes"
+      const wbRp = new ExcelJS.Workbook();
+      const wsQp = wbRp.addWorksheet("Quality QP");
+      wsQp.addRow(["Title"]);
+      wsQp.addRow(["Scope"]);
+      wsQp.addRow(["Note"]);
+      wsQp.addRow(["Year", "Total CC", "TOP25P", "Cret", "Source", "Profile", "Date"]);
+      wsQp.addRow(["2024-25", "", "420", 0, "Scopus", "MITM", "2026-11-26"]);
+      wsQp.addRow([
+        "Method note: institutional bibliometric extraction",
+        "Method note: institutional bibliometric extraction",
+        "Method note: institutional bibliometric extraction",
+        "Method note: institutional bibliometric extraction",
+      ]);
+      wsQp.mergeCells("A6:D6");
+
+      const wsPu = wbRp.addWorksheet("Publications PU");
+      wsPu.addRow(["Title"]);
+      wsPu.addRow(["Scope"]);
+      wsPu.addRow(["Note"]);
+      wsPu.addRow([
+        "Sl. No.",
+        "Department",
+        "Publication Title",
+        "DOI",
+        "Type",
+        "Journal",
+        "Authors",
+        "MIT Authors",
+        "Year",
+        "Index",
+        "ID",
+        "Weight",
+        "Included in P?",
+        "Status",
+        "Ref",
+        "Verified by Department",
+        "Date",
+      ]);
+      wsPu.addRow([
+        1,
+        "CSE",
+        "Paper A",
+        "10.1000/1",
+        "Article",
+        "Journal X",
+        "Author A",
+        "Dr. A",
+        "2024",
+        "Scopus",
+        "EID-1",
+        "1",
+        "Yes",
+        "Active",
+        "Ref-1",
+        "yes",
+        "2026-11-26",
+      ]);
+
+      const rpBuf = await wbRp.xlsx.writeBuffer();
+      const rpFull = await ExcelEngine.validateFullWorkbook(rpBuf, "RP", "super_admin", null);
+      expect(rpFull.isValid).toBe(true);
+      expect(rpFull.addedCount).toBe(2);
+    });
+
+    it("exports all 5 official templates cleanly with sheets and formulas preserved", async () => {
+      for (const mod of modules) {
+        const tplPath = path.join(process.cwd(), "src", "templates", "excels", mod.filename);
+        expect(fs.existsSync(tplPath)).toBe(true);
+        const tplBuf = fs.readFileSync(tplPath);
+        const outBuf = await ExcelEngine.exportFromOfficialTemplate(tplBuf, mod.code, {});
+        const checkRes = await ExcelEngine.validateFullWorkbook(outBuf, mod.code, "super_admin", null);
+        expect(checkRes.isValid).toBe(true);
+        expect(checkRes.rejectedCount).toBe(0);
+      }
     });
   });
 
