@@ -1,0 +1,339 @@
+/*
+ * "Institutional Data Observatory" — landing-page-only design tokens.
+ * Scoped to .root so global theme tokens and every other route stay untouched.
+ */
+
+.root {
+  /* Ink, paper and accent */
+  --lp-ink: #0f1b2d;
+  --lp-ink-2: #344155;
+  --lp-muted: #556071;
+  --lp-paper: #f7f3ea;
+  --lp-surface: #fffdf8;
+  --lp-surface-2: #f1ebdf;
+  --lp-line: #e2dacb;
+  --lp-line-strong: #cfc4b0;
+  --lp-grid: rgba(15, 27, 45, 0.045);
+  --lp-grid-major: rgba(15, 27, 45, 0.07);
+  --lp-accent: #7a1c2e;
+  --lp-accent-hover: #5f1423;
+  --lp-accent-soft: #f4e4e4;
+  --lp-on-accent: #ffffff;
+  --lp-shadow: 0 1px 2px rgba(15, 27, 45, 0.05), 0 12px 32px -12px rgba(15, 27, 45, 0.18);
+
+  /* NIRF module palette — used for TLR / RP / GO / OI / PR everywhere */
+  --lp-mod-tlr: #2c5ba0;
+  --lp-mod-rp: #6d4aa6;
+  --lp-mod-go: #8f5b07;
+  --lp-mod-oi: #12705f;
+  --lp-mod-pr: #b0365f;
+  --lp-on-mod: #ffffff;
+
+  position: relative;
+  isolation: isolate;
+  color: var(--lp-ink);
+  background-color: var(--lp-paper);
+  background-image:
+    linear-gradient(var(--lp-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--lp-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--lp-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--lp-grid) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: -1px -1px;
+  border: 1px solid var(--lp-line);
+  border-radius: 28px;
+  font-family: var(--lp-font-sans), "Inter Tight", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .root {
+    --lp-ink: #eee8db;
+    --lp-ink-2: #cbc4b5;
+    --lp-muted: #a9a293;
+    --lp-paper: #0b1422;
+    --lp-surface: #111d30;
+    --lp-surface-2: #16243a;
+    --lp-line: #24344d;
+    --lp-line-strong: #33476a;
+    --lp-grid: rgba(238, 232, 219, 0.035);
+    --lp-grid-major: rgba(238, 232, 219, 0.06);
+    --lp-accent: #e9a3ad;
+    --lp-accent-hover: #f3c1c8;
+    --lp-accent-soft: rgba(233, 163, 173, 0.12);
+    --lp-on-accent: #2a0a12;
+    --lp-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -16px rgba(0, 0, 0, 0.6);
+    --lp-mod-tlr: #86abe9;
+    --lp-mod-rp: #b9a0e8;
+    --lp-mod-go: #e6b45c;
+    --lp-mod-oi: #62c8b2;
+    --lp-mod-pr: #ee92b0;
+    --lp-on-mod: #0b1422;
+  }
+}
+
+:global(.dark) .root {
+  --lp-ink: #eee8db;
+  --lp-ink-2: #cbc4b5;
+  --lp-muted: #a9a293;
+  --lp-paper: #0b1422;
+  --lp-surface: #111d30;
+  --lp-surface-2: #16243a;
+  --lp-line: #24344d;
+  --lp-line-strong: #33476a;
+  --lp-grid: rgba(238, 232, 219, 0.035);
+  --lp-grid-major: rgba(238, 232, 219, 0.06);
+  --lp-accent: #e9a3ad;
+  --lp-accent-hover: #f3c1c8;
+  --lp-accent-soft: rgba(233, 163, 173, 0.12);
+  --lp-on-accent: #2a0a12;
+  --lp-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 40px -16px rgba(0, 0, 0, 0.6);
+  --lp-mod-tlr: #86abe9;
+  --lp-mod-rp: #b9a0e8;
+  --lp-mod-go: #e6b45c;
+  --lp-mod-oi: #62c8b2;
+  --lp-mod-pr: #ee92b0;
+  --lp-on-mod: #0b1422;
+}
+
+.root :focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ---------- Typography ---------- */
+.display {
+  font-family: var(--lp-font-display), "Fraunces", Georgia, serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+  font-weight: 500;
+}
+.mono {
+  font-family: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.eyebrow {
+  font-family: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+
+/* ---------- Colour helpers ---------- */
+.ink { color: var(--lp-ink); }
+.ink2 { color: var(--lp-ink-2); }
+.muted { color: var(--lp-muted); }
+.accentText { color: var(--lp-accent); }
+.surface { background: var(--lp-surface); }
+.surface2 { background: var(--lp-surface-2); }
+.line { border-color: var(--lp-line); }
+.rule { background: var(--lp-line); }
+
+/* ---------- Buttons ---------- */
+.btnPrimary,
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.625rem 1.25rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.875rem;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.btnPrimary {
+  background: var(--lp-accent);
+  color: var(--lp-on-accent);
+}
+.btnPrimary:hover { background: var(--lp-accent-hover); }
+.btnGhost {
+  border: 1px solid var(--lp-line-strong);
+  color: var(--lp-ink);
+  background: var(--lp-surface);
+}
+.btnGhost:hover { border-color: var(--lp-ink); }
+
+.textLink {
+  color: var(--lp-accent);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.textLink:hover { text-decoration: underline; }
+
+/* ---------- Badges ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--lp-line-strong);
+  background: var(--lp-surface);
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 12px;
+  color: var(--lp-ink-2);
+}
+.pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--lp-accent);
+  box-shadow: 0 0 0 0 var(--lp-accent);
+  animation: pulse 2.4s ease-out infinite;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lp-accent) 45%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.codeBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  font-family: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  background: var(--mod);
+  color: var(--lp-on-mod);
+}
+
+/* ---------- Cards ---------- */
+.card {
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-line);
+  border-radius: 18px;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms ease, box-shadow 200ms ease;
+}
+.cardInteractive:hover,
+.cardInteractive:focus-within {
+  transform: translateY(-3px);
+  border-color: var(--lp-accent);
+  box-shadow: var(--lp-shadow);
+}
+.moduleCard:hover,
+.moduleCard:focus-within {
+  transform: translateY(-3px);
+  border-color: var(--mod);
+  box-shadow: var(--lp-shadow);
+}
+
+.iconTile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--lp-accent-soft);
+  color: var(--lp-accent);
+}
+
+/* ---------- Weightage bars ---------- */
+.barTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--lp-surface-2);
+  overflow: hidden;
+}
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--mod);
+  transform-origin: left center;
+  animation: grow 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* ---------- Weightage ring ---------- */
+.ringSeg {
+  fill: none;
+  stroke: var(--mod);
+  stroke-linecap: butt;
+  cursor: pointer;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  animation: draw 1100ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  transition: stroke-width 180ms ease, opacity 180ms ease;
+  outline: none;
+}
+.ringSeg:focus-visible {
+  outline: none;
+  stroke-width: 30;
+}
+.ringDim { opacity: 0.28; }
+.ringActive { stroke-width: 30; }
+@keyframes draw {
+  to { stroke-dashoffset: 0; }
+}
+.ringTrack {
+  fill: none;
+  stroke: var(--lp-surface-2);
+}
+.ringTick {
+  stroke: var(--lp-line-strong);
+  stroke-width: 1;
+}
+.ringSpin {
+  transform-origin: 50% 50%;
+  animation: spin 90s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- Entrance ---------- */
+.rise {
+  animation: rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- Horizontal snap row (mobile role cards) ---------- */
+.snapRow {
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+.snapRow > * {
+  scroll-snap-align: start;
+}
+
+/* ---------- Step connector ---------- */
+.stepRule {
+  background-image: linear-gradient(90deg, var(--lp-line-strong) 50%, transparent 50%);
+  background-size: 8px 1px;
+  background-repeat: repeat-x;
+  height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ringSeg {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .barFill,
+  .rise,
+  .ringSpin,
+  .pulse {
+    animation: none;
+  }
+  .cardInteractive:hover,
+  .cardInteractive:focus-within,
+  .moduleCard:hover,
+  .moduleCard:focus-within {
+    transform: none;
+  }
+}
