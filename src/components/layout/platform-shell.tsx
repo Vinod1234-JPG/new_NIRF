@@ -29,6 +29,7 @@ import { roleNames } from "@/features/portal/model";
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isStandalonePortalPage = pathname === "/" || pathname === "/auth/login";
   const isAuthPage = pathname.startsWith("/auth") || pathname.endsWith("/login");
 
   const {
@@ -76,6 +77,10 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  if (isStandalonePortalPage) {
+    return <>{children}</>;
+  }
 
   if (isAuthPage) {
     return <main id="main-content" className="min-h-screen bg-canvas">{children}</main>;
