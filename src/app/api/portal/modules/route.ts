@@ -12,6 +12,8 @@ import {
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  resolveDepartmentTargetsForRow,
+  type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
 
 export const dynamic = "force-dynamic";
@@ -281,6 +283,16 @@ export async function POST(request: Request) {
     let importedCount = 0;
     let importWarning: string | null = null;
     if (importRows && uuid.safeParse(cycleId).success) {
+      const isAllDepartments = departmentId === "__ALL__";
+      let allDepartments: SimpleDepartmentRef[] = [];
+      if (isAllDepartments) {
+        const { data: deptRows } = await adminClient
+          .from("nirf_departments")
+          .select("id,code,name")
+          .order("code");
+        allDepartments = (deptRows || []) as SimpleDepartmentRef[];
+      }
+
       const validation = await ExcelEngine.validateFullWorkbook(
         buffer,
         parsed.module.code,
@@ -296,35 +308,48 @@ export async function POST(request: Request) {
         const sheetCat = parsed.categories.find((c) => c.id === sheetRes.categoryId);
         if (!sheetCat) continue;
         const schema = recordSchema(sheetCat);
-        const targetDept =
-          sheetCat.scope === "institutional"
-            ? null
-            : uuid.safeParse(departmentId).success
-            ? departmentId
-            : null;
+        const isInstitutional = sheetCat.scope === "institutional";
+        const singleTargetDept = uuid.safeParse(departmentId).success ? departmentId : null;
 
-        if (sheetCat.scope !== "institutional" && !targetDept) {
+        if (!isInstitutional && !isAllDepartments && !singleTargetDept) {
           importWarning =
-            "Workbook registered, but row auto-import requires choosing an owning department for department-scoped workbooks.";
+            "Workbook registered, but row auto-import requires choosing an owning department (or All Departments) for department-scoped workbooks.";
+          continue;
+        }
+        if (!isInstitutional && isAllDepartments && allDepartments.length === 0) {
+          importWarning =
+            "Workbook registered, but no departments exist yet to import rows into.";
           continue;
         }
 
-        const batchPayloads: Array<Record<string, unknown>> = [];
+        const deptFieldKey = sheetCat.fields.find((f) => f.department)?.key;
+        const saveItems: Array<{ departmentId: string | null; values: Record<string, unknown> }> = [];
         for (const row of sheetRes.previewRows) {
           if (row.status !== "valid") continue;
           const ok = schema.safeParse(row.values);
-          if (ok.success) batchPayloads.push(ok.data);
+          if (!ok.success) continue;
+
+          if (isInstitutional) {
+            saveItems.push({ departmentId: null, values: ok.data });
+          } else if (isAllDepartments) {
+            const targets = resolveDepartmentTargetsForRow(ok.data, deptFieldKey, allDepartments);
+            for (const t of targets) {
+              saveItems.push(t);
+            }
+          } else {
+            saveItems.push({ departmentId: singleTargetDept, values: ok.data });
+          }
         }
 
-        for (let i = 0; i < batchPayloads.length; i += 20) {
-          const chunk = batchPayloads.slice(i, i + 20);
+        for (let i = 0; i < saveItems.length; i += 20) {
+          const chunk = saveItems.slice(i, i + 20);
           const saves = await Promise.all(
-            chunk.map((data) =>
+            chunk.map((item) =>
               client.rpc("nirf_save_record", {
                 p_category: sheetCat.id,
                 p_cycle: cycleId,
-                p_department: targetDept,
-                p_values: data,
+                p_department: item.departmentId,
+                p_values: item.values,
                 p_id: null,
                 p_revision: null,
                 p_delete: false,
@@ -333,6 +358,7 @@ export async function POST(request: Request) {
           );
           for (const s of saves) {
             if (!s.error) importedCount++;
+            else if (!importWarning) importWarning = s.error.message;
           }
         }
       }

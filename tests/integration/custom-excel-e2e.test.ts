@@ -7,6 +7,7 @@ import {
   deriveExcelModuleMeta,
   recordSchema,
 } from "@/features/portal/model";
+import { resolveDepartmentTargetsForRow } from "@/features/portal/custom-modules-server";
 
 describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
   it("parses merged-banner and row-1 Excel sheets, validates rows, enforces department isolation, and round-trips export", async () => {
@@ -159,5 +160,36 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(deduplicateModuleCode("NIRF_CUSTOM_LONG_CODE", ["NIRF_CUSTOM_LONG"])).not.toBe(
       "NIRF_CUSTOM_LONG"
     );
+  });
+
+  it("routes All Departments Excel import rows to matching department or across all departments", () => {
+    const depts = [
+      { id: "dept-cse", code: "CSE", name: "Computer Science and Engineering" },
+      { id: "dept-ece", code: "ECE", name: "Electronics and Communication Engineering" },
+      { id: "dept-me", code: "ME", name: "Mechanical Engineering" },
+    ];
+
+    // Row explicitly naming a department code or full name maps only to that department
+    expect(
+      resolveDepartmentTargetsForRow({ A: "1", B: "ece" }, "B", depts)
+    ).toEqual([{ departmentId: "dept-ece", values: { A: "1", B: "ECE" } }]);
+
+    expect(
+      resolveDepartmentTargetsForRow(
+        { A: "2", B: "Mechanical Engineering" },
+        "B",
+        depts
+      )
+    ).toEqual([{ departmentId: "dept-me", values: { A: "2", B: "ME" } }]);
+
+    // Row without a department column or blank department fans out cleanly across all departments
+    expect(
+      resolveDepartmentTargetsForRow({ A: "3", B: "" }, "B", depts)
+    ).toHaveLength(3);
+    expect(
+      resolveDepartmentTargetsForRow({ A: "4" }, undefined, depts).map(
+        (t) => t.departmentId
+      )
+    ).toEqual(["dept-cse", "dept-ece", "dept-me"]);
   });
 });

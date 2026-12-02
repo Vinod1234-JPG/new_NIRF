@@ -117,3 +117,44 @@ export async function resolveCategoryMetadata(
     isCustom: true,
   };
 }
+
+export interface SimpleDepartmentRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** Resolve target department IDs for a workbook row when importing into "__ALL__" departments. */
+export function resolveDepartmentTargetsForRow(
+  rowValues: Record<string, unknown>,
+  departmentFieldKey: string | undefined,
+  departments: SimpleDepartmentRef[]
+): Array<{ departmentId: string; values: Record<string, unknown> }> {
+  if (departments.length === 0) return [];
+
+  if (departmentFieldKey) {
+    const rawDept = String(rowValues[departmentFieldKey] ?? "").trim();
+    if (rawDept) {
+      const normalized = rawDept.toLowerCase();
+      const matched = departments.find(
+        (d) =>
+          d.code.toLowerCase() === normalized ||
+          d.name.toLowerCase() === normalized
+      );
+      if (matched) {
+        return [
+          {
+            departmentId: matched.id,
+            values: { ...rowValues, [departmentFieldKey]: matched.code },
+          },
+        ];
+      }
+      return [];
+    }
+  }
+
+  return departments.map((d) => ({
+    departmentId: d.id,
+    values: departmentFieldKey ? { ...rowValues, [departmentFieldKey]: d.code } : rowValues,
+  }));
+}

@@ -1782,6 +1782,7 @@ export function InstitutionalDashboardHub({
                     className="nirf-input min-h-[38px]"
                   >
                     <option value="">Select department...</option>
+                    <option value="__ALL__">All Departments</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.code} — {d.name}
