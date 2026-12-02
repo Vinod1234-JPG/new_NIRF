@@ -96,6 +96,8 @@ export function InstitutionalDashboardHub({
 
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
+  const [deptError, setDeptError] = useState<string | null>(null);
+  const [editDeptError, setEditDeptError] = useState<string | null>(null);
   const [cycleName, setCycleName] = useState("");
   const [cycleYear, setCycleYear] = useState("2026");
 
@@ -180,15 +182,18 @@ export function InstitutionalDashboardHub({
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setDeptError(null);
     setBanner(null);
+    const cleanCode = deptCode.replace(/\s+/g, " ").trim().toUpperCase();
+    const cleanName = deptName.trim();
     try {
       const res = await fetch("/api/portal/departments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
-          code: deptCode.trim().toUpperCase(),
-          name: deptName.trim(),
+          code: cleanCode,
+          name: cleanName,
         }),
       });
       const json = await res.json();
@@ -196,15 +201,18 @@ export function InstitutionalDashboardHub({
       setDeptModalOpen(false);
       setDeptCode("");
       setDeptName("");
+      setDeptError(null);
       setBanner({
         tone: "success",
-        text: `Department ${deptCode.toUpperCase()} saved in PostgreSQL.`,
+        text: `Department ${cleanCode} saved in PostgreSQL.`,
       });
       await refreshWorkspace();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Operation failed.";
+      setDeptError(msg);
       setBanner({
         tone: "error",
-        text: err instanceof Error ? err.message : "Operation failed.",
+        text: msg,
       });
     } finally {
       setBusy(false);
@@ -215,7 +223,10 @@ export function InstitutionalDashboardHub({
     e.preventDefault();
     if (!editDeptTarget) return;
     setBusy(true);
+    setEditDeptError(null);
     setBanner(null);
+    const cleanCode = editDeptTarget.code.replace(/\s+/g, " ").trim().toUpperCase();
+    const cleanName = editDeptTarget.name.trim();
     try {
       const res = await fetch("/api/portal/departments", {
         method: "POST",
@@ -223,22 +234,25 @@ export function InstitutionalDashboardHub({
         body: JSON.stringify({
           action: "update",
           id: editDeptTarget.id,
-          code: editDeptTarget.code.trim().toUpperCase(),
-          name: editDeptTarget.name.trim(),
+          code: cleanCode,
+          name: cleanName,
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to update department.");
       setBanner({
         tone: "success",
-        text: `Updated department ${editDeptTarget.code.trim().toUpperCase()} — ${editDeptTarget.name.trim()}.`,
+        text: `Updated department ${cleanCode} — ${cleanName}.`,
       });
       setEditDeptTarget(null);
+      setEditDeptError(null);
       await refreshWorkspace();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Department update failed.";
+      setEditDeptError(msg);
       setBanner({
         tone: "error",
-        text: err instanceof Error ? err.message : "Department update failed.",
+        text: msg,
       });
     } finally {
       setBusy(false);
@@ -1518,20 +1532,32 @@ export function InstitutionalDashboardHub({
       {/* ADD DEPARTMENT MODAL */}
       <NirfModal
         open={deptModalOpen}
-        onClose={() => setDeptModalOpen(false)}
+        onClose={() => {
+          setDeptModalOpen(false);
+          setDeptError(null);
+        }}
         title="Create Institutional Department"
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleCreateDepartment} className="space-y-4 text-xs">
+          {deptError && (
+            <div
+              role="alert"
+              className="p-3 rounded-[var(--r-sm)] bg-semantic-error-bg border border-semantic-error-border text-semantic-error font-semibold"
+            >
+              {deptError}
+            </div>
+          )}
           <div>
             <label className="block font-bold mb-1.5 text-text-primary">
               Department Code
             </label>
             <input
               required
+              maxLength={32}
               value={deptCode}
               onChange={(e) => setDeptCode(e.target.value)}
-              placeholder="e.g. CSE"
+              placeholder="e.g. CSE or AI & DS"
               className="nirf-input uppercase"
             />
           </div>
@@ -1541,6 +1567,7 @@ export function InstitutionalDashboardHub({
             </label>
             <input
               required
+              maxLength={160}
               value={deptName}
               onChange={(e) => setDeptName(e.target.value)}
               placeholder="Computer Science and Engineering"
@@ -1550,7 +1577,10 @@ export function InstitutionalDashboardHub({
           <div className="flex justify-end gap-2 pt-3 border-t border-border">
             <button
               type="button"
-              onClick={() => setDeptModalOpen(false)}
+              onClick={() => {
+                setDeptModalOpen(false);
+                setDeptError(null);
+              }}
               className="nirf-btn nirf-btn-ghost text-xs"
             >
               Cancel
@@ -1560,7 +1590,7 @@ export function InstitutionalDashboardHub({
               disabled={busy}
               className="nirf-btn nirf-btn-primary text-xs"
             >
-              Save Department
+              {busy ? "Saving..." : "Save Department"}
             </button>
           </div>
         </form>
@@ -2450,18 +2480,29 @@ export function InstitutionalDashboardHub({
         open={Boolean(editDeptTarget)}
         title={`Edit Department — ${editDeptTarget?.code || ""}`}
         subtitle="Update department code or name across the institutional portal"
-        onClose={() => setEditDeptTarget(null)}
+        onClose={() => {
+          setEditDeptTarget(null);
+          setEditDeptError(null);
+        }}
         maxWidthClass="max-w-md"
       >
         {editDeptTarget && (
           <form onSubmit={handleUpdateDepartment} className="space-y-4 text-xs">
+            {editDeptError && (
+              <div
+                role="alert"
+                className="p-3 rounded-[var(--r-sm)] bg-semantic-error-bg border border-semantic-error-border text-semantic-error font-semibold"
+              >
+                {editDeptError}
+              </div>
+            )}
             <div>
               <label className="block font-bold mb-1.5 text-text-primary">
                 Department Code
               </label>
               <input
                 required
-                maxLength={24}
+                maxLength={32}
                 value={editDeptTarget.code}
                 onChange={(e) =>
                   setEditDeptTarget({
@@ -2489,7 +2530,10 @@ export function InstitutionalDashboardHub({
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
               <button
                 type="button"
-                onClick={() => setEditDeptTarget(null)}
+                onClick={() => {
+                  setEditDeptTarget(null);
+                  setEditDeptError(null);
+                }}
                 className="nirf-btn nirf-btn-ghost text-xs"
               >
                 Cancel

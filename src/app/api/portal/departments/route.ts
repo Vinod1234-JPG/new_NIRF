@@ -10,11 +10,10 @@ export const dynamic = "force-dynamic";
 
 const departmentCodeSchema = z
   .string()
-  .trim()
-  .toUpperCase()
-  .regex(
-    /^[A-Z0-9_-]{2,24}$/,
-    "Department code must be 2–24 uppercase letters, numbers, underscores, or hyphens."
+  .transform((s) => s.replace(/\s+/g, " ").trim().toUpperCase())
+  .refine(
+    (s) => s.length >= 2 && s.length <= 32 && /^[A-Z0-9\s&/.()_-]+$/.test(s),
+    "Department code must be 2–32 characters (letters, numbers, spaces, &, /, -, _, . or parentheses)."
   );
 
 const departmentNameSchema = z
