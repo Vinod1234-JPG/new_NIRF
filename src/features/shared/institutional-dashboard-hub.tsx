@@ -755,8 +755,8 @@ export function InstitutionalDashboardHub({
       </div>
 
       {/* Analytics Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 nirf-card p-6 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 nirf-card p-6 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
@@ -772,7 +772,7 @@ export function InstitutionalDashboardHub({
               className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs self-start"
             >
               <PortalIcon name={showChartTable ? "chart" : "grid"} />
-              <span>{showChartTable ? "Bar Chart" : "Data Table"}</span>
+              <span>{showChartTable ? "Graph + Analysis" : "Table Only"}</span>
             </button>
           </div>
 
@@ -795,12 +795,12 @@ export function InstitutionalDashboardHub({
               </p>
             </div>
           ) : showChartTable ? (
-            <div className="table-scroll rounded-[var(--r-md)] border border-border">
+            <div className="table-scroll max-h-[520px] overflow-y-auto rounded-[var(--r-md)] border border-border">
               <table className="nirf-table">
                 <thead>
                   <tr>
                     <th>Module</th>
-                    <th>Title</th>
+                    <th>Analysis / Workbook Name</th>
                     <th>Records</th>
                     <th>Populated Input Sheets</th>
                   </tr>
@@ -808,11 +808,11 @@ export function InstitutionalDashboardHub({
                 <tbody>
                   {moduleStats.map((m) => (
                     <tr key={m.code}>
-                      <td className="font-mono font-bold text-accent-text">
+                      <td className="font-mono font-bold text-accent-text whitespace-nowrap">
                         {m.code}
                       </td>
                       <td className="font-semibold">{m.name}</td>
-                      <td className="tabular-nums">{m.records}</td>
+                      <td className="tabular-nums font-bold">{m.records.toLocaleString()}</td>
                       <td className="tabular-nums">
                         {m.populatedCategories} / {m.inputCategories}
                       </td>
@@ -822,13 +822,13 @@ export function InstitutionalDashboardHub({
               </table>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-4">
               {moduleStats.length > 20 && (
                 <p className="text-xs text-text-muted">
-                  Showing top 20 active modules in bar chart (switch to Data Table for all {moduleStats.length} modules).
+                  Showing top 20 active modules in bar chart (switch to Table Only for all {moduleStats.length} modules).
                 </p>
               )}
-              <div className="h-64 w-full">
+              <div className="h-72 w-full">
                 <LazyBarChart
                   data={
                     moduleStats.length > 20
@@ -836,10 +836,41 @@ export function InstitutionalDashboardHub({
                       : moduleStats
                   }
                   xKey="code"
+                  labelKey="name"
                   yKey="records"
                   seriesName="Committed Records"
                   tokens={chartTokens}
                 />
+              </div>
+
+              {/* Complete Analysis Names & Counts Summary directly beneath graph */}
+              <div className="table-scroll max-h-60 overflow-y-auto rounded-[var(--r-md)] border border-border">
+                <table className="nirf-table">
+                  <thead>
+                    <tr>
+                      <th>Module</th>
+                      <th>Analysis / Workbook Name</th>
+                      <th className="text-right">Records</th>
+                      <th className="text-right">Sheets</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {moduleStats.map((m) => (
+                      <tr key={m.code}>
+                        <td className="font-mono font-bold text-accent-text whitespace-nowrap">
+                          {m.code}
+                        </td>
+                        <td className="font-semibold text-text-primary">{m.name}</td>
+                        <td className="tabular-nums text-right font-bold">
+                          {m.records.toLocaleString()}
+                        </td>
+                        <td className="tabular-nums text-right text-text-muted">
+                          {m.populatedCategories}/{m.inputCategories}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

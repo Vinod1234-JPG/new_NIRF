@@ -351,13 +351,22 @@ export function PlatformProvider({
     0
   );
 
+  const totalInputCategories = dynamicCategories.filter(
+    (c) => !["guidance", "analytics"].includes(c.view)
+  );
+  const activeInputCategoryIds = new Set(totalInputCategories.map((c) => c.id));
+
   const coveredCategoriesCount = new Set(
-    overview.filter((item) => Number(item.records || 0) > 0).map((i) => i.category_id)
+    overview
+      .filter(
+        (item) =>
+          Number(item.records || 0) > 0 &&
+          activeInputCategoryIds.has(item.category_id)
+      )
+      .map((i) => i.category_id)
   ).size;
 
-  const totalInputCategoriesCount = dynamicCategories.filter(
-    (c) => !["guidance", "analytics"].includes(c.view)
-  ).length;
+  const totalInputCategoriesCount = totalInputCategories.length;
 
   const findCategoryById = useCallback(
     (id: string) => dynamicCategories.find((c) => c.id === id),

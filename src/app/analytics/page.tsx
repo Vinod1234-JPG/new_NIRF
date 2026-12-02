@@ -222,6 +222,7 @@ export default function AnalyticsPage() {
                     : moduleBreakdown
                 }
                 xKey="module"
+                labelKey="name"
                 yKey="records"
                 seriesName="Committed Records"
                 tokens={chart}
