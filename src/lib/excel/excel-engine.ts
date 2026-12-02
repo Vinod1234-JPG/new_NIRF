@@ -1036,26 +1036,33 @@ export class ExcelEngine {
       }
       usedIds.add(catId);
 
-      // Detect best header row in rows 1..10 (preferring row with most non-empty string labels >= 2 cols)
+      // Detect best header row in rows 1..10 (ignoring merged title banners & picking most distinct short headers)
       let bestHeaderRow = 1;
       let bestScore = -1;
       const maxScanRow = Math.min(10, Math.max(1, ws.rowCount));
       for (let r = 1; r <= maxScanRow; r++) {
         const row = ws.getRow(r);
-        let nonEmptyCols = 0;
-        let textCols = 0;
+        const seenLabels = new Set<string>();
+        let distinctTextCols = 0;
         const maxC = Math.min(50, Math.max(row.cellCount, ws.columnCount || 0));
         for (let c = 1; c <= maxC; c++) {
-          const val = row.getCell(c).value;
-          const text = extractRawCellText(row.getCell(c));
+          const cell = row.getCell(c);
+          if (cell.isMerged && cell.master && cell.master.address !== cell.address) {
+            continue;
+          }
+          const val = cell.value;
+          const text = extractRawCellText(cell);
           if (!text) continue;
-          nonEmptyCols++;
+          const norm = text.toLowerCase();
+          if (seenLabels.has(norm)) continue;
+          seenLabels.add(norm);
           if (typeof val === "string" || (val && typeof val === "object" && "richText" in val)) {
-            if (text.length <= 80) textCols++;
+            if (text.length <= 80) distinctTextCols++;
           }
         }
-        const score = nonEmptyCols >= 2 ? textCols * 3 + nonEmptyCols : nonEmptyCols;
-        if (score > bestScore && nonEmptyCols > 0) {
+        const distinctCols = seenLabels.size;
+        const score = distinctCols >= 2 ? distinctTextCols * 3 + distinctCols : distinctCols;
+        if (score > bestScore && distinctCols > 0) {
           bestScore = score;
           bestHeaderRow = r;
         }

@@ -66,7 +66,7 @@ export function InstitutionalDashboardHub({
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
 
-  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [excelFiles, setExcelFiles] = useState<File[]>([]);
   const [excelCode, setExcelCode] = useState("");
   const [excelName, setExcelName] = useState("");
   const [excelWeight, setExcelWeight] = useState("0");
@@ -77,7 +77,10 @@ export function InstitutionalDashboardHub({
   const [excelCycleId, setExcelCycleId] = useState("");
   const [excelDeptId, setExcelDeptId] = useState("");
   const [excelError, setExcelError] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
+  const singleFileInputRef = React.useRef<HTMLInputElement>(null);
+  const folderInputRef = React.useRef<HTMLInputElement>(null);
 
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
@@ -288,43 +291,119 @@ export function InstitutionalDashboardHub({
     }
   };
 
+  const suggestModuleMeta = (fileName: string) => {
+    const clean = fileName.replace(/\.xlsx$/i, "").replace(/^[\d.\s_-]+/, "").trim();
+    const knownMatch = clean.match(/\b(TLR|RP|GO|OI|PR)\b/i);
+    const knownWeightMap: Record<string, string> = {
+      TLR: "30",
+      RP: "30",
+      GO: "20",
+      OI: "10",
+      PR: "10",
+    };
+    const code = knownMatch
+      ? knownMatch[1].toUpperCase()
+      : clean
+          .replace(/[^a-zA-Z0-9]+/g, "")
+          .toUpperCase()
+          .slice(0, 8) || "MOD1";
+    const name = clean.replace(/[_-]+/g, " ").trim() || fileName.replace(/\.xlsx$/i, "");
+    const weight = knownMatch ? knownWeightMap[knownMatch[1].toUpperCase()] || "0" : "0";
+    return { code, name, weight };
+  };
+
+  const addSelectedFiles = (list: FileList | File[] | null) => {
+    if (!list || list.length === 0) return;
+    const picked = Array.from(list).filter(
+      (f) => f.name.toLowerCase().endsWith(".xlsx") && !f.name.startsWith("~$")
+    );
+    if (picked.length === 0) {
+      setExcelError("No valid .xlsx workbooks found in that selection or folder.");
+      return;
+    }
+    setExcelError(null);
+    setExcelFiles((prev) => {
+      const existingNames = new Set(prev.map((p) => p.name));
+      const merged = [...prev, ...picked.filter((f) => !existingNames.has(f.name))];
+      if (merged.length === 1) {
+        const meta = suggestModuleMeta(merged[0].name);
+        setExcelCode(meta.code);
+        setExcelName(meta.name);
+        setExcelWeight(meta.weight);
+      }
+      return merged;
+    });
+  };
+
   const handleUploadExcelModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!excelFile) {
-      setExcelError("Choose a valid .xlsx Excel file.");
+    if (excelFiles.length === 0) {
+      setExcelError("Choose at least one valid .xlsx Excel file or folder.");
       return;
     }
     setBusy(true);
     setExcelError(null);
     setBanner(null);
-    try {
-      const form = new FormData();
-      form.set("file", excelFile);
-      form.set("code", excelCode.trim().toUpperCase());
-      form.set("name", excelName.trim());
-      form.set("weight", excelWeight || "0");
-      form.set("scope", excelScope);
-      form.set("importRows", String(excelImportRows));
-      form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
-      form.set("departmentId", excelDeptId);
+    setUploadProgress(null);
 
-      const res = await fetch("/api/portal/modules", { method: "POST", body: form });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Failed to add Excel module.");
+    try {
+      let totalSheets = 0;
+      let totalImported = 0;
+      const addedCodes: string[] = [];
+      let lastWarning: string | null = null;
+
+      for (let idx = 0; idx < excelFiles.length; idx++) {
+        const file = excelFiles[idx];
+        const autoMeta = suggestModuleMeta(file.name);
+        const useCustomFields = excelFiles.length === 1;
+        const code = (useCustomFields ? excelCode.trim() : autoMeta.code).toUpperCase();
+        const name = useCustomFields ? excelName.trim() : autoMeta.name;
+        const weight = useCustomFields ? excelWeight || "0" : autoMeta.weight;
+
+        setUploadProgress(
+          `Uploading ${idx + 1} of ${excelFiles.length}: ${file.name}...`
+        );
+
+        const form = new FormData();
+        form.set("file", file);
+        form.set("code", code);
+        form.set("name", name);
+        form.set("weight", weight);
+        form.set("scope", excelScope);
+        form.set("importRows", String(excelImportRows));
+        form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
+        form.set("departmentId", excelDeptId);
+
+        const res = await fetch("/api/portal/modules", {
+          method: "POST",
+          body: form,
+          signal: AbortSignal.timeout(45000),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`
+          );
+        }
+        addedCodes.push(json.module.code);
+        totalSheets += Array.isArray(json.categories) ? json.categories.length : 0;
+        totalImported += Number(json.importedCount || 0);
+        if (json.importWarning) lastWarning = json.importWarning;
       }
+
       setExcelModalOpen(false);
-      setExcelFile(null);
+      setExcelFiles([]);
       setExcelCode("");
       setExcelName("");
       setExcelWeight("0");
       setExcelImportRows(false);
+      setUploadProgress(null);
       setBanner({
-        tone: json.importWarning ? "error" : "success",
-        text: json.importWarning
-          ? `Added module ${json.module.code} (${json.categories.length} worksheets). ${json.importWarning}`
-          : `Added Excel module ${json.module.code} (${json.categories.length} worksheets${
-              json.importedCount ? `, ${json.importedCount} rows imported` : ""
+        tone: lastWarning ? "error" : "success",
+        text: lastWarning
+          ? `Added module(s) ${addedCodes.join(", ")} (${totalSheets} worksheets). ${lastWarning}`
+          : `Added ${addedCodes.length} Excel module(s) (${addedCodes.join(", ")}, ${totalSheets} worksheets${
+              totalImported ? `, ${totalImported} rows imported` : ""
             }). Now live on all dashboards.`,
       });
       await refreshWorkspace();
@@ -333,6 +412,7 @@ export function InstitutionalDashboardHub({
         err instanceof Error ? err.message : "Excel module upload failed."
       );
     } finally {
+      setUploadProgress(null);
       setBusy(false);
     }
   };
@@ -1370,15 +1450,16 @@ export function InstitutionalDashboardHub({
       {/* Add Excel Module Modal */}
       <NirfModal
         open={excelModalOpen}
-        title="Add Excel File (.xlsx) as Dashboard Module"
-        subtitle="Creates a dynamic module and worksheet dashboard across Super Admin, Dean, HOD, and Coordinator views"
+        title="Add Excel File(s) or Folder (.xlsx)"
+        subtitle="Creates dynamic dashboards and worksheets across Super Admin, Dean, HOD, and Coordinator views"
         onClose={() => {
           setExcelModalOpen(false);
           setExcelError(null);
+          setUploadProgress(null);
         }}
         maxWidthClass="max-w-lg"
       >
-        <form onSubmit={handleUploadExcelModule} className="space-y-4 text-xs">
+        <form onSubmit={handleUploadExcelModule} className="space-y-3 text-xs">
           {excelError && (
             <div
               role="alert"
@@ -1387,81 +1468,160 @@ export function InstitutionalDashboardHub({
               {excelError}
             </div>
           )}
-          <div>
-            <label className="block font-bold mb-1.5 text-text-primary">
-              Select Excel Workbook (.xlsx)
-            </label>
+
+          {uploadProgress && (
+            <div
+              role="status"
+              className="p-3 rounded-[var(--r-sm)] bg-semantic-info-bg border border-semantic-info-border text-semantic-info font-semibold"
+            >
+              {uploadProgress}
+            </div>
+          )}
+
+          {/* File + Folder Picker & Drag-Drop */}
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              addSelectedFiles(e.dataTransfer.files);
+            }}
+            className="p-4 rounded-[var(--r-md)] border border-dashed border-border-strong bg-bg-2 space-y-3 text-center"
+          >
             <input
+              ref={singleFileInputRef}
               type="file"
               accept=".xlsx"
-              required
+              multiple
+              className="hidden"
               onChange={(e) => {
-                const file = e.target.files?.[0] || null;
-                setExcelFile(file);
-                if (file) {
-                  const baseName = file.name.replace(/\.xlsx$/i, "").trim();
-                  if (!excelName) {
-                    setExcelName(baseName.replace(/[_-]+/g, " "));
-                  }
-                  if (!excelCode) {
-                    const suggested = baseName
-                      .replace(/[^a-zA-Z0-9]+/g, "")
-                      .toUpperCase()
-                      .slice(0, 8);
-                    setExcelCode(suggested || "MOD1");
-                  }
-                }
+                addSelectedFiles(e.target.files);
+                e.target.value = "";
               }}
-              className="nirf-input"
             />
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)}
+              onChange={(e) => {
+                addSelectedFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+
+            <p className="font-semibold text-text-primary">
+              Select one or more <span className="font-mono">.xlsx</span> workbooks or an entire folder
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => singleFileInputRef.current?.click()}
+                className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs"
+              >
+                <PortalIcon name="xl" />
+                <span>Choose Excel File(s)</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => folderInputRef.current?.click()}
+                className="nirf-btn nirf-btn-ghost min-h-[38px] px-3 text-xs"
+              >
+                <PortalIcon name="grid" />
+                <span>Select Folder (.xlsx)</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block font-bold mb-1.5 text-text-primary">
-                Module Code
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={16}
-                value={excelCode}
-                onChange={(e) => setExcelCode(e.target.value.toUpperCase())}
-                placeholder="e.g. TLR26"
-                className="nirf-input font-mono uppercase"
-              />
+          {excelFiles.length > 0 && (
+            <div className="max-h-28 overflow-y-auto rounded-[var(--r-sm)] border border-border bg-panel-2 divide-y divide-border">
+              {excelFiles.map((f) => {
+                const meta = suggestModuleMeta(f.name);
+                return (
+                  <div
+                    key={f.name}
+                    className="px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
+                        {excelFiles.length === 1 ? excelCode || meta.code : meta.code}
+                      </span>
+                      <span className="truncate font-semibold text-text-primary">
+                        {f.name}
+                      </span>
+                      <span className="text-text-muted shrink-0 tabular-nums">
+                        ({Math.max(1, Math.round(f.size / 1024))} KB)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setExcelFiles((prev) => prev.filter((item) => item.name !== f.name))
+                      }
+                      aria-label={`Remove ${f.name}`}
+                      className="text-semantic-error font-bold px-2 py-1 hover:underline shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-            <div className="sm:col-span-2">
-              <label className="block font-bold mb-1.5 text-text-primary">
-                Dashboard Module Name
-              </label>
-              <input
-                type="text"
-                required
-                value={excelName}
-                onChange={(e) => setExcelName(e.target.value)}
-                placeholder="e.g. Faculty & Intake Master 2026"
-                className="nirf-input"
-              />
+          )}
+
+          {excelFiles.length <= 1 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold mb-1 text-text-primary">
+                  Module Code
+                </label>
+                <input
+                  type="text"
+                  required={excelFiles.length <= 1}
+                  maxLength={16}
+                  value={excelCode}
+                  onChange={(e) => setExcelCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. GO"
+                  className="nirf-input font-mono uppercase min-h-[38px]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-bold mb-1 text-text-primary">
+                  Dashboard Module Name
+                </label>
+                <input
+                  type="text"
+                  required={excelFiles.length <= 1}
+                  value={excelName}
+                  onChange={(e) => setExcelName(e.target.value)}
+                  placeholder="e.g. Graduation Outcomes"
+                  className="nirf-input min-h-[38px]"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold mb-1.5 text-text-primary">
-                Weightage (%) (Optional)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={excelWeight}
-                onChange={(e) => setExcelWeight(e.target.value)}
-                className="nirf-input"
-              />
-            </div>
-            <div>
-              <label className="block font-bold mb-1.5 text-text-primary">
+            {excelFiles.length <= 1 && (
+              <div>
+                <label className="block font-bold mb-1 text-text-primary">
+                  Weightage (%) (Optional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={excelWeight}
+                  onChange={(e) => setExcelWeight(e.target.value)}
+                  className="nirf-input min-h-[38px]"
+                />
+              </div>
+            )}
+            <div className={excelFiles.length > 1 ? "sm:col-span-2" : ""}>
+              <label className="block font-bold mb-1 text-text-primary">
                 Access &amp; Workflow Scope
               </label>
               <select
@@ -1473,7 +1633,7 @@ export function InstitutionalDashboardHub({
                       : "verified-department-and-category-assignment"
                   )
                 }
-                className="nirf-input"
+                className="nirf-input min-h-[38px]"
               >
                 <option value="verified-department-and-category-assignment">
                   Department-Scoped (HOD &amp; Coordinator)
@@ -1485,7 +1645,7 @@ export function InstitutionalDashboardHub({
             </div>
           </div>
 
-          <label className="flex items-center gap-2.5 p-3 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer">
+          <label className="flex items-center gap-2.5 p-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer">
             <input
               type="checkbox"
               checked={excelImportRows}
@@ -1493,20 +1653,20 @@ export function InstitutionalDashboardHub({
               className="h-4 w-4 accent-[var(--accent)]"
             />
             <span className="font-semibold text-text-primary">
-              Also import data rows currently inside this Excel file
+              Also import data rows currently inside selected Excel file(s)
             </span>
           </label>
 
           {excelImportRows && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold mb-1.5 text-text-primary">
+                <label className="block font-bold mb-1 text-text-primary">
                   Target Assessment Cycle
                 </label>
                 <select
                   value={excelCycleId || activeCycleId || cycles[0]?.id || ""}
                   onChange={(e) => setExcelCycleId(e.target.value)}
-                  className="nirf-input"
+                  className="nirf-input min-h-[38px]"
                 >
                   {cycles.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1517,14 +1677,14 @@ export function InstitutionalDashboardHub({
               </div>
               {excelScope === "verified-department-and-category-assignment" && (
                 <div>
-                  <label className="block font-bold mb-1.5 text-text-primary">
+                  <label className="block font-bold mb-1 text-text-primary">
                     Owning Department
                   </label>
                   <select
                     required
                     value={excelDeptId}
                     onChange={(e) => setExcelDeptId(e.target.value)}
-                    className="nirf-input"
+                    className="nirf-input min-h-[38px]"
                   >
                     <option value="">Select department...</option>
                     {departments.map((d) => (
@@ -1544,6 +1704,7 @@ export function InstitutionalDashboardHub({
               onClick={() => {
                 setExcelModalOpen(false);
                 setExcelError(null);
+                setUploadProgress(null);
               }}
               className="nirf-btn nirf-btn-ghost text-xs"
             >
@@ -1551,11 +1712,17 @@ export function InstitutionalDashboardHub({
             </button>
             <button
               type="submit"
-              disabled={busy || !excelFile}
+              disabled={busy || excelFiles.length === 0}
               className="nirf-btn nirf-btn-primary text-xs"
             >
               <PortalIcon name="xl" />
-              <span>{busy ? "Uploading & Parsing..." : "Create Module Dashboard"}</span>
+              <span>
+                {busy
+                  ? "Uploading..."
+                  : excelFiles.length > 1
+                  ? `Create ${excelFiles.length} Dashboards`
+                  : "Create Module Dashboard"}
+              </span>
             </button>
           </div>
         </form>
