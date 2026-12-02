@@ -2,11 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import {
-  usePlatform,
-  categories,
-  modules,
-} from "@/context/platform-context";
+import { usePlatform } from "@/context/platform-context";
 import {
   ConfigurationEngine,
   PALETTE_PRESETS,
@@ -40,7 +36,7 @@ const DEV_TABS: Array<{
   icon: PortalIconName;
 }> = [
   { id: "overview", label: "System & Runtime Health", icon: "db" },
-  { id: "schema", label: "36-Category Schema Explorer", icon: "grid" },
+  { id: "schema", label: "Excel Module Schema Explorer", icon: "grid" },
   { id: "formulas", label: "Formula Registry (2,282)", icon: "code" },
   { id: "branding", label: "Theme, Branding & Flags", icon: "gear" },
   { id: "audit", label: "System Audit & Config History", icon: "cal" },
@@ -55,6 +51,8 @@ export function DeveloperConsole() {
     setPreviewPalette,
     auditLogs,
     configHistory,
+    modules,
+    categories,
     refreshWorkspace,
   } = usePlatform();
 
@@ -70,10 +68,10 @@ export function DeveloperConsole() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [selectedModuleCode, setSelectedModuleCode] = useState<string>("TLR");
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
-    "tlr-faculty-master"
-  );
+  const [selectedModuleCode, setSelectedModuleCode] = useState<string>("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
+
+  const effectiveModuleCode = selectedModuleCode || modules[0]?.code || "";
 
   const [formulaSummary, setFormulaSummary] = useState<FormulaSummary | null>(
     null
@@ -115,7 +113,7 @@ export function DeveloperConsole() {
   }, [loadFormulas]);
 
   const moduleCategories = categories.filter(
-    (c) => c.module === selectedModuleCode
+    (c) => c.module === effectiveModuleCode
   );
   const activeCategory =
     categories.find((c) => c.id === selectedCategoryId) || moduleCategories[0];
@@ -473,7 +471,7 @@ export function DeveloperConsole() {
                         {formulaSummary?.byWorkbook[m.code] ?? "—"}
                       </td>
                       <td className="font-mono text-text-muted">
-                        {m.sha256.slice(0, 12)}…
+                        {m.sha256 ? `${m.sha256.slice(0, 12)}…` : "—"}
                       </td>
                     </tr>
                   ))}
@@ -553,7 +551,7 @@ export function DeveloperConsole() {
                     if (first) setSelectedCategoryId(first.id);
                   }}
                   className={`px-3 py-1.5 rounded-[var(--r-sm)] text-xs font-bold border transition-colors ${
-                    selectedModuleCode === m.code
+                    effectiveModuleCode === m.code
                       ? "bg-badge-bg text-badge-fg border-border-strong"
                       : "bg-panel-2 text-text-muted border-border hover:border-border-strong"
                   }`}

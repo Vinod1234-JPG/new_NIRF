@@ -2,11 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import {
-  usePlatform,
-  categories,
-  categoryById,
-} from "@/context/platform-context";
+import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfModal } from "@/components/ui/nirf-ui";
 
@@ -20,6 +16,8 @@ export function DepartmentAdminHub() {
     members,
     assignments,
     auditLogs,
+    categories,
+    categoryById,
     refreshWorkspace,
     totalCommittedRecords,
   } = usePlatform();

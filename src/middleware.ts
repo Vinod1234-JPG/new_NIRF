@@ -16,11 +16,22 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  let response = NextResponse.next({ request });
+  const roleRoutes: Array<{ prefix: string; login: string }> = [
+    { prefix: "/developer", login: "/developer/login" },
+    { prefix: "/super-admin", login: "/super-admin/login" },
+    { prefix: "/dean", login: "/dean/login" },
+    { prefix: "/department-admin", login: "/department-admin/login" },
+    { prefix: "/coordinator", login: "/coordinator/login" },
+  ];
 
-  if (!isSupabaseConfigured()) {
-    return response;
+  const matched = roleRoutes.find((r) => pathname.startsWith(r.prefix));
+
+  // Only incur remote supabase.auth.getUser() round-trip on protected role routes in production
+  if (!matched || process.env.NODE_ENV !== "production" || !isSupabaseConfigured()) {
+    return NextResponse.next();
   }
+
+  let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -43,16 +54,7 @@ export async function middleware(request: NextRequest) {
 
   const { data } = await supabase.auth.getUser();
 
-  const roleRoutes: Array<{ prefix: string; login: string }> = [
-    { prefix: "/developer", login: "/developer/login" },
-    { prefix: "/super-admin", login: "/super-admin/login" },
-    { prefix: "/dean", login: "/dean/login" },
-    { prefix: "/department-admin", login: "/department-admin/login" },
-    { prefix: "/coordinator", login: "/coordinator/login" },
-  ];
-
-  const matched = roleRoutes.find((r) => pathname.startsWith(r.prefix));
-  if (matched && !data.user && process.env.NODE_ENV === "production") {
+  if (!data.user) {
     return NextResponse.redirect(new URL(matched.login, request.url));
   }
 

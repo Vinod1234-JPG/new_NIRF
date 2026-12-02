@@ -2,27 +2,15 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
 import { usePlatform } from "@/context/platform-context";
 import {
-  categories,
-  modules,
-  categoryById,
   canWrite,
   recordSchema,
   Category,
   RecordData,
 } from "@/features/portal/model";
-import { WorkbookCode } from "@/types/workbook";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
@@ -30,8 +18,13 @@ import {
   useChartTokens,
 } from "@/components/ui/nirf-ui";
 
+const LazyBarChart = dynamic(
+  () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
+  { ssr: false, loading: () => <NirfSkeleton className="h-60 w-full rounded-[var(--r-md)]" /> }
+);
+
 interface CategoryWorkspaceProps {
-  moduleCode: WorkbookCode;
+  moduleCode: string;
   initialCategoryId?: string;
 }
 
@@ -46,42 +39,57 @@ export function CategoryModuleWorkspace({
   const {
     sessionStatus,
     backendConfigured,
+    isLoadingData,
     member,
     departments,
     cycles,
     activeCycleId,
     activeDepartmentId,
     assignments,
+    modules,
+    categories,
+    categoryById,
     refreshWorkspace,
   } = usePlatform();
 
-  const moduleMeta = modules.find((m) => m.code === moduleCode)!;
-  const moduleCategories = categories.filter((c) => c.module === moduleCode);
+  const matchedInitialCat = initialCategoryId ? categoryById(initialCategoryId) : undefined;
+  const effectiveModuleCode = moduleCode || matchedInitialCat?.module || modules[0]?.code || "";
+  const moduleMeta = modules.find((m) => m.code === effectiveModuleCode);
+  const moduleCategories = categories.filter((c) => c.module === effectiveModuleCode);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>(() => {
-    if (initialCategoryId && categoryById(initialCategoryId)) {
-      return initialCategoryId;
-    }
-    if (queryCat && categoryById(queryCat)?.module === moduleCode) {
-      return queryCat;
-    }
-    return moduleCategories[0]?.id || "";
+    if (initialCategoryId) return initialCategoryId;
+    if (queryCat) return queryCat;
+    return "";
   });
 
   useEffect(() => {
-    if (queryCat && categoryById(queryCat)?.module === moduleCode) {
+    if (queryCat && categoryById(queryCat)?.module === effectiveModuleCode) {
       setActiveCategoryId(queryCat);
+    } else if (
+      moduleCategories.length > 0 &&
+      !moduleCategories.some((c) => c.id === activeCategoryId)
+    ) {
+      setActiveCategoryId(moduleCategories[0].id);
     }
-  }, [queryCat, moduleCode]);
+  }, [queryCat, effectiveModuleCode, moduleCategories, activeCategoryId, categoryById]);
 
-  const activeCategory: Category =
+  const activeCategory: Category | undefined =
     categoryById(activeCategoryId) || moduleCategories[0];
 
   const [records, setRecords] = useState<RecordData[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [page, setPage] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [recordsError, setRecordsError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{
@@ -98,7 +106,7 @@ export function CategoryModuleWorkspace({
     Array<{ cell: string; normalizedExpression: string; status: string }>
   >([]);
 
-  const inputFields = activeCategory.fields.filter((f) => !f.computed);
+  const inputFields = (activeCategory?.fields || []).filter((f) => !f.computed);
   const [visibleKeys, setVisibleKeys] = useState<string[]>([]);
   const [showColPicker, setShowColPicker] = useState(false);
 
@@ -134,13 +142,13 @@ export function CategoryModuleWorkspace({
   const [exportBusy, setExportBusy] = useState(false);
 
   useEffect(() => {
-    const cat = categoryById(activeCategory.id);
-    const cols = cat ? cat.fields.filter((f) => !f.computed).slice(0, 5).map((f) => f.key) : [];
+    if (!activeCategory) return;
+    const cols = activeCategory.fields.filter((f) => !f.computed).slice(0, 5).map((f) => f.key);
     setVisibleKeys(cols);
     setPage(0);
     setSearchQuery("");
     setDetailRecord(null);
-  }, [activeCategory.id]);
+  }, [activeCategory?.id, activeCategory]);
 
   const role = member?.role;
   const isDean = role === "dean";
@@ -151,20 +159,22 @@ export function CategoryModuleWorkspace({
 
   const userCanAccessRecords =
     Boolean(member) &&
+    Boolean(activeCategory) &&
     !isDeveloper &&
     (role === "super_admin" ||
       role === "dean" ||
-      activeCategory.view === "guidance" ||
-      (activeCategory.scope === "verified-department-and-category-assignment" &&
+      activeCategory?.view === "guidance" ||
+      (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
           assignedIds.includes(activeCategory.id))));
 
   const userCanWriteCategory =
     Boolean(member) &&
+    Boolean(activeCategory) &&
     canWrite(role) &&
-    !["guidance", "analytics"].includes(activeCategory.view) &&
+    !["guidance", "analytics"].includes(activeCategory?.view || "") &&
     (role === "super_admin" ||
-      (activeCategory.scope === "verified-department-and-category-assignment" &&
+      (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
           assignedIds.includes(activeCategory.id))));
 
@@ -179,7 +189,7 @@ export function CategoryModuleWorkspace({
             (role === "department_admin" || assignedIds.includes(cat.id))))
     );
 
-  const groupField = activeCategory.fields.find(
+  const groupField = activeCategory?.fields.find(
     (f) =>
       !f.computed &&
       /Level \(|Appointment Type|Publication Type|Gender|Stakeholder category|Financial Year|Academic Year|Reporting Period|Origin category|Status at|Mode|Patent Status/i.test(
@@ -188,26 +198,27 @@ export function CategoryModuleWorkspace({
   );
 
   const loadCategoryData = useCallback(async () => {
-    if (activeCategory.formulaCount > 0) {
-      const fRes = await fetch(
-        `/api/portal/formulas?workbook=${moduleCode}&sheet=${encodeURIComponent(
-          activeCategory.name
-        )}&limit=15`,
-        { cache: "no-store" }
-      );
-      if (fRes.ok) {
-        const fData = await fRes.json();
-        setSheetFormulas(fData.items || []);
-      }
-    } else {
-      setSheetFormulas([]);
-    }
+    if (!activeCategory) return;
+
+    const formulasPromise =
+      activeCategory.formulaCount > 0
+        ? fetch(
+            `/api/portal/formulas?workbook=${encodeURIComponent(effectiveModuleCode)}&sheet=${encodeURIComponent(
+              activeCategory.name
+            )}&limit=15`
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .then((fData) => {
+              if (fData) setSheetFormulas(fData.items || []);
+            })
+        : Promise.resolve().then(() => setSheetFormulas([]));
 
     if (
       sessionStatus !== "authenticated" ||
       !userCanAccessRecords ||
       activeCategory.view === "guidance"
     ) {
+      await formulasPromise;
       setRecords([]);
       setTotalRecords(0);
       setDistribution([]);
@@ -221,15 +232,30 @@ export function CategoryModuleWorkspace({
         action: "records",
         category: activeCategory.id,
         page: String(page),
-        search: searchQuery,
+        search: debouncedSearch,
         archived: String(showArchived),
       });
       if (activeCycleId) qs.set("cycle", activeCycleId);
       if (activeDepartmentId) qs.set("department", activeDepartmentId);
 
-      const recRes = await fetch(`/api/portal?${qs.toString()}`, {
-        cache: "no-store",
-      });
+      const dqs = groupField
+        ? new URLSearchParams({
+            action: "distribution",
+            category: activeCategory.id,
+            field: groupField.key,
+          })
+        : null;
+      if (dqs && activeCycleId) dqs.set("cycle", activeCycleId);
+      if (dqs && activeDepartmentId) dqs.set("department", activeDepartmentId);
+
+      const [, recRes, distRes] = await Promise.all([
+        formulasPromise,
+        fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" }),
+        dqs
+          ? fetch(`/api/portal?${dqs.toString()}`, { cache: "no-store" })
+          : Promise.resolve(null),
+      ]);
+
       const recJson = await recRes.json();
       if (!recRes.ok) {
         throw new Error(recJson.error || "Unable to fetch records.");
@@ -237,28 +263,16 @@ export function CategoryModuleWorkspace({
       setRecords(recJson.data || []);
       setTotalRecords(recJson.total || 0);
 
-      if (groupField) {
-        const dqs = new URLSearchParams({
-          action: "distribution",
-          category: activeCategory.id,
-          field: groupField.key,
-        });
-        if (activeCycleId) dqs.set("cycle", activeCycleId);
-        if (activeDepartmentId) dqs.set("department", activeDepartmentId);
-        const distRes = await fetch(`/api/portal?${dqs.toString()}`, {
-          cache: "no-store",
-        });
-        if (distRes.ok) {
-          const distJson = await distRes.json();
-          setDistribution(
-            (distJson.data || []).map(
-              (item: { label: string; records: number }) => ({
-                label: item.label,
-                records: Number(item.records),
-              })
-            )
-          );
-        }
+      if (distRes && distRes.ok) {
+        const distJson = await distRes.json();
+        setDistribution(
+          (distJson.data || []).map(
+            (item: { label: string; records: number }) => ({
+              label: item.label,
+              records: Number(item.records),
+            })
+          )
+        );
       } else {
         setDistribution([]);
       }
@@ -270,15 +284,12 @@ export function CategoryModuleWorkspace({
       setLoadingRecords(false);
     }
   }, [
-    activeCategory.id,
-    activeCategory.name,
-    activeCategory.view,
-    activeCategory.formulaCount,
-    moduleCode,
+    activeCategory,
+    effectiveModuleCode,
     sessionStatus,
     userCanAccessRecords,
     page,
-    searchQuery,
+    debouncedSearch,
     showArchived,
     activeCycleId,
     activeDepartmentId,
@@ -483,16 +494,17 @@ export function CategoryModuleWorkspace({
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error || "Export denied or unavailable.");
       }
+      const downloadFilename = moduleMeta?.filename || `${effectiveModuleCode}.xlsx`;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = moduleMeta.filename;
+      a.download = downloadFilename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setActionBanner({
         tone: "success",
-        text: `Generated authorized exact-template export (${moduleMeta.filename}).`,
+        text: `Generated authorized exact-template export (${downloadFilename}).`,
       });
     } catch (err) {
       setActionBanner({
@@ -521,6 +533,54 @@ export function CategoryModuleWorkspace({
 
   const displayedFields = inputFields.filter((f) => visibleKeys.includes(f.key));
 
+  if (sessionStatus === "loading" || isLoadingData) {
+    return (
+      <div className="space-y-6 pb-12 nirf-view-fade">
+        <NirfSkeleton className="h-36 w-full rounded-[var(--r-lg)]" />
+        <NirfSkeleton className="h-14 w-full rounded-[var(--r-md)]" />
+        <NirfSkeleton className="h-72 w-full rounded-[var(--r-md)]" />
+      </div>
+    );
+  }
+
+  if (!moduleMeta || !activeCategory) {
+    return (
+      <div className="space-y-6 pb-12 nirf-view-fade">
+        <div className="nirf-card border-border-strong p-8 sm:p-10 text-center space-y-4">
+          <div className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-border-strong bg-panel-2 text-accent-display mx-auto">
+            <PortalIcon name="xl" />
+          </div>
+          <h1 className="font-display text-2xl font-semibold text-text-primary">
+            {sessionStatus === "authenticated"
+              ? `No Excel Module Loaded for “${effectiveModuleCode || "Workspace"}”`
+              : "Sign In to Access Uploaded Excel Modules"}
+          </h1>
+          <p className="text-sm text-text-muted max-w-lg mx-auto">
+            {sessionStatus === "authenticated"
+              ? "Built-in NIRF module templates have been removed. Upload an Excel workbook (.xlsx) from the Super Admin Dashboard to create this module and its worksheets."
+              : "Sign in via your role portal to load Admin-uploaded Excel modules and dashboards."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {sessionStatus === "authenticated" ? (
+              <Link href="/super-admin" className="nirf-btn nirf-btn-primary text-xs">
+                <PortalIcon name="shield" />
+                <span>Go to Admin Dashboard</span>
+              </Link>
+            ) : (
+              <Link href="/auth/login" className="nirf-btn nirf-btn-primary text-xs">
+                <PortalIcon name="lock" />
+                <span>Portal Sign In</span>
+              </Link>
+            )}
+            <Link href="/analytics" className="nirf-btn nirf-btn-secondary text-xs">
+              <span>View Analytics</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
       {/* Module Header */}
@@ -528,10 +588,11 @@ export function CategoryModuleWorkspace({
         <div className="space-y-2 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-badge-bg text-badge-fg">
-              NIRF {moduleCode}
+              MODULE {moduleMeta.code}
             </span>
             <span className="text-xs font-semibold text-accent-text tabular-nums">
-              Reference Weightage: {moduleMeta.weight}% · {moduleCategories.length} Original Worksheets
+              {moduleMeta.weight > 0 ? `Weightage: ${moduleMeta.weight}% · ` : ""}
+              {moduleCategories.length} Worksheet{moduleCategories.length === 1 ? "" : "s"} · {moduleMeta.filename}
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
@@ -968,42 +1029,16 @@ export function CategoryModuleWorkspace({
                 </div>
               ) : (
                 <div className="h-60 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={distribution}>
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        stroke={chartTokens.grid}
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fill: chartTokens.axis, fontSize: 12 }}
-                        axisLine={{ stroke: chartTokens.grid }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        tick={{ fill: chartTokens.axis, fontSize: 12 }}
-                        axisLine={{ stroke: chartTokens.grid }}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: chartTokens.tooltipBg,
-                          borderColor: chartTokens.tooltipBorder,
-                          color: chartTokens.text,
-                          borderRadius: "var(--r-sm)",
-                          fontSize: "12px",
-                        }}
-                      />
-                      <Bar
-                        dataKey="records"
-                        fill={chartTokens.colors[1]}
-                        radius={[6, 6, 0, 0]}
-                        name="Records"
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  <LazyBarChart
+                    data={distribution}
+                    xKey="label"
+                    yKey="records"
+                    seriesName="Records"
+                    tokens={{
+                      ...chartTokens,
+                      colors: [chartTokens.colors[1], ...chartTokens.colors],
+                    }}
+                  />
                 </div>
               )}
             </div>

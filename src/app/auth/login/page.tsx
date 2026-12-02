@@ -600,7 +600,6 @@ export default function InstitutionalAccessPage() {
                     alt="Maharaja Institute of Technology Mysore logo"
                     width={64}
                     height={64}
-                    unoptimized
                     priority
                   />
                 </span>

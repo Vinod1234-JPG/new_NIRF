@@ -6,14 +6,15 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from "react";
+import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   Membership,
   Role,
-  modules,
-  categories,
-  categoryById,
+  PortalModule,
+  Category,
 } from "@/features/portal/model";
 import {
   PlatformBranding,
@@ -100,6 +101,9 @@ interface PlatformContextType {
   evidence: ServerEvidenceItem[];
   assignments: Array<{ user_id: string; category_id: string }>;
   configHistory: ServerConfigRow[];
+  modules: PortalModule[];
+  categories: Category[];
+  categoryById: (id: string) => Category | undefined;
   branding: PlatformBranding;
   setPreviewPalette: (palette: ThemePalette) => void;
   refreshWorkspace: () => Promise<void>;
@@ -137,9 +141,14 @@ export function PlatformProvider({
     Array<{ user_id: string; category_id: string }>
   >([]);
   const [configHistory, setConfigHistory] = useState<ServerConfigRow[]>([]);
+  const [dynamicModules, setDynamicModules] = useState<PortalModule[]>([]);
+  const [dynamicCategories, setDynamicCategories] = useState<Category[]>([]);
   const [branding, setBranding] = useState<PlatformBranding>(initialBranding);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const pathname = usePathname();
+  const initializedRef = useRef(false);
+  const lastAuthMemberRef = useRef<Membership | null>(null);
 
   const applyPaletteToDom = useCallback((palette: ThemePalette) => {
     if (typeof document !== "undefined") {
@@ -196,6 +205,7 @@ export function PlatformProvider({
       }
 
       const activeMember: Membership = sessionData.membership;
+      lastAuthMemberRef.current = activeMember;
       setMember(activeMember);
       setAuthError(null);
       setSessionStatus("authenticated");
@@ -208,12 +218,22 @@ export function PlatformProvider({
         activeMember.department_id || activeDepartmentId
       )}`;
 
-      const [bootRes, ovRes, auditRes] = await Promise.all([
+      const isPrivilegedAdmin =
+        activeMember.role === "super_admin" ||
+        activeMember.role === "department_admin";
+
+      const [bootRes, ovRes, auditRes, memRes, evRes] = await Promise.all([
         fetch("/api/portal?action=bootstrap", { cache: "no-store" }),
         activeMember.role !== "developer"
           ? fetch(`/api/portal?action=overview${query}`, { cache: "no-store" })
           : Promise.resolve(null),
         fetch(`/api/portal?action=audit&page=0${query}`, { cache: "no-store" }),
+        isPrivilegedAdmin
+          ? fetch("/api/portal?action=members", { cache: "no-store" })
+          : Promise.resolve(null),
+        activeMember.role !== "developer"
+          ? fetch("/api/portal?action=evidence", { cache: "no-store" })
+          : Promise.resolve(null),
       ]);
 
       if (bootRes.ok) {
@@ -222,6 +242,8 @@ export function PlatformProvider({
         setCycles(boot.cycles || []);
         setAssignments(boot.assignments || []);
         setConfigHistory(boot.configHistory || []);
+        setDynamicModules(Array.isArray(boot.modules) ? boot.modules : []);
+        setDynamicCategories(Array.isArray(boot.categories) ? boot.categories : []);
         if (boot.config?.value) {
           const serverPalette: ThemePalette =
             boot.config.value.palette === "navy" ? "navy" : "forest";
@@ -250,28 +272,16 @@ export function PlatformProvider({
         setAuditLogs(aData.data || []);
       }
 
-      if (
-        activeMember.role === "super_admin" ||
-        activeMember.role === "department_admin"
-      ) {
-        const memRes = await fetch("/api/portal?action=members", {
-          cache: "no-store",
-        });
-        if (memRes.ok) {
-          const mData = await memRes.json();
-          setMembers(mData.data || []);
-        }
+      if (memRes && memRes.ok) {
+        const mData = await memRes.json();
+        setMembers(mData.data || []);
       }
 
-      if (activeMember.role !== "developer") {
-        const evRes = await fetch("/api/portal?action=evidence", {
-          cache: "no-store",
-        });
-        if (evRes.ok) {
-          const eData = await evRes.json();
-          setEvidence(eData.data || []);
-        }
+      if (evRes && evRes.ok) {
+        const eData = await evRes.json();
+        setEvidence(eData.data || []);
       }
+      initializedRef.current = true;
     } catch {
       setDataError("Unable to reach the backend service. Please retry.");
     } finally {
@@ -280,8 +290,38 @@ export function PlatformProvider({
   }, [activeCycleId, activeDepartmentId, applyPaletteToDom]);
 
   useEffect(() => {
-    void refreshWorkspace();
-  }, [refreshWorkspace]);
+    if (pathname === "/") {
+      // Landing page needs zero auth/workspace blocking requests
+      setSessionStatus((prev) => (prev === "loading" ? "unauthenticated" : prev));
+      return;
+    }
+    if (!initializedRef.current) {
+      void refreshWorkspace();
+    }
+  }, [pathname, refreshWorkspace]);
+
+  // Lightweight scoped refresh when filters change (only re-fetches overview + audit, not session/bootstrap/members)
+  useEffect(() => {
+    const activeMember = lastAuthMemberRef.current;
+    if (!initializedRef.current || !activeMember) return;
+    const query = `&cycle=${encodeURIComponent(activeCycleId)}&department=${encodeURIComponent(
+      activeMember.department_id || activeDepartmentId
+    )}`;
+    void Promise.all([
+      activeMember.role !== "developer"
+        ? fetch(`/api/portal?action=overview${query}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => {
+              if (j?.data) setOverview(j.data);
+            })
+        : Promise.resolve(),
+      fetch(`/api/portal?action=audit&page=0${query}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (j?.data) setAuditLogs(j.data);
+        }),
+    ]);
+  }, [activeCycleId, activeDepartmentId]);
 
   const signOut = async () => {
     try {
@@ -315,9 +355,14 @@ export function PlatformProvider({
     overview.filter((item) => Number(item.records || 0) > 0).map((i) => i.category_id)
   ).size;
 
-  const totalInputCategoriesCount = categories.filter(
+  const totalInputCategoriesCount = dynamicCategories.filter(
     (c) => !["guidance", "analytics"].includes(c.view)
   ).length;
+
+  const findCategoryById = useCallback(
+    (id: string) => dynamicCategories.find((c) => c.id === id),
+    [dynamicCategories]
+  );
 
   return (
     <PlatformContext.Provider
@@ -339,6 +384,9 @@ export function PlatformProvider({
         evidence,
         assignments,
         configHistory,
+        modules: dynamicModules,
+        categories: dynamicCategories,
+        categoryById: findCategoryById,
         branding,
         setPreviewPalette,
         refreshWorkspace,
@@ -364,5 +412,4 @@ export function usePlatform() {
   return ctx;
 }
 
-export { modules, categories, categoryById };
-export type { Role, Membership };
+export type { Role, Membership, PortalModule, Category };

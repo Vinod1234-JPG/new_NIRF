@@ -2,15 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import dynamic from "next/dynamic";
 import {
   Table as TableIcon,
   Info,
@@ -21,11 +13,14 @@ import {
 } from "lucide-react";
 import {
   usePlatform,
-  modules,
-  categoryById,
 } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
+
+const LazyBarChart = dynamic(
+  () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
+  { ssr: false, loading: () => <NirfSkeleton className="h-72 w-full rounded-xl" /> }
+);
 
 export default function AnalyticsPage() {
   const {
@@ -33,6 +28,8 @@ export default function AnalyticsPage() {
     member,
     departments,
     overview,
+    modules,
+    categoryById,
     totalCommittedRecords,
     coveredCategoriesCount,
     totalInputCategoriesCount,
@@ -209,28 +206,13 @@ export default function AnalyticsPage() {
           </div>
         ) : (
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={moduleBreakdown}>
-                <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
-                <XAxis dataKey="module" tick={{ fill: chart.axis, fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fill: chart.axis, fontSize: 12 }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: chart.tooltipBg,
-                    borderColor: chart.tooltipBorder,
-                    borderRadius: "10px",
-                    color: chart.text,
-                    fontSize: "12px",
-                  }}
-                />
-                <Bar
-                  dataKey="records"
-                  fill={chart.colors[0]}
-                  radius={[6, 6, 0, 0]}
-                  name="Committed Records"
-                />
-              </BarChart>
-            </ResponsiveContainer>
+            <LazyBarChart
+              data={moduleBreakdown}
+              xKey="module"
+              yKey="records"
+              seriesName="Committed Records"
+              tokens={chart}
+            />
           </div>
         )}
       </div>

@@ -1,5 +1,13 @@
 import ExcelJS from "exceljs";
-import { categories, categoryById, Category, modules } from "@/features/portal/model";
+import crypto from "crypto";
+import {
+  categories,
+  categoryById,
+  Category,
+  Field,
+  modules,
+  PortalModule,
+} from "@/features/portal/model";
 
 export interface ImportPreviewRow {
   sheet: string;
@@ -51,6 +59,17 @@ function columnLettersToIndex(letters: string): number {
     index = index * 26 + (letters.charCodeAt(i) - 64);
   }
   return index;
+}
+
+function indexToColumnLetters(index: number): string {
+  let num = index;
+  let letters = "";
+  while (num > 0) {
+    const rem = (num - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    num = Math.floor((num - 1) / 26);
+  }
+  return letters || "A";
 }
 
 function normalizeDeptLabel(value: string): string {
@@ -388,7 +407,7 @@ function validateWorksheetRows(
   let parsedRows = 0;
 
   targetSheet.eachRow((row, rowNumber) => {
-    const headerRowThreshold = category ? 4 : 3;
+    const headerRowThreshold = category?.headerRow ?? (category ? 4 : 3);
     if (rowNumber <= headerRowThreshold) return;
     if (category && isFooterOrNoteRow(row)) return;
 
@@ -558,7 +577,8 @@ export class ExcelEngine {
     expectedWorkbookCode: string,
     authorizedDepartmentCode: string | null,
     categoryId?: string,
-    authorizedDepartmentName?: string | null
+    authorizedDepartmentName?: string | null,
+    customCategories?: Category[]
   ): Promise<ImportValidationResult> {
     const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
     if (bufBytes > 10 * 1024 * 1024) {
@@ -570,7 +590,10 @@ export class ExcelEngine {
     await workbook.xlsx.load(buffer);
 
     const sheetCount = workbook.worksheets.length;
-    const category: Category | undefined = categoryId ? categoryById(categoryId) : undefined;
+    const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
+    const category: Category | undefined = categoryId
+      ? pool.find((c) => c.id === categoryId) || categoryById(categoryId)
+      : undefined;
     const targetSheet =
       (category
         ? workbook.worksheets.find(
@@ -650,7 +673,8 @@ export class ExcelEngine {
     role: string,
     authorizedDepartmentCode: string | null,
     authorizedDepartmentName?: string | null,
-    assignedCategoryIds: string[] = []
+    assignedCategoryIds: string[] = [],
+    customCategories?: Category[]
   ): Promise<FullWorkbookValidationResult> {
     const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
     if (bufBytes > 10 * 1024 * 1024) {
@@ -666,7 +690,8 @@ export class ExcelEngine {
     let totalAdded = 0;
     let totalRejected = 0;
 
-    const moduleCats = categories.filter((c) => c.module === expectedWorkbookCode);
+    const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
+    const moduleCats = pool.filter((c) => c.module === expectedWorkbookCode);
 
     for (const ws of workbook.worksheets) {
       const cat = moduleCats.find(
@@ -811,13 +836,15 @@ export class ExcelEngine {
   static async exportFromOfficialTemplate(
     templateBuffer: Buffer | ArrayBuffer,
     moduleCode: string,
-    scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {}
+    scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {},
+    customCategories?: Category[]
   ): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
     await workbook.xlsx.load(templateBuffer);
 
-    const modCategories = categories.filter((c) => c.module === moduleCode);
+    const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
+    const modCategories = pool.filter((c) => c.module === moduleCode);
 
     for (const cat of modCategories) {
       if (cat.view === "guidance" || cat.view === "analytics") continue;
@@ -829,7 +856,7 @@ export class ExcelEngine {
       );
       if (!ws) continue;
 
-      let rowIdx = 5;
+      let rowIdx = (cat.headerRow ?? 4) + 1;
       for (const recValues of rows) {
         const targetRow = ws.getRow(rowIdx++);
         for (const field of cat.fields) {
@@ -856,10 +883,14 @@ export class ExcelEngine {
   static async generateCleanTemplateWorkbook(
     moduleCode: string,
     scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {},
-    authorizedDepartmentCode?: string | null
+    authorizedDepartmentCode?: string | null,
+    customModules?: PortalModule[],
+    customCategories?: Category[]
   ): Promise<Buffer> {
-    const mod = modules.find((m) => m.code === moduleCode);
-    const modCategories = categories.filter((c) => c.module === moduleCode);
+    const modPool = customModules && customModules.length > 0 ? customModules : modules;
+    const catPool = customCategories && customCategories.length > 0 ? customCategories : categories;
+    const mod = modPool.find((m) => m.code === moduleCode);
+    const modCategories = catPool.filter((c) => c.module === moduleCode);
     if (!mod || modCategories.length === 0) {
       throw new Error(`Unknown workbook module: ${moduleCode}`);
     }
@@ -932,5 +963,241 @@ export class ExcelEngine {
 
     const exported = await workbook.xlsx.writeBuffer();
     return Buffer.from(exported);
+  }
+
+  /**
+   * Parses any uploaded .xlsx workbook into a dynamic PortalModule and its Category schemas
+   * so Admin-uploaded Excel files automatically generate dashboards, forms, and imports/exports.
+   */
+  static async parseUploadedExcelModule(
+    buffer: Buffer | ArrayBuffer,
+    options: {
+      moduleCode: string;
+      moduleName: string;
+      description?: string;
+      weight?: number;
+      scope?: "verified-department-and-category-assignment" | "institutional";
+      filename: string;
+    }
+  ): Promise<{
+    module: PortalModule;
+    categories: Category[];
+    sheetSummaries: Array<{
+      categoryId: string;
+      name: string;
+      headerRow: number;
+      fieldCount: number;
+      sampleRows: number;
+    }>;
+  }> {
+    const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : buffer;
+    if (buf.length > 10 * 1024 * 1024) {
+      throw new Error("Uploaded Excel file exceeds maximum 10 MiB limit.");
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
+    await workbook.xlsx.load(buf);
+
+    if (workbook.worksheets.length === 0) {
+      throw new Error("The uploaded Excel workbook contains no worksheets.");
+    }
+
+    const cleanCode = options.moduleCode
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, "")
+      .slice(0, 16);
+    if (!cleanCode) {
+      throw new Error("Enter a valid module code (letters/numbers).");
+    }
+
+    const scope = options.scope || "verified-department-and-category-assignment";
+    const parsedCategories: Category[] = [];
+    const sheetSummaries: Array<{
+      categoryId: string;
+      name: string;
+      headerRow: number;
+      fieldCount: number;
+      sampleRows: number;
+    }> = [];
+    const usedIds = new Set<string>();
+
+    for (const ws of workbook.worksheets) {
+      const sheetName = ws.name.trim() || `Sheet ${parsedCategories.length + 1}`;
+      const baseSlug =
+        sheetName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || `sheet-${parsedCategories.length + 1}`;
+      let catId = `${cleanCode.toLowerCase()}-${baseSlug}`;
+      let suffix = 2;
+      while (usedIds.has(catId)) {
+        catId = `${cleanCode.toLowerCase()}-${baseSlug}-${suffix++}`;
+      }
+      usedIds.add(catId);
+
+      // Detect best header row in rows 1..10 (preferring row with most non-empty string labels >= 2 cols)
+      let bestHeaderRow = 1;
+      let bestScore = -1;
+      const maxScanRow = Math.min(10, Math.max(1, ws.rowCount));
+      for (let r = 1; r <= maxScanRow; r++) {
+        const row = ws.getRow(r);
+        let nonEmptyCols = 0;
+        let textCols = 0;
+        const maxC = Math.min(50, Math.max(row.cellCount, ws.columnCount || 0));
+        for (let c = 1; c <= maxC; c++) {
+          const val = row.getCell(c).value;
+          const text = extractRawCellText(row.getCell(c));
+          if (!text) continue;
+          nonEmptyCols++;
+          if (typeof val === "string" || (val && typeof val === "object" && "richText" in val)) {
+            if (text.length <= 80) textCols++;
+          }
+        }
+        const score = nonEmptyCols >= 2 ? textCols * 3 + nonEmptyCols : nonEmptyCols;
+        if (score > bestScore && nonEmptyCols > 0) {
+          bestScore = score;
+          bestHeaderRow = r;
+        }
+      }
+
+      const headerRowObj = ws.getRow(bestHeaderRow);
+      const maxCol = Math.min(50, Math.max(1, headerRowObj.cellCount, ws.columnCount || 1));
+      const fields: Field[] = [];
+
+      for (let c = 1; c <= maxCol; c++) {
+        const rawLabel = extractRawCellText(headerRowObj.getCell(c));
+        // Inspect sample values below header row
+        let hasColumnValues = false;
+        let numHits = 0;
+        let dateHits = 0;
+        let totalSamples = 0;
+        let hasFormula = false;
+
+        const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 20);
+        for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
+          const sCell = ws.getRow(sr).getCell(c);
+          const sv = sCell.value;
+          if (sv && typeof sv === "object" && "formula" in sv) {
+            hasFormula = true;
+          }
+          const stext = extractRawCellText(sCell);
+          if (!stext) continue;
+          hasColumnValues = true;
+          totalSamples++;
+          if (sv instanceof Date) {
+            dateHits++;
+          } else if (typeof sv === "number" && Number.isFinite(sv) && sv >= 0) {
+            numHits++;
+          }
+        }
+
+        if (!rawLabel && !hasColumnValues) continue;
+        const colKey = indexToColumnLetters(c);
+        const label = (rawLabel || `Column ${colKey}`).slice(0, 140);
+
+        let type: "text" | "number" | "date" | "select" = "text";
+        if (
+          dateHits > 0 ||
+          /\b(date|dob|joining|relieving|verification date)\b/i.test(label)
+        ) {
+          type = "date";
+        } else if (
+          (totalSamples > 0 && numHits === totalSamples) ||
+          (/^(count|total|intake|enrolled|students|faculty|salary|ctc|amount|expenditure|years|experience|marks|score|weightage)\b/i.test(
+            label
+          ) &&
+            totalSamples === 0)
+        ) {
+          type = "number";
+        }
+
+        const isDeptCol =
+          scope === "verified-department-and-category-assignment" &&
+          /\b(department|dept)\b/i.test(label);
+
+        fields.push({
+          key: colKey,
+          label,
+          type,
+          options: [],
+          computed: hasFormula && totalSamples > 0 && !rawLabel.toLowerCase().includes("id"),
+          department: isDeptCol,
+        });
+      }
+
+      if (fields.length === 0) {
+        fields.push({
+          key: "A",
+          label: "Entry / Notes",
+          type: "text",
+          options: [],
+          computed: false,
+          department: false,
+        });
+      }
+
+      // Ensure at least one input field stays writable
+      if (fields.every((f) => f.computed)) {
+        fields[0].computed = false;
+      }
+
+      let formulaCount = 0;
+      const sampleRows = Math.max(0, ws.rowCount - bestHeaderRow);
+      ws.eachRow((r) => {
+        r.eachCell((cell) => {
+          if (cell.value && typeof cell.value === "object" && "formula" in cell.value) {
+            formulaCount++;
+          }
+        });
+      });
+
+      const isGuidance = /read\s*me|instruction|guideline/i.test(sheetName);
+      const isSummaryOnly =
+        /dashboard|summary/i.test(sheetName) && fields.some((f) => f.computed);
+      const view = isGuidance ? "guidance" : isSummaryOnly ? "mixed" : "records";
+      const sheetScope = isGuidance ? "authenticated-guidance" : scope;
+      const lastKey = fields[fields.length - 1]?.key || "A";
+
+      parsedCategories.push({
+        id: catId,
+        module: cleanCode,
+        name: sheetName,
+        description: `Uploaded sheet "${sheetName}" from ${options.filename} (${fields.length} columns, headers at row ${bestHeaderRow}).`,
+        view,
+        scope: sheetScope,
+        dimension: `A1:${lastKey}${Math.max(ws.rowCount || 20, 50)}`,
+        formulaCount,
+        fields,
+        capacity: Math.max(500, sampleRows + 200),
+        headerRow: bestHeaderRow,
+        isCustom: true,
+      });
+
+      sheetSummaries.push({
+        categoryId: catId,
+        name: sheetName,
+        headerRow: bestHeaderRow,
+        fieldCount: fields.length,
+        sampleRows,
+      });
+    }
+
+    const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+    const portalModule: PortalModule = {
+      code: cleanCode,
+      name: options.moduleName.trim() || cleanCode,
+      description:
+        options.description?.trim() ||
+        `Uploaded Excel workbook (${options.filename}) with ${parsedCategories.length} worksheet(s).`,
+      weight: Math.max(0, Math.min(100, Number(options.weight ?? 0) || 0)),
+      filename: options.filename,
+      sha256,
+      count: parsedCategories.length,
+      uploadedAt: new Date().toISOString(),
+      isCustom: true,
+    };
+
+    return { module: portalModule, categories: parsedCategories, sheetSummaries };
   }
 }

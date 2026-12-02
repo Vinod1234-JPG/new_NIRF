@@ -3,13 +3,11 @@ import fs from "fs";
 import path from "path";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin } from "@/features/portal/server";
+import { canWrite, recordSchema } from "@/features/portal/model";
 import {
-  categories,
-  categoryById,
-  modules,
-  canWrite,
-  recordSchema,
-} from "@/features/portal/model";
+  getAdminSupabaseClient,
+  loadCustomModulesSnapshot,
+} from "@/features/portal/custom-modules-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
 export const dynamic = "force-dynamic";
@@ -36,9 +34,15 @@ export async function POST(request: Request) {
     const cycleId = String(form.get("cycle") || "");
     const requestedDeptId = String(form.get("department") || "");
 
-    const category = categoryId ? categoryById(categoryId) : undefined;
+    const customSnapshot = await loadCustomModulesSnapshot(client);
+    const activeModules = customSnapshot.modules;
+    const activeCategories = customSnapshot.categories;
+
+    const category = categoryId
+      ? activeCategories.find((c) => c.id === categoryId)
+      : undefined;
     const effectiveModuleCode = category?.module || moduleParam;
-    const mod = modules.find((m) => m.code === effectiveModuleCode);
+    const mod = activeModules.find((m) => m.code === effectiveModuleCode);
 
     if (!mod) {
       return NextResponse.json({ error: "Unknown source module or category" }, { status: 404 });
@@ -67,7 +71,7 @@ export async function POST(request: Request) {
         authDeptCode = deptQuery.data?.code || null;
       }
 
-      const moduleCategoryIds = categories
+      const moduleCategoryIds = activeCategories
         .filter((c) => c.module === mod.code)
         .map((c) => c.id);
 
@@ -98,24 +102,49 @@ export async function POST(request: Request) {
         }
       }
 
-      // Use exact clean official Excel template (with original styles, dropdowns & formulas)
-      const officialTemplatePath = path.resolve(
-        process.cwd(),
-        "src",
-        "templates",
-        "excels",
-        mod.filename
-      );
-      const outputBuffer = fs.existsSync(officialTemplatePath)
+      let templateBuffer: Buffer | null = null;
+      if (mod.storageBucket && mod.storagePath) {
+        const adminClient = getAdminSupabaseClient();
+        if (adminClient) {
+          try {
+            const { data: blob } = await adminClient.storage
+              .from(mod.storageBucket)
+              .download(mod.storagePath);
+            if (blob) {
+              templateBuffer = Buffer.from(await blob.arrayBuffer());
+            }
+          } catch {
+            // Fall back to clean generated workbook below
+          }
+        }
+      }
+
+      if (!templateBuffer && mod.filename) {
+        const officialTemplatePath = path.resolve(
+          process.cwd(),
+          "src",
+          "templates",
+          "excels",
+          mod.filename
+        );
+        if (fs.existsSync(officialTemplatePath)) {
+          templateBuffer = fs.readFileSync(officialTemplatePath);
+        }
+      }
+
+      const outputBuffer = templateBuffer
         ? await ExcelEngine.exportFromOfficialTemplate(
-            fs.readFileSync(officialTemplatePath),
+            templateBuffer,
             mod.code,
-            scopedRecordsByCategory
+            scopedRecordsByCategory,
+            activeCategories
           )
         : await ExcelEngine.generateCleanTemplateWorkbook(
             mod.code,
             scopedRecordsByCategory,
-            authDeptCode
+            authDeptCode,
+            activeModules,
+            activeCategories
           );
 
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -199,7 +228,8 @@ export async function POST(request: Request) {
           membership.role,
           authDeptCode,
           authDeptName,
-          assignedIds
+          assignedIds,
+          activeCategories
         );
 
         if (operation === "preview-workbook") {
@@ -240,7 +270,7 @@ export async function POST(request: Request) {
 
         for (const sheetRes of wbValidation.sheetResults) {
           if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
-          const sheetCat = categoryById(sheetRes.categoryId);
+          const sheetCat = activeCategories.find((c) => c.id === sheetRes.categoryId);
           if (!sheetCat) continue;
 
           const schema = recordSchema(sheetCat);
@@ -309,7 +339,8 @@ export async function POST(request: Request) {
         category.module,
         authDeptCode,
         category.id,
-        authDeptName
+        authDeptName,
+        activeCategories
       );
 
       if (operation === "preview") {

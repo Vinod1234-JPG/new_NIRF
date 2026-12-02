@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { CategoryModuleWorkspace } from "@/components/category/category-module-workspace";
-import { WorkbookCode } from "@/types/workbook";
 
 export default async function WorkbookPage({
   params,
@@ -9,15 +8,15 @@ export default async function WorkbookPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const upperCode = code.toUpperCase();
+  const upperCode = decodeURIComponent(code).trim().toUpperCase();
 
-  if (!["TLR", "RP", "GO", "OI", "PR"].includes(upperCode)) {
+  if (!upperCode) {
     notFound();
   }
 
   return (
     <Suspense fallback={<div className="p-8 text-xs text-text-muted">Loading module categories...</div>}>
-      <CategoryModuleWorkspace moduleCode={upperCode as WorkbookCode} />
+      <CategoryModuleWorkspace moduleCode={upperCode} />
     </Suspense>
   );
 }

@@ -2,21 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
-import {
-  usePlatform,
-  modules,
-  categories,
-  categoryById,
-} from "@/context/platform-context";
+import dynamic from "next/dynamic";
+import { usePlatform } from "@/context/platform-context";
 import { roleNames } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
@@ -24,6 +11,11 @@ import {
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
+
+const LazyBarChart = dynamic(
+  () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
+  { ssr: false, loading: () => <NirfSkeleton className="h-64 w-full rounded-[var(--r-md)]" /> }
+);
 
 interface InstitutionalDashboardProps {
   mode: "super_admin" | "dean";
@@ -38,9 +30,13 @@ export function InstitutionalDashboardHub({
     member,
     departments,
     cycles,
+    activeCycleId,
     overview,
     auditLogs,
     members,
+    modules,
+    categories,
+    categoryById,
     refreshWorkspace,
     getScoreStatus,
     totalCommittedRecords,
@@ -68,6 +64,20 @@ export function InstitutionalDashboardHub({
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [excelCode, setExcelCode] = useState("");
+  const [excelName, setExcelName] = useState("");
+  const [excelWeight, setExcelWeight] = useState("0");
+  const [excelScope, setExcelScope] = useState<
+    "verified-department-and-category-assignment" | "institutional"
+  >("verified-department-and-category-assignment");
+  const [excelImportRows, setExcelImportRows] = useState(false);
+  const [excelCycleId, setExcelCycleId] = useState("");
+  const [excelDeptId, setExcelDeptId] = useState("");
+  const [excelError, setExcelError] = useState<string | null>(null);
+  const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
 
   const [deptCode, setDeptCode] = useState("");
   const [deptName, setDeptName] = useState("");
@@ -278,6 +288,83 @@ export function InstitutionalDashboardHub({
     }
   };
 
+  const handleUploadExcelModule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!excelFile) {
+      setExcelError("Choose a valid .xlsx Excel file.");
+      return;
+    }
+    setBusy(true);
+    setExcelError(null);
+    setBanner(null);
+    try {
+      const form = new FormData();
+      form.set("file", excelFile);
+      form.set("code", excelCode.trim().toUpperCase());
+      form.set("name", excelName.trim());
+      form.set("weight", excelWeight || "0");
+      form.set("scope", excelScope);
+      form.set("importRows", String(excelImportRows));
+      form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
+      form.set("departmentId", excelDeptId);
+
+      const res = await fetch("/api/portal/modules", { method: "POST", body: form });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || "Failed to add Excel module.");
+      }
+      setExcelModalOpen(false);
+      setExcelFile(null);
+      setExcelCode("");
+      setExcelName("");
+      setExcelWeight("0");
+      setExcelImportRows(false);
+      setBanner({
+        tone: json.importWarning ? "error" : "success",
+        text: json.importWarning
+          ? `Added module ${json.module.code} (${json.categories.length} worksheets). ${json.importWarning}`
+          : `Added Excel module ${json.module.code} (${json.categories.length} worksheets${
+              json.importedCount ? `, ${json.importedCount} rows imported` : ""
+            }). Now live on all dashboards.`,
+      });
+      await refreshWorkspace();
+    } catch (err) {
+      setExcelError(
+        err instanceof Error ? err.message : "Excel module upload failed."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveExcelModule = async () => {
+    if (!removeModuleCode) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal/modules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", moduleCode: removeModuleCode }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to remove module.");
+      setBanner({
+        tone: "success",
+        text: `Removed module ${removeModuleCode} from active dashboards.`,
+      });
+      setRemoveModuleCode(null);
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Removal failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleExportModule = async (moduleCode: string, filename: string) => {
     setBanner(null);
     if (!isAuthorizedForView) {
@@ -348,23 +435,36 @@ export function InstitutionalDashboardHub({
           </h1>
           <p className="text-sm text-text-muted">
             {isSuperAdmin
-              ? "Centralized oversight across all 5 NIRF modules, 36 categories, accounts, and template exports."
-              : "Shared institutional analytics, module drill-downs, activity visibility, and official template downloads."}
+              ? `Centralized oversight across ${modules.length} uploaded Excel module(s), ${categories.length} worksheets, accounts, and template exports.`
+              : `Shared institutional analytics across ${modules.length} module(s), drill-downs, activity visibility, and official template downloads.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setExportModalOpen(true)}
-            className="nirf-btn nirf-btn-secondary text-xs"
-          >
-            <PortalIcon name="dl" />
-            <span>Export Official XLSX</span>
-          </button>
+          {modules.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setExportModalOpen(true)}
+              className="nirf-btn nirf-btn-secondary text-xs"
+            >
+              <PortalIcon name="dl" />
+              <span>Export Official XLSX</span>
+            </button>
+          )}
 
           {canMutate && (
             <>
+              <button
+                type="button"
+                onClick={() => {
+                  setExcelError(null);
+                  setExcelModalOpen(true);
+                }}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                <PortalIcon name="xl" />
+                <span>Add Excel File</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setDeptModalOpen(true)}
@@ -376,7 +476,7 @@ export function InstitutionalDashboardHub({
               <button
                 type="button"
                 onClick={() => setInviteModalOpen(true)}
-                className="nirf-btn nirf-btn-primary text-xs"
+                className="nirf-btn nirf-btn-secondary text-xs"
               >
                 <PortalIcon name="users" />
                 <span>Invite Team Member</span>
@@ -614,50 +714,21 @@ export function InstitutionalDashboardHub({
             </div>
           ) : (
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={moduleStats}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke={chartTokens.grid}
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="code"
-                    tick={{ fill: chartTokens.axis, fontSize: 12 }}
-                    axisLine={{ stroke: chartTokens.grid }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fill: chartTokens.axis, fontSize: 12 }}
-                    axisLine={{ stroke: chartTokens.grid }}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: chartTokens.tooltipBg,
-                      borderColor: chartTokens.tooltipBorder,
-                      color: chartTokens.text,
-                      borderRadius: "var(--r-sm)",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar
-                    dataKey="records"
-                    fill={chartTokens.colors[0]}
-                    radius={[6, 6, 0, 0]}
-                    name="Committed Records"
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+              <LazyBarChart
+                data={moduleStats}
+                xKey="code"
+                yKey="records"
+                seriesName="Committed Records"
+                tokens={chartTokens}
+              />
             </div>
           )}
         </div>
 
         <div className="lg:col-span-5 nirf-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold text-text-primary">
-              5 NIRF Modules Drill-Down
+              Uploaded Excel Dashboards ({moduleStats.length})
             </h2>
             <Link
               href="/analytics"
@@ -668,35 +739,72 @@ export function InstitutionalDashboardHub({
             </Link>
           </div>
 
-          <div className="space-y-3">
-            {moduleStats.map((m) => (
-              <Link
-                key={m.code}
-                href={`/workbooks/${m.code}`}
-                className="block p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong hover:shadow-glow transition-all"
-              >
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
-                      {m.code}
-                    </span>
-                    <span className="font-bold text-text-primary truncate">
-                      {m.name}
+          {moduleStats.length === 0 ? (
+            <div className="p-6 rounded-[var(--r-md)] border border-border bg-bg-2 text-center space-y-3">
+              <p className="text-xs text-text-muted">
+                No Excel modules added yet. {canMutate ? "Upload an .xlsx workbook to create its module dashboard across all roles." : "Ask Super Admin to upload an Excel workbook."}
+              </p>
+              {canMutate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExcelError(null);
+                    setExcelModalOpen(true);
+                  }}
+                  className="nirf-btn nirf-btn-primary text-xs"
+                >
+                  <PortalIcon name="xl" />
+                  <span>Add First Excel File</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {moduleStats.map((m) => (
+                <div
+                  key={m.code}
+                  className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong transition-all space-y-2"
+                >
+                  <div className="flex items-center justify-between text-xs">
+                    <Link
+                      href={`/workbooks/${encodeURIComponent(m.code)}`}
+                      className="flex items-center gap-2 min-w-0 hover:underline"
+                    >
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
+                        {m.code}
+                      </span>
+                      <span className="font-bold text-text-primary truncate">
+                        {m.name}
+                      </span>
+                    </Link>
+                    <span className="font-semibold text-text-muted tabular-nums shrink-0">
+                      {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
                     </span>
                   </div>
-                  <span className="font-semibold text-text-muted tabular-nums shrink-0">
-                    {m.weight}% wt
-                  </span>
+                  <div className="flex items-center justify-between text-xs text-text-muted tabular-nums">
+                    <span className="truncate max-w-[190px]">{m.filename}</span>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <Link
+                        href={`/workbooks/${encodeURIComponent(m.code)}`}
+                        className="font-bold text-accent-text hover:underline"
+                      >
+                        {isAuthorizedForView ? `${m.records} records →` : "Open →"}
+                      </Link>
+                      {canMutate && (
+                        <button
+                          type="button"
+                          onClick={() => setRemoveModuleCode(m.code)}
+                          className="font-bold text-semantic-error hover:underline"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between text-xs text-text-muted tabular-nums">
-                  <span>{m.totalCategories} worksheets</span>
-                  <span className="font-bold text-accent-text">
-                    {isAuthorizedForView ? `${m.records} records` : "Explore →"}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1257,6 +1365,232 @@ export function InstitutionalDashboardHub({
             </div>
           </form>
         )}
+      </NirfModal>
+
+      {/* Add Excel Module Modal */}
+      <NirfModal
+        open={excelModalOpen}
+        title="Add Excel File (.xlsx) as Dashboard Module"
+        subtitle="Creates a dynamic module and worksheet dashboard across Super Admin, Dean, HOD, and Coordinator views"
+        onClose={() => {
+          setExcelModalOpen(false);
+          setExcelError(null);
+        }}
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleUploadExcelModule} className="space-y-4 text-xs">
+          {excelError && (
+            <div
+              role="alert"
+              className="p-3 rounded-[var(--r-sm)] bg-semantic-error-bg border border-semantic-error-border text-semantic-error font-semibold"
+            >
+              {excelError}
+            </div>
+          )}
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Select Excel Workbook (.xlsx)
+            </label>
+            <input
+              type="file"
+              accept=".xlsx"
+              required
+              onChange={(e) => {
+                const file = e.target.files?.[0] || null;
+                setExcelFile(file);
+                if (file) {
+                  const baseName = file.name.replace(/\.xlsx$/i, "").trim();
+                  if (!excelName) {
+                    setExcelName(baseName.replace(/[_-]+/g, " "));
+                  }
+                  if (!excelCode) {
+                    const suggested = baseName
+                      .replace(/[^a-zA-Z0-9]+/g, "")
+                      .toUpperCase()
+                      .slice(0, 8);
+                    setExcelCode(suggested || "MOD1");
+                  }
+                }
+              }}
+              className="nirf-input"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Module Code
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={16}
+                value={excelCode}
+                onChange={(e) => setExcelCode(e.target.value.toUpperCase())}
+                placeholder="e.g. TLR26"
+                className="nirf-input font-mono uppercase"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Dashboard Module Name
+              </label>
+              <input
+                type="text"
+                required
+                value={excelName}
+                onChange={(e) => setExcelName(e.target.value)}
+                placeholder="e.g. Faculty & Intake Master 2026"
+                className="nirf-input"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Weightage (%) (Optional)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={excelWeight}
+                onChange={(e) => setExcelWeight(e.target.value)}
+                className="nirf-input"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Access &amp; Workflow Scope
+              </label>
+              <select
+                value={excelScope}
+                onChange={(e) =>
+                  setExcelScope(
+                    e.target.value === "institutional"
+                      ? "institutional"
+                      : "verified-department-and-category-assignment"
+                  )
+                }
+                className="nirf-input"
+              >
+                <option value="verified-department-and-category-assignment">
+                  Department-Scoped (HOD &amp; Coordinator)
+                </option>
+                <option value="institutional">
+                  Institution-Wide (Super Admin Edit / Dean View)
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={excelImportRows}
+              onChange={(e) => setExcelImportRows(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            <span className="font-semibold text-text-primary">
+              Also import data rows currently inside this Excel file
+            </span>
+          </label>
+
+          {excelImportRows && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold mb-1.5 text-text-primary">
+                  Target Assessment Cycle
+                </label>
+                <select
+                  value={excelCycleId || activeCycleId || cycles[0]?.id || ""}
+                  onChange={(e) => setExcelCycleId(e.target.value)}
+                  className="nirf-input"
+                >
+                  {cycles.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {excelScope === "verified-department-and-category-assignment" && (
+                <div>
+                  <label className="block font-bold mb-1.5 text-text-primary">
+                    Owning Department
+                  </label>
+                  <select
+                    required
+                    value={excelDeptId}
+                    onChange={(e) => setExcelDeptId(e.target.value)}
+                    className="nirf-input"
+                  >
+                    <option value="">Select department...</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-border">
+            <button
+              type="button"
+              onClick={() => {
+                setExcelModalOpen(false);
+                setExcelError(null);
+              }}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy || !excelFile}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              <PortalIcon name="xl" />
+              <span>{busy ? "Uploading & Parsing..." : "Create Module Dashboard"}</span>
+            </button>
+          </div>
+        </form>
+      </NirfModal>
+
+      {/* Confirm Remove Excel Module Modal */}
+      <NirfModal
+        open={Boolean(removeModuleCode)}
+        title={`Remove Module ${removeModuleCode || ""}?`}
+        subtitle="Removes this Excel module from active dashboards and the sidebar"
+        onClose={() => setRemoveModuleCode(null)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-text-muted">
+            Module <strong className="text-text-primary">{removeModuleCode}</strong> will no longer appear in sidebar navigation or role dashboards. You can re-upload an updated Excel file at any time.
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setRemoveModuleCode(null)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRemoveExcelModule()}
+              className="nirf-btn nirf-btn-danger text-xs"
+            >
+              {busy ? "Removing..." : "Remove Module"}
+            </button>
+          </div>
+        </div>
       </NirfModal>
     </div>
   );

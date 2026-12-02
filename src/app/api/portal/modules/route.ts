@@ -1,0 +1,327 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { identity, sameOrigin } from "@/features/portal/server";
+import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { recordSchema } from "@/features/portal/model";
+import {
+  getAdminSupabaseClient,
+  loadCustomModulesSnapshot,
+} from "@/features/portal/custom-modules-server";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const uuid = z.string().uuid();
+
+export async function GET() {
+  try {
+    const { client, membership } = await identity();
+    if (!client || !membership) {
+      return NextResponse.json({ modules: [], categories: [] });
+    }
+    const snapshot = await loadCustomModulesSnapshot(client);
+    return NextResponse.json(snapshot, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ modules: [], categories: [] });
+  }
+}
+
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) {
+    return NextResponse.json({ error: "Cross-origin write denied" }, { status: 403 });
+  }
+
+  try {
+    const { client, membership, backendConfigured, error } = await identity();
+    if (!client || !membership) {
+      return NextResponse.json(
+        { error: error || "Sign in required" },
+        { status: backendConfigured ? 401 : 503 }
+      );
+    }
+
+    if (membership.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Only Super Admin can add or remove portal Excel modules." },
+        { status: 403 }
+      );
+    }
+
+    const adminClient = getAdminSupabaseClient();
+    if (!adminClient) {
+      return NextResponse.json(
+        {
+          error:
+            "SUPABASE_SERVICE_ROLE_KEY is required on the server to register dynamic Excel modules.",
+        },
+        { status: 503 }
+      );
+    }
+
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const body = await request.json();
+      if (body?.action === "remove") {
+        const targetCode = String(body.moduleCode || "").trim().toUpperCase();
+        if (!targetCode) {
+          return NextResponse.json({ error: "Module code is required." }, { status: 400 });
+        }
+
+        const current = await loadCustomModulesSnapshot(adminClient);
+        const removedCatIds = current.categories
+          .filter((c) => c.module === targetCode)
+          .map((c) => c.id);
+
+        const nextModules = current.modules.filter((m) => m.code !== targetCode);
+        const nextCategories = current.categories.filter((c) => c.module !== targetCode);
+
+        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
+          value: {
+            kind: "custom_modules",
+            modules: nextModules,
+            categories: nextCategories,
+            updatedAt: new Date().toISOString(),
+          },
+          created_by: membership.user_id,
+        });
+
+        if (cfgErr) {
+          return NextResponse.json(
+            { error: "Unable to update module registry." },
+            { status: 500 }
+          );
+        }
+
+        // Best-effort cleanup of categories if no records reference them
+        if (removedCatIds.length > 0) {
+          await adminClient
+            .from("nirf_categories")
+            .delete()
+            .in("id", removedCatIds)
+            .then(() => undefined);
+        }
+
+        await adminClient.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          action: "module.removed",
+        });
+
+        return NextResponse.json({
+          ok: true,
+          modules: nextModules,
+          categories: nextCategories,
+        });
+      }
+
+      return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
+    }
+
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Select a valid .xlsx Excel file." }, { status: 400 });
+    }
+    if (!file.name.toLowerCase().endsWith(".xlsx")) {
+      return NextResponse.json(
+        { error: "Only .xlsx Excel workbooks are supported." },
+        { status: 400 }
+      );
+    }
+
+    const rawCode = String(form.get("code") || "").trim();
+    const rawName = String(form.get("name") || "").trim();
+    const description = String(form.get("description") || "").trim();
+    const weight = Number(form.get("weight") || 0);
+    const scope =
+      String(form.get("scope") || "") === "institutional"
+        ? "institutional"
+        : "verified-department-and-category-assignment";
+    const importRows = String(form.get("importRows") || "false") === "true";
+    const cycleId = String(form.get("cycleId") || "").trim();
+    const departmentId = String(form.get("departmentId") || "").trim();
+
+    const fallbackCode = file.name
+      .replace(/\.xlsx$/i, "")
+      .replace(/[^a-zA-Z0-9]+/g, "")
+      .toUpperCase()
+      .slice(0, 10);
+
+    const moduleCode = (rawCode || fallbackCode || "XLSX")
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, "")
+      .slice(0, 16);
+
+    const moduleName =
+      rawName || file.name.replace(/\.xlsx$/i, "").replace(/[_-]+/g, " ").trim();
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buffer, {
+      moduleCode,
+      moduleName,
+      description,
+      weight,
+      scope,
+      filename: file.name,
+    });
+
+    // Store original uploaded template cleanly in Supabase Storage (optional fallback if bucket unavailable)
+    const bucketName = process.env.SUPABASE_BUCKET_TEMPLATES || "original-templates";
+    const storagePath = `custom-modules/${parsed.module.code}_${Date.now()}.xlsx`;
+    try {
+      await adminClient.storage
+        .createBucket(bucketName, { public: false, fileSizeLimit: 10485760 })
+        .catch(() => undefined);
+      const { error: uploadErr } = await adminClient.storage
+        .from(bucketName)
+        .upload(storagePath, buffer, {
+          contentType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          upsert: true,
+        });
+      if (!uploadErr) {
+        parsed.module.storageBucket = bucketName;
+        parsed.module.storagePath = storagePath;
+      }
+    } catch {
+      // Storage failure does not block database registration; clean export fallback remains active
+    }
+
+    parsed.module.uploadedBy = membership.full_name;
+
+    // Register every sheet inside public.nirf_categories so RLS, nirf_save_record, and assignments work natively
+    const catRows = parsed.categories.map((c) => ({
+      id: c.id,
+      module: c.module,
+      name: c.name,
+      view_kind: c.view,
+      scope: c.scope,
+      fields: c.fields,
+      capacity: c.capacity,
+    }));
+
+    const { error: upsertCatErr } = await adminClient
+      .from("nirf_categories")
+      .upsert(catRows, { onConflict: "id" });
+
+    if (upsertCatErr) {
+      return NextResponse.json(
+        {
+          error: `Could not register worksheets in nirf_categories: ${upsertCatErr.message}`,
+        },
+        { status: 500 }
+      );
+    }
+
+    const current = await loadCustomModulesSnapshot(adminClient);
+    const nextModules = [
+      ...current.modules.filter((m) => m.code !== parsed.module.code),
+      parsed.module,
+    ];
+    const nextCategories = [
+      ...current.categories.filter((c) => c.module !== parsed.module.code),
+      ...parsed.categories,
+    ];
+
+    const { error: cfgErr } = await adminClient.from("nirf_config").insert({
+      value: {
+        kind: "custom_modules",
+        modules: nextModules,
+        categories: nextCategories,
+        updatedAt: new Date().toISOString(),
+      },
+      created_by: membership.user_id,
+    });
+
+    if (cfgErr) {
+      return NextResponse.json(
+        { error: `Could not save custom module registry: ${cfgErr.message}` },
+        { status: 500 }
+      );
+    }
+
+    // Optional immediate import of existing data rows inside the uploaded Excel
+    let importedCount = 0;
+    let importWarning: string | null = null;
+    if (importRows && uuid.safeParse(cycleId).success) {
+      const validation = await ExcelEngine.validateFullWorkbook(
+        buffer,
+        parsed.module.code,
+        "super_admin",
+        null,
+        null,
+        [],
+        parsed.categories
+      );
+
+      for (const sheetRes of validation.sheetResults) {
+        if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
+        const sheetCat = parsed.categories.find((c) => c.id === sheetRes.categoryId);
+        if (!sheetCat) continue;
+        const schema = recordSchema(sheetCat);
+        const targetDept =
+          sheetCat.scope === "institutional"
+            ? null
+            : uuid.safeParse(departmentId).success
+            ? departmentId
+            : null;
+
+        if (sheetCat.scope !== "institutional" && !targetDept) {
+          importWarning =
+            "Workbook registered, but row auto-import requires choosing an owning department for department-scoped workbooks.";
+          continue;
+        }
+
+        const batchPayloads: Array<Record<string, unknown>> = [];
+        for (const row of sheetRes.previewRows) {
+          if (row.status !== "valid") continue;
+          const ok = schema.safeParse(row.values);
+          if (ok.success) batchPayloads.push(ok.data);
+        }
+
+        for (let i = 0; i < batchPayloads.length; i += 20) {
+          const chunk = batchPayloads.slice(i, i + 20);
+          const saves = await Promise.all(
+            chunk.map((data) =>
+              client.rpc("nirf_save_record", {
+                p_category: sheetCat.id,
+                p_cycle: cycleId,
+                p_department: targetDept,
+                p_values: data,
+                p_id: null,
+                p_revision: null,
+                p_delete: false,
+              })
+            )
+          );
+          for (const s of saves) {
+            if (!s.error) importedCount++;
+          }
+        }
+      }
+    }
+
+    await adminClient.from("nirf_audit").insert({
+      actor_id: membership.user_id,
+      actor_role: membership.role,
+      category_id: parsed.categories[0]?.id || null,
+      action: "module.uploaded",
+    });
+
+    return NextResponse.json({
+      ok: true,
+      module: parsed.module,
+      categories: parsed.categories,
+      sheetSummaries: parsed.sheetSummaries,
+      importedCount,
+      importWarning,
+      modules: nextModules,
+      allCategories: nextCategories,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to upload Excel module." },
+      { status: 500 }
+    );
+  }
+}

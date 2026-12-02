@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { usePlatform, categories, modules } from "@/context/platform-context";
+import { usePlatform } from "@/context/platform-context";
 import { roleNames } from "@/features/portal/model";
 import {
   usePortalTheme,
@@ -28,6 +28,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     activeDepartmentId,
     setActiveDepartmentId,
     branding,
+    modules,
+    categories,
     refreshWorkspace,
     signOut,
     totalCommittedRecords,
@@ -122,9 +124,9 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const navWorkbooks = modules.map((m) => ({
     code: m.code,
     name: m.name,
-    weight: `${m.weight}%`,
+    weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
     sheets: m.count,
-    href: `/workbooks/${m.code}`,
+    href: `/workbooks/${encodeURIComponent(m.code)}`,
   }));
 
   const navGovernance = (
@@ -225,54 +227,70 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        {/* NIRF 5 Modules Navigation */}
+        {/* Admin-Added Excel Modules Navigation */}
         <div>
           <div className="flex items-center justify-between px-3 mb-2">
             <p className="text-xs font-bold text-text-muted uppercase tracking-wider">
-              NIRF Modules
+              Excel Modules
             </p>
             <span className="text-xs font-bold text-badge-fg bg-badge-bg px-2 py-0.5 rounded-full tabular-nums">
-              36
+              {categories.length}
             </span>
           </div>
-          <nav aria-label="NIRF modules" className="space-y-1">
-            {navWorkbooks.map((item) => {
-              const isActive = pathname.startsWith(item.href);
-              return (
+          {navWorkbooks.length === 0 ? (
+            <div className="px-3 py-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 text-xs text-text-muted space-y-2">
+              <p>No Excel modules added yet.</p>
+              {role === "super_admin" && (
                 <Link
-                  key={item.code}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
+                  href="/super-admin"
                   onClick={() => setMobileDrawerOpen(false)}
-                  className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? "bg-row-selected text-accent-text border-l-2 border-accent"
-                      : "text-text-primary hover:bg-row-hover hover:text-accent-text"
-                  }`}
+                  className="inline-flex items-center gap-1.5 font-bold text-accent-text hover:underline"
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
-                        isActive
-                          ? "bg-badge-bg text-badge-fg"
-                          : "bg-panel-2 border border-border text-accent-text"
-                      }`}
-                    >
-                      {item.code}
-                    </span>
-                    <span className="truncate">{item.name}</span>
-                  </div>
-                  <span
-                    className={`text-xs font-bold tabular-nums shrink-0 ${
-                      isActive ? "text-accent-text" : "text-text-muted"
+                  <PortalIcon name="xl" />
+                  <span>Add Excel File →</span>
+                </Link>
+              )}
+            </div>
+          ) : (
+            <nav aria-label="Excel modules" className="space-y-1">
+              {navWorkbooks.map((item) => {
+                const isActive = pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.code}
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
+                      isActive
+                        ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                        : "text-text-primary hover:bg-row-hover hover:text-accent-text"
                     }`}
                   >
-                    {item.weight}
-                  </span>
-                </Link>
-              );
-            })}
-          </nav>
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
+                          isActive
+                            ? "bg-badge-bg text-badge-fg"
+                            : "bg-panel-2 border border-border text-accent-text"
+                        }`}
+                      >
+                        {item.code}
+                      </span>
+                      <span className="truncate">{item.name}</span>
+                    </div>
+                    <span
+                      className={`text-xs font-bold tabular-nums shrink-0 ${
+                        isActive ? "text-accent-text" : "text-text-muted"
+                      }`}
+                    >
+                      {item.weight}
+                    </span>
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
         {/* Governance & Reporting Navigation */}
@@ -332,15 +350,31 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             {branding.institutionName}
           </p>
           <p className="text-xs text-text-muted">
-            5 Workbooks · 36 Categories · 2,282 Formulas
+            {modules.length} Excel Module{modules.length === 1 ? "" : "s"} · {categories.length} Sheet{categories.length === 1 ? "" : "s"}
           </p>
           <Link
-            href={member ? "/workbooks/TLR" : "/auth/login"}
+            href={
+              member
+                ? modules[0]
+                  ? `/workbooks/${encodeURIComponent(modules[0].code)}`
+                  : member.role === "super_admin"
+                  ? "/super-admin"
+                  : "/analytics"
+                : "/auth/login"
+            }
             onClick={() => setMobileDrawerOpen(false)}
             className="nirf-btn nirf-btn-primary w-full text-xs"
           >
             <PortalIcon name={member ? "dl" : "lock"} />
-            <span>{member ? "Open Workbook Modules" : "Sign In to Workspace"}</span>
+            <span>
+              {member
+                ? modules[0]
+                  ? "Open Excel Dashboards"
+                  : member.role === "super_admin"
+                  ? "Add Excel File"
+                  : "Open Analytics"
+                : "Sign In to Workspace"}
+            </span>
           </Link>
         </div>
       </div>
@@ -375,7 +409,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 alt="Maharaja Institute of Technology Mysore logo"
                 width={36}
                 height={36}
-                unoptimized
               />
             </span>
             <div className="min-w-0 hidden sm:block">
@@ -401,14 +434,14 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <input
               ref={searchInputRef}
               type="search"
-              aria-label="Search 36 NIRF source categories"
+              aria-label="Search uploaded Excel categories"
               value={searchQuery}
               onFocus={() => setSearchFocused(true)}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setSearchFocused(true);
               }}
-              placeholder="Jump to any of 36 NIRF categories..."
+              placeholder="Jump to any uploaded Excel sheet..."
               className="nirf-input pl-3 pr-12 text-xs min-h-[40px]"
             />
             <span className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">

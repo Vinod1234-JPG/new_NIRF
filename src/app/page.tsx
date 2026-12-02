@@ -80,8 +80,8 @@ export default function HomePage() {
       setWorkflowVisible(true);
       return;
     }
-    const t1 = window.setTimeout(() => setPrePaused(false), 750);
-    const t2 = window.setTimeout(() => setShowSplash(false), 1350);
+    const t1 = window.setTimeout(() => setPrePaused(false), 250);
+    const t2 = window.setTimeout(() => setShowSplash(false), 600);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -242,7 +242,6 @@ export default function HomePage() {
               alt=""
               width={84}
               height={84}
-              unoptimized
             />
           </span>
           <i className={styles.splashBar} />
@@ -264,7 +263,6 @@ export default function HomePage() {
                 alt="Maharaja Institute of Technology Mysore logo"
                 width={48}
                 height={48}
-                unoptimized
                 priority
               />
             </span>

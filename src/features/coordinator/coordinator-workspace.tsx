@@ -2,11 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import {
-  usePlatform,
-  categories,
-  categoryById,
-} from "@/context/platform-context";
+import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 
 export function CoordinatorWorkspace() {
@@ -18,6 +14,8 @@ export function CoordinatorWorkspace() {
     overview,
     assignments,
     auditLogs,
+    categories,
+    categoryById,
     totalCommittedRecords,
   } = usePlatform();
 

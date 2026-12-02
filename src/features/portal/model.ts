@@ -13,8 +13,35 @@ export const roleDescriptions: Record<Role,string> = {
   coordinator:'Bring your assigned categories to life with accurate, current data.',
 };
 export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean};
-export type Category = {id:string;module:string;name:string;description:string;view:string;scope:string;dimension:string;formulaCount:number;fields:Field[];capacity:number};
-export const modules = source.modules;
+export type Category = {
+  id:string;
+  module:string;
+  name:string;
+  description:string;
+  view:string;
+  scope:string;
+  dimension:string;
+  formulaCount:number;
+  fields:Field[];
+  capacity:number;
+  headerRow?:number;
+  isCustom?:boolean;
+};
+export type PortalModule = {
+  code:string;
+  name:string;
+  description:string;
+  weight:number;
+  filename:string;
+  sha256?:string;
+  count:number;
+  storageBucket?:string;
+  storagePath?:string;
+  uploadedAt?:string;
+  uploadedBy?:string;
+  isCustom?:boolean;
+};
+export const modules: PortalModule[] = source.modules;
 export const categories: Category[] = source.categories;
 export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};
 export type RecordData = {id:string;category_id:string;cycle_id:string;department_id:string|null;values:Record<string,string|number>;revision:number;updated_at:string;source_row:number|null};

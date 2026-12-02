@@ -3,13 +3,13 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Search, History, Lock } from "lucide-react";
-import { usePlatform, categoryById } from "@/context/platform-context";
+import { usePlatform } from "@/context/platform-context";
 import { roleNames, Role } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
 
 export default function AuditLogsPage() {
-  const { sessionStatus, backendConfigured, member, auditLogs, departments } =
+  const { sessionStatus, backendConfigured, member, auditLogs, departments, categoryById } =
     usePlatform();
   const [searchQuery, setSearchQuery] = useState("");
   const [actionFilter, setActionFilter] = useState("ALL");

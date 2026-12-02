@@ -18,22 +18,61 @@ interface FormulaEntry {
 }
 
 let cachedRegistry: FormulaEntry[] | null = null;
+let cachedSummary: {
+  total: number;
+  byWorkbook: Record<string, number>;
+  byStatus: Record<string, number>;
+} | null = null;
 
-function loadRegistry(): FormulaEntry[] {
-  if (cachedRegistry) return cachedRegistry;
+function loadRegistry(): {
+  entries: FormulaEntry[];
+  summary: {
+    total: number;
+    byWorkbook: Record<string, number>;
+    byStatus: Record<string, number>;
+  };
+} {
+  if (cachedRegistry && cachedSummary) {
+    return { entries: cachedRegistry, summary: cachedSummary };
+  }
   const regPath = path.resolve(
     process.cwd(),
     "artifacts/phase-0/formula-registry.json"
   );
-  if (!fs.existsSync(regPath)) return [];
+  if (!fs.existsSync(regPath)) {
+    return {
+      entries: [],
+      summary: {
+        total: 0,
+        byWorkbook: { TLR: 0, RP: 0, GO: 0, OI: 0, PR: 0 },
+        byStatus: {
+          NOT_EVALUATED: 0,
+          PENDING_CORRECTION: 0,
+          PENDING_SOURCE_DEPENDENCY: 0,
+        },
+      },
+    };
+  }
   const raw = fs.readFileSync(regPath, "utf-8");
   cachedRegistry = JSON.parse(raw) as FormulaEntry[];
-  return cachedRegistry;
+
+  const byWorkbook: Record<string, number> = { TLR: 0, RP: 0, GO: 0, OI: 0, PR: 0 };
+  const byStatus: Record<string, number> = {
+    NOT_EVALUATED: 0,
+    PENDING_CORRECTION: 0,
+    PENDING_SOURCE_DEPENDENCY: 0,
+  };
+  for (const e of cachedRegistry) {
+    if (e.workbook in byWorkbook) byWorkbook[e.workbook]++;
+    if (e.status in byStatus) byStatus[e.status]++;
+  }
+  cachedSummary = { total: cachedRegistry.length, byWorkbook, byStatus };
+  return { entries: cachedRegistry, summary: cachedSummary };
 }
 
 export async function GET(request: Request) {
   try {
-    const entries = loadRegistry();
+    const { entries, summary } = loadRegistry();
     const url = new URL(request.url);
     const workbook = (url.searchParams.get("workbook") || "").toUpperCase();
     const status = url.searchParams.get("status") || "";
@@ -41,22 +80,6 @@ export async function GET(request: Request) {
     const q = (url.searchParams.get("q") || "").trim().toLowerCase();
     const page = Math.max(0, Number(url.searchParams.get("page")) || 0);
     const limit = Math.min(100, Math.max(10, Number(url.searchParams.get("limit")) || 25));
-
-    const summary = {
-      total: entries.length,
-      byWorkbook: {
-        TLR: entries.filter((e) => e.workbook === "TLR").length,
-        RP: entries.filter((e) => e.workbook === "RP").length,
-        GO: entries.filter((e) => e.workbook === "GO").length,
-        OI: entries.filter((e) => e.workbook === "OI").length,
-        PR: entries.filter((e) => e.workbook === "PR").length,
-      },
-      byStatus: {
-        NOT_EVALUATED: entries.filter((e) => e.status === "NOT_EVALUATED").length,
-        PENDING_CORRECTION: entries.filter((e) => e.status === "PENDING_CORRECTION").length,
-        PENDING_SOURCE_DEPENDENCY: entries.filter((e) => e.status === "PENDING_SOURCE_DEPENDENCY").length,
-      },
-    };
 
     const filtered = entries.filter((e) => {
       if (workbook && workbook !== "ALL" && e.workbook !== workbook) return false;
@@ -83,13 +106,20 @@ export async function GET(request: Request) {
         scope: e.scope,
       }));
 
-    return NextResponse.json({
-      summary,
-      total: filtered.length,
-      page,
-      limit,
-      items,
-    });
+    return NextResponse.json(
+      {
+        summary,
+        total: filtered.length,
+        page,
+        limit,
+        items,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      }
+    );
   } catch {
     return NextResponse.json(
       { error: "Unable to read formula registry artifact." },

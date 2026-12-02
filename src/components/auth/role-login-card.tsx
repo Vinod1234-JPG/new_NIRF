@@ -331,7 +331,6 @@ export function RoleLoginCard({
             fill
             sizes="(max-width: 768px) 100vw, 40vw"
             className="object-cover opacity-25 pointer-events-none select-none"
-            unoptimized
           />
 
           <div className="relative z-10 space-y-6">
@@ -342,7 +341,6 @@ export function RoleLoginCard({
                   alt="MIT Mysore Emblem"
                   width={48}
                   height={48}
-                  unoptimized
                 />
               </div>
               <div>

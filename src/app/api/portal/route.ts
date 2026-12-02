@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { categoryById, recordSchema } from "@/features/portal/model";
+import { recordSchema } from "@/features/portal/model";
+import {
+  extractCustomModulesFromConfigRows,
+  loadCustomModulesSnapshot,
+  resolveCategoryMetadata,
+} from "@/features/portal/custom-modules-server";
 
 export const dynamic = "force-dynamic";
 const uuid = z.string().uuid();
@@ -40,7 +45,7 @@ export async function GET(request: Request) {
     }
 
     if (action === "bootstrap") {
-      const [departments, cycles, config, assignments] = await Promise.all([
+      const [departments, cycles, config, assignments, customSnapshot] = await Promise.all([
         client.from("nirf_departments").select("id,code,name").order("name"),
         client
           .from("nirf_cycles")
@@ -52,6 +57,7 @@ export async function GET(request: Request) {
           .order("id", { ascending: false })
           .limit(20),
         client.from("nirf_assignments").select("user_id,category_id"),
+        loadCustomModulesSnapshot(client),
       ]);
 
       if (
@@ -66,12 +72,18 @@ export async function GET(request: Request) {
         );
       }
 
+      const extracted = extractCustomModulesFromConfigRows(
+        (config.data || []) as Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
+      );
+
       return NextResponse.json({
         departments: departments.data,
         cycles: cycles.data,
-        config: config.data[0] || null,
-        configHistory: config.data,
+        config: extracted.brandingRows[0] || null,
+        configHistory: extracted.brandingRows,
         assignments: assignments.data,
+        modules: customSnapshot.modules,
+        categories: customSnapshot.categories,
       });
     }
 
@@ -93,7 +105,8 @@ export async function GET(request: Request) {
         return fail("Developer has no default access to institutional records.", 403);
       }
       const category = url.searchParams.get("category") || "";
-      if (!categoryById(category)) return fail("Unknown category", 404);
+      const resolvedCategory = await resolveCategoryMetadata(client, category);
+      if (!resolvedCategory) return fail("Unknown category", 404);
       const page = Math.max(
         0,
         Math.min(10000, Number(url.searchParams.get("page")) || 0)
@@ -184,7 +197,8 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return fail("Developer cannot query record distributions.", 403);
       }
-      const category = categoryById(url.searchParams.get("category") || "");
+      const categoryId = url.searchParams.get("category") || "";
+      const category = await resolveCategoryMetadata(client, categoryId);
       const field = url.searchParams.get("field");
       if (
         !category ||
@@ -224,7 +238,7 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     if (body.action === "save") {
-      const category = categoryById(body.category);
+      const category = await resolveCategoryMetadata(client, String(body.category || ""));
       if (!category) return fail("Unknown category");
       const values = recordSchema(category).safeParse(body.values);
       if (!values.success) return fail(values.error.issues[0].message);
