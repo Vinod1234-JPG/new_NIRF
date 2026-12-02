@@ -27,7 +27,7 @@ export function NirfBarChart({
   xFontSize = 12,
   yFontSize = 12,
 }: {
-  data: Array<Record<string, string | number>>;
+  data: Array<Record<string, unknown>>;
   xKey: string;
   yKey: string;
   labelKey?: string;

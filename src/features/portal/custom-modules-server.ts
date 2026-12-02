@@ -1,6 +1,11 @@
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Category, PortalModule } from "./model";
+import {
+  Category,
+  PortalModule,
+  filterModulesAndCategoriesForDepartment,
+  isModuleVisibleToDepartment,
+} from "./model";
 
 export interface CustomModulesSnapshot {
   kind: "custom_modules";
@@ -84,6 +89,42 @@ export async function loadCustomModulesSnapshot(
   }
 
   return { modules: [], categories: [] };
+}
+
+/** Filters custom modules & worksheets for department-scoped users (HOD / Coordinator). */
+export function filterSnapshotForMembership(
+  snapshot: { modules: PortalModule[]; categories: Category[] },
+  membership: { role: string; department_id: string | null }
+): { modules: PortalModule[]; categories: Category[] } {
+  if (
+    (membership.role === "department_admin" || membership.role === "coordinator") &&
+    membership.department_id
+  ) {
+    return filterModulesAndCategoriesForDepartment(
+      snapshot.modules,
+      snapshot.categories,
+      membership.department_id
+    );
+  }
+  return snapshot;
+}
+
+/** Checks whether the membership is allowed to access a category's parent module. */
+export async function isCategoryAllocatedToMembership(
+  client: SupabaseClient,
+  category: Category,
+  membership: { role: string; department_id: string | null }
+): Promise<boolean> {
+  if (
+    (membership.role !== "department_admin" && membership.role !== "coordinator") ||
+    !membership.department_id
+  ) {
+    return true;
+  }
+  const snapshot = await loadCustomModulesSnapshot(client);
+  const mod = snapshot.modules.find((m) => m.code === category.module);
+  if (!mod) return true;
+  return isModuleVisibleToDepartment(mod, membership.department_id);
 }
 
 export async function resolveCategoryMetadata(

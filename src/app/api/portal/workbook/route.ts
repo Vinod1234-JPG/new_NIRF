@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { canWrite, recordSchema } from "@/features/portal/model";
+import { canWrite, isModuleVisibleToDepartment, recordSchema } from "@/features/portal/model";
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
@@ -46,6 +46,15 @@ export async function POST(request: Request) {
 
     if (!mod) {
       return NextResponse.json({ error: "Unknown source module or category" }, { status: 404 });
+    }
+    if (
+      (membership.role === "department_admin" || membership.role === "coordinator") &&
+      !isModuleVisibleToDepartment(mod, membership.department_id)
+    ) {
+      return NextResponse.json(
+        { error: "This Excel module is not allocated to your department." },
+        { status: 403 }
+      );
     }
 
     if (operation === "export") {

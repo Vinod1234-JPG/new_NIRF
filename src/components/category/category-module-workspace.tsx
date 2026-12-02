@@ -552,19 +552,36 @@ export function CategoryModuleWorkspace({
           </div>
           <h1 className="font-display text-2xl font-semibold text-text-primary">
             {sessionStatus === "authenticated"
-              ? `No Excel Module Loaded for “${effectiveModuleCode || "Workspace"}”`
+              ? `Module “${effectiveModuleCode || "Workspace"}” Unavailable`
               : "Sign In to Access Uploaded Excel Modules"}
           </h1>
           <p className="text-sm text-text-muted max-w-lg mx-auto">
             {sessionStatus === "authenticated"
-              ? "Built-in NIRF module templates have been removed. Upload an Excel workbook (.xlsx) from the Super Admin Dashboard to create this module and its worksheets."
+              ? member?.role === "department_admin" || member?.role === "coordinator"
+                ? "This Excel module has not been allocated to your department by Super Admin."
+                : "Built-in NIRF module templates have been removed. Upload an Excel workbook (.xlsx) from the Super Admin Dashboard to create this module and its worksheets."
               : "Sign in via your role portal to load Admin-uploaded Excel modules and dashboards."}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             {sessionStatus === "authenticated" ? (
-              <Link href="/super-admin" className="nirf-btn nirf-btn-primary text-xs">
+              <Link
+                href={
+                  member?.role === "department_admin"
+                    ? "/department-admin"
+                    : member?.role === "coordinator"
+                    ? "/coordinator"
+                    : member?.role === "dean"
+                    ? "/dean"
+                    : "/super-admin"
+                }
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
                 <PortalIcon name="shield" />
-                <span>Go to Admin Dashboard</span>
+                <span>
+                  {member?.role === "department_admin" || member?.role === "coordinator"
+                    ? "Back to Department Dashboard"
+                    : "Go to Admin Dashboard"}
+                </span>
               </Link>
             ) : (
               <Link href="/auth/login" className="nirf-btn nirf-btn-primary text-xs">

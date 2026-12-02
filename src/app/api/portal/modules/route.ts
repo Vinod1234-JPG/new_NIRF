@@ -10,6 +10,7 @@ import {
   recordSchema,
 } from "@/features/portal/model";
 import {
+  filterSnapshotForMembership,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   resolveDepartmentTargetsForRow,
@@ -28,8 +29,9 @@ export async function GET() {
       return NextResponse.json({ modules: [], categories: [] });
     }
     const snapshot = await loadCustomModulesSnapshot(client);
+    const scoped = filterSnapshotForMembership(snapshot, membership);
     return NextResponse.json(
-      { ...snapshot, limit: MAX_EXCEL_MODULES },
+      { ...scoped, limit: MAX_EXCEL_MODULES },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch {
@@ -125,6 +127,61 @@ export async function POST(request: Request) {
         });
       }
 
+      if (body?.action === "allocate") {
+        const targetCode = String(body.moduleCode || "").trim().toUpperCase();
+        if (!targetCode) {
+          return NextResponse.json({ error: "Module code is required." }, { status: 400 });
+        }
+
+        const rawDepts = Array.isArray(body.departmentIds) ? body.departmentIds : [];
+        const validDeptIds = Array.from(
+          new Set(
+            rawDepts
+              .map((d: unknown) => String(d || "").trim())
+              .filter((d: string) => uuid.safeParse(d).success)
+          )
+        ) as string[];
+
+        const current = await loadCustomModulesSnapshot(adminClient);
+        const found = current.modules.some((m) => m.code === targetCode);
+        if (!found) {
+          return NextResponse.json({ error: `Module ${targetCode} not found.` }, { status: 404 });
+        }
+
+        const nextModules = current.modules.map((m) =>
+          m.code === targetCode ? { ...m, departmentIds: validDeptIds } : m
+        );
+
+        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
+          value: {
+            kind: "custom_modules",
+            modules: nextModules,
+            categories: current.categories,
+            updatedAt: new Date().toISOString(),
+          },
+          created_by: membership.user_id,
+        });
+
+        if (cfgErr) {
+          return NextResponse.json(
+            { error: "Unable to save module department allocation." },
+            { status: 500 }
+          );
+        }
+
+        await adminClient.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          action: "module.allocated",
+        });
+
+        return NextResponse.json({
+          ok: true,
+          modules: nextModules,
+          categories: current.categories,
+        });
+      }
+
       return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
     }
 
@@ -152,6 +209,30 @@ export async function POST(request: Request) {
     const replaceExisting = String(form.get("replaceExisting") || "false") === "true";
     const cycleId = String(form.get("cycleId") || "").trim();
     const departmentId = String(form.get("departmentId") || "").trim();
+    const rawDeptIdsJson = String(form.get("departmentIds") || "").trim();
+    let explicitDeptIds: string[] = [];
+    if (rawDeptIdsJson) {
+      try {
+        const parsedIds = JSON.parse(rawDeptIdsJson);
+        if (Array.isArray(parsedIds)) {
+          explicitDeptIds = parsedIds
+            .map((d) => String(d || "").trim())
+            .filter((d) => uuid.safeParse(d).success);
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+    if (
+      explicitDeptIds.length === 0 &&
+      departmentId &&
+      departmentId !== "__ALL__" &&
+      uuid.safeParse(departmentId).success
+    ) {
+      explicitDeptIds = [departmentId];
+    }
+    const allocatedDepartmentIds =
+      scope === "institutional" ? [] : Array.from(new Set(explicitDeptIds));
 
     const current = await loadCustomModulesSnapshot(adminClient);
     const existingCodes = current.modules.map((m) => m.code);
@@ -227,6 +308,7 @@ export async function POST(request: Request) {
     }
 
     parsed.module.uploadedBy = membership.full_name;
+    parsed.module.departmentIds = allocatedDepartmentIds;
 
     // Register every sheet inside public.nirf_categories so RLS, nirf_save_record, and assignments work natively
     const catRows = parsed.categories.map((c) => ({
@@ -283,14 +365,19 @@ export async function POST(request: Request) {
     let importedCount = 0;
     let importWarning: string | null = null;
     if (importRows && uuid.safeParse(cycleId).success) {
-      const isAllDepartments = departmentId === "__ALL__";
-      let allDepartments: SimpleDepartmentRef[] = [];
+      const isAllDepartments =
+        departmentId === "__ALL__" || allocatedDepartmentIds.length !== 1;
+      let targetDepartmentsList: SimpleDepartmentRef[] = [];
       if (isAllDepartments) {
         const { data: deptRows } = await adminClient
           .from("nirf_departments")
           .select("id,code,name")
           .order("code");
-        allDepartments = (deptRows || []) as SimpleDepartmentRef[];
+        const allDepts = (deptRows || []) as SimpleDepartmentRef[];
+        targetDepartmentsList =
+          allocatedDepartmentIds.length > 0
+            ? allDepts.filter((d) => allocatedDepartmentIds.includes(d.id))
+            : allDepts;
       }
 
       const validation = await ExcelEngine.validateFullWorkbook(
@@ -309,14 +396,19 @@ export async function POST(request: Request) {
         if (!sheetCat) continue;
         const schema = recordSchema(sheetCat);
         const isInstitutional = sheetCat.scope === "institutional";
-        const singleTargetDept = uuid.safeParse(departmentId).success ? departmentId : null;
+        const singleTargetDept =
+          allocatedDepartmentIds.length === 1
+            ? allocatedDepartmentIds[0]
+            : uuid.safeParse(departmentId).success
+            ? departmentId
+            : null;
 
         if (!isInstitutional && !isAllDepartments && !singleTargetDept) {
           importWarning =
             "Workbook registered, but row auto-import requires choosing an owning department (or All Departments) for department-scoped workbooks.";
           continue;
         }
-        if (!isInstitutional && isAllDepartments && allDepartments.length === 0) {
+        if (!isInstitutional && isAllDepartments && targetDepartmentsList.length === 0) {
           importWarning =
             "Workbook registered, but no departments exist yet to import rows into.";
           continue;
@@ -332,7 +424,11 @@ export async function POST(request: Request) {
           if (isInstitutional) {
             saveItems.push({ departmentId: null, values: ok.data });
           } else if (isAllDepartments) {
-            const targets = resolveDepartmentTargetsForRow(ok.data, deptFieldKey, allDepartments);
+            const targets = resolveDepartmentTargetsForRow(
+              ok.data,
+              deptFieldKey,
+              targetDepartmentsList
+            );
             for (const t of targets) {
               saveItems.push(t);
             }

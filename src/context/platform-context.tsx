@@ -15,6 +15,7 @@ import {
   Role,
   PortalModule,
   Category,
+  filterModulesAndCategoriesForDepartment,
 } from "@/features/portal/model";
 import {
   PlatformBranding,
@@ -346,18 +347,35 @@ export function PlatformProvider({
     });
   }, []);
 
-  const totalCommittedRecords = overview.reduce(
+  const scopedModuleDeptId =
+    member && (member.role === "department_admin" || member.role === "coordinator")
+      ? member.department_id
+      : null;
+
+  const { modules: visibleModules, categories: visibleCategories } =
+    filterModulesAndCategoriesForDepartment(
+      dynamicModules,
+      dynamicCategories,
+      scopedModuleDeptId
+    );
+
+  const visibleCategoryIds = new Set(visibleCategories.map((c) => c.id));
+  const scopedOverview = scopedModuleDeptId
+    ? overview.filter((item) => visibleCategoryIds.has(item.category_id))
+    : overview;
+
+  const totalCommittedRecords = scopedOverview.reduce(
     (sum, item) => sum + Number(item.records || 0),
     0
   );
 
-  const totalInputCategories = dynamicCategories.filter(
+  const totalInputCategories = visibleCategories.filter(
     (c) => !["guidance", "analytics"].includes(c.view)
   );
   const activeInputCategoryIds = new Set(totalInputCategories.map((c) => c.id));
 
   const coveredCategoriesCount = new Set(
-    overview
+    scopedOverview
       .filter(
         (item) =>
           Number(item.records || 0) > 0 &&
@@ -369,8 +387,8 @@ export function PlatformProvider({
   const totalInputCategoriesCount = totalInputCategories.length;
 
   const findCategoryById = useCallback(
-    (id: string) => dynamicCategories.find((c) => c.id === id),
-    [dynamicCategories]
+    (id: string) => visibleCategories.find((c) => c.id === id),
+    [visibleCategories]
   );
 
   return (
@@ -387,14 +405,14 @@ export function PlatformProvider({
         setActiveCycleId,
         activeDepartmentId,
         setActiveDepartmentId,
-        overview,
+        overview: scopedOverview,
         auditLogs,
         members,
         evidence,
         assignments,
         configHistory,
-        modules: dynamicModules,
-        categories: dynamicCategories,
+        modules: visibleModules,
+        categories: visibleCategories,
         categoryById: findCategoryById,
         branding,
         setPreviewPalette,

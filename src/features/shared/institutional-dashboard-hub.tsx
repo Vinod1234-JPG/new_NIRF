@@ -80,10 +80,16 @@ export function InstitutionalDashboardHub({
   const [excelImportRows, setExcelImportRows] = useState(false);
   const [excelReplaceExisting, setExcelReplaceExisting] = useState(false);
   const [excelCycleId, setExcelCycleId] = useState("");
-  const [excelDeptId, setExcelDeptId] = useState("");
+  const [excelDeptId, setExcelDeptId] = useState("__ALL__");
+  const [excelMultiDeptIds, setExcelMultiDeptIds] = useState<string[]>([]);
   const [excelError, setExcelError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
+  const [allocateTarget, setAllocateTarget] = useState<{
+    code: string;
+    name: string;
+    departmentIds: string[];
+  } | null>(null);
   const [moduleFilter, setModuleFilter] = useState("");
   const singleFileInputRef = React.useRef<HTMLInputElement>(null);
   const folderInputRef = React.useRef<HTMLInputElement>(null);
@@ -134,12 +140,22 @@ export function InstitutionalDashboardHub({
       name: m.name,
       weight: m.weight,
       filename: m.filename,
+      departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
       totalCategories: moduleCats.length,
       inputCategories: inputCats.length,
       populatedCategories: populated,
       records: count,
     };
   });
+
+  const formatDeptAllocationLabel = (deptIds: string[]) => {
+    if (!deptIds || deptIds.length === 0) return "All Departments";
+    const codes = deptIds
+      .map((id) => departments.find((d) => d.id === id)?.code)
+      .filter(Boolean) as string[];
+    if (codes.length === 0) return "All Departments";
+    return codes.length <= 2 ? codes.join(", ") : `${codes.slice(0, 2).join(", ")} +${codes.length - 2}`;
+  };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,6 +190,7 @@ export function InstitutionalDashboardHub({
     }
   };
 
+
   const handleCreateCycle = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -202,6 +219,7 @@ export function InstitutionalDashboardHub({
       setBusy(false);
     }
   };
+
 
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,6 +275,7 @@ export function InstitutionalDashboardHub({
     }
   };
 
+
   const handleResetAccess = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetTarget) return;
@@ -296,6 +315,7 @@ export function InstitutionalDashboardHub({
       setBusy(false);
     }
   };
+
 
   const getFileSelectionKey = (file: File) =>
     `${(file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name}::${file.size}`;
@@ -387,6 +407,15 @@ export function InstitutionalDashboardHub({
           `Uploading ${idx + 1} of ${excelFiles.length} (${pct}%): ${file.name}...`
         );
 
+        const resolvedDeptIds =
+          excelScope === "institutional"
+            ? []
+            : excelDeptId === "__MULTI__"
+            ? excelMultiDeptIds
+            : excelDeptId && excelDeptId !== "__ALL__"
+            ? [excelDeptId]
+            : [];
+
         const form = new FormData();
         form.set("file", file);
         form.set("code", code);
@@ -396,7 +425,11 @@ export function InstitutionalDashboardHub({
         form.set("importRows", String(excelImportRows));
         form.set("replaceExisting", String(useCustomFields && excelReplaceExisting));
         form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
-        form.set("departmentId", excelDeptId);
+        form.set(
+          "departmentId",
+          excelDeptId === "__MULTI__" ? "__ALL__" : excelDeptId || "__ALL__"
+        );
+        form.set("departmentIds", JSON.stringify(resolvedDeptIds));
 
         const res = await fetch("/api/portal/modules", {
           method: "POST",
@@ -474,6 +507,7 @@ export function InstitutionalDashboardHub({
     }
   };
 
+
   const handleExportModule = async (moduleCode: string, filename: string) => {
     setBanner(null);
     if (!isAuthorizedForView) {
@@ -511,6 +545,40 @@ export function InstitutionalDashboardHub({
       setBanner({
         tone: "error",
         text: err instanceof Error ? err.message : "Export failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+
+  const handleSaveAllocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!allocateTarget) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal/modules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "allocate",
+          moduleCode: allocateTarget.code,
+          departmentIds: allocateTarget.departmentIds,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update department allocation.");
+      setBanner({
+        tone: "success",
+        text: `Updated department visibility for ${allocateTarget.code} (${formatDeptAllocationLabel(allocateTarget.departmentIds)}).`,
+      });
+      setAllocateTarget(null);
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Allocation update failed.",
       });
     } finally {
       setBusy(false);
@@ -949,23 +1017,43 @@ export function InstitutionalDashboardHub({
                       {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-text-muted tabular-nums">
-                    <span className="truncate max-w-[190px]">{m.filename}</span>
-                    <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-bg-2 border border-border text-[11px] font-semibold text-accent-text shrink-0">
+                        {formatDeptAllocationLabel(m.departmentIds)}
+                      </span>
+                      <span className="truncate max-w-[140px]">{m.filename}</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
                       <Link
                         href={`/workbooks/${encodeURIComponent(m.code)}`}
                         className="font-bold text-accent-text hover:underline"
                       >
-                        {isAuthorizedForView ? `${m.records} records →` : "Open →"}
+                        {isAuthorizedForView ? `${m.records} rec →` : "Open →"}
                       </Link>
                       {canMutate && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoveModuleCode(m.code)}
-                          className="font-bold text-semantic-error hover:underline"
-                        >
-                          Remove
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAllocateTarget({
+                                code: m.code,
+                                name: m.name,
+                                departmentIds: m.departmentIds,
+                              })
+                            }
+                            className="font-bold text-text-primary hover:text-accent-text hover:underline"
+                          >
+                            Depts
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRemoveModuleCode(m.code)}
+                            className="font-bold text-semantic-error hover:underline"
+                          >
+                            Remove
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1771,6 +1859,54 @@ export function InstitutionalDashboardHub({
             </div>
           </div>
 
+          {excelScope === "verified-department-and-category-assignment" && (
+            <div className="space-y-2">
+              <label className="block font-bold text-text-primary">
+                Visible / Allocated Department(s)
+              </label>
+              <select
+                value={excelDeptId}
+                onChange={(e) => setExcelDeptId(e.target.value)}
+                className="nirf-input min-h-[38px]"
+              >
+                <option value="__ALL__">All Departments (Visible to every HOD &amp; Coordinator)</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name} (Only this department)
+                  </option>
+                ))}
+                <option value="__MULTI__">Select Multiple Specific Departments...</option>
+              </select>
+              {excelDeptId === "__MULTI__" && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 max-h-32 overflow-y-auto">
+                  {departments.map((d) => {
+                    const checked = excelMultiDeptIds.includes(d.id);
+                    return (
+                      <label
+                        key={d.id}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-text-primary cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setExcelMultiDeptIds((prev) =>
+                              e.target.checked
+                                ? [...prev, d.id]
+                                : prev.filter((id) => id !== d.id)
+                            )
+                          }
+                          className="h-3.5 w-3.5 accent-[var(--accent)]"
+                        />
+                        <span className="truncate">{d.code}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <label className="flex items-center gap-2.5 p-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer">
             <input
               type="checkbox"
@@ -1784,44 +1920,21 @@ export function InstitutionalDashboardHub({
           </label>
 
           {excelImportRows && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-bold mb-1 text-text-primary">
-                  Target Assessment Cycle
-                </label>
-                <select
-                  value={excelCycleId || activeCycleId || cycles[0]?.id || ""}
-                  onChange={(e) => setExcelCycleId(e.target.value)}
-                  className="nirf-input min-h-[38px]"
-                >
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {excelScope === "verified-department-and-category-assignment" && (
-                <div>
-                  <label className="block font-bold mb-1 text-text-primary">
-                    Owning Department
-                  </label>
-                  <select
-                    required
-                    value={excelDeptId}
-                    onChange={(e) => setExcelDeptId(e.target.value)}
-                    className="nirf-input min-h-[38px]"
-                  >
-                    <option value="">Select department...</option>
-                    <option value="__ALL__">All Departments</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+            <div>
+              <label className="block font-bold mb-1 text-text-primary">
+                Target Assessment Cycle
+              </label>
+              <select
+                value={excelCycleId || activeCycleId || cycles[0]?.id || ""}
+                onChange={(e) => setExcelCycleId(e.target.value)}
+                className="nirf-input min-h-[38px]"
+              >
+                {cycles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -1853,6 +1966,79 @@ export function InstitutionalDashboardHub({
             </button>
           </div>
         </form>
+      </NirfModal>
+
+      {/* Allocate Departments Modal */}
+      <NirfModal
+        open={Boolean(allocateTarget)}
+        title={`Allocate Departments — ${allocateTarget?.code || ""}`}
+        subtitle={allocateTarget?.name || "Choose which department dashboards see this Excel module"}
+        onClose={() => setAllocateTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        {allocateTarget && (
+          <form onSubmit={handleSaveAllocation} className="space-y-4 text-xs">
+            <label className="flex items-center gap-2.5 p-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer font-semibold text-text-primary">
+              <input
+                type="checkbox"
+                checked={allocateTarget.departmentIds.length === 0}
+                onChange={(e) => {
+                  if (e.target.checked) {
+                    setAllocateTarget({ ...allocateTarget, departmentIds: [] });
+                  }
+                }}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>All Departments (visible to every HOD &amp; Coordinator)</span>
+            </label>
+
+            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+              <p className="font-bold text-text-muted uppercase tracking-wider text-[11px]">
+                Or restrict to specific department(s):
+              </p>
+              {departments.map((d) => {
+                const checked = allocateTarget.departmentIds.includes(d.id);
+                return (
+                  <label
+                    key={d.id}
+                    className="flex items-center gap-2.5 p-2 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? Array.from(new Set([...allocateTarget.departmentIds, d.id]))
+                          : allocateTarget.departmentIds.filter((id) => id !== d.id);
+                        setAllocateTarget({ ...allocateTarget, departmentIds: next });
+                      }}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <span className="font-mono font-bold text-accent-text">{d.code}</span>
+                    <span className="text-text-primary truncate">{d.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setAllocateTarget(null)}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                {busy ? "Saving..." : "Save Allocation"}
+              </button>
+            </div>
+          </form>
+        )}
       </NirfModal>
 
       {/* Confirm Remove Excel Module Modal */}

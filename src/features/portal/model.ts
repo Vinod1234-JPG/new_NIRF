@@ -40,7 +40,31 @@ export type PortalModule = {
   uploadedAt?:string;
   uploadedBy?:string;
   isCustom?:boolean;
+  departmentIds?:string[];
 };
+
+/** Returns true if an Excel module is visible to a specific department (empty departmentIds = All Departments). */
+export function isModuleVisibleToDepartment(
+  mod: Pick<PortalModule, "departmentIds">,
+  departmentId: string | null | undefined
+): boolean {
+  if (!departmentId) return true;
+  if (!mod.departmentIds || mod.departmentIds.length === 0) return true;
+  return mod.departmentIds.includes(departmentId);
+}
+
+/** Filters modules and their categories to only those allocated to the given department. */
+export function filterModulesAndCategoriesForDepartment(
+  mods: PortalModule[],
+  cats: Category[],
+  departmentId: string | null | undefined
+): { modules: PortalModule[]; categories: Category[] } {
+  if (!departmentId) return { modules: mods, categories: cats };
+  const visibleModules = mods.filter((m) => isModuleVisibleToDepartment(m, departmentId));
+  const allowedCodes = new Set(visibleModules.map((m) => m.code));
+  const visibleCategories = cats.filter((c) => allowedCodes.has(c.module));
+  return { modules: visibleModules, categories: visibleCategories };
+}
 export const MAX_EXCEL_MODULES = 100;
 const GENERIC_EXCEL_TOKENS = new Set([
   "NIRF",

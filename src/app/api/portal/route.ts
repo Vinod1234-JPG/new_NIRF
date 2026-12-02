@@ -4,6 +4,8 @@ import { identity, sameOrigin } from "@/features/portal/server";
 import { recordSchema } from "@/features/portal/model";
 import {
   extractCustomModulesFromConfigRows,
+  filterSnapshotForMembership,
+  isCategoryAllocatedToMembership,
   loadCustomModulesSnapshot,
   resolveCategoryMetadata,
 } from "@/features/portal/custom-modules-server";
@@ -76,14 +78,16 @@ export async function GET(request: Request) {
         (config.data || []) as Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
       );
 
+      const scopedSnapshot = filterSnapshotForMembership(customSnapshot, membership);
+
       return NextResponse.json({
         departments: departments.data,
         cycles: cycles.data,
         config: extracted.brandingRows[0] || null,
         configHistory: extracted.brandingRows,
         assignments: assignments.data,
-        modules: customSnapshot.modules,
-        categories: customSnapshot.categories,
+        modules: scopedSnapshot.modules,
+        categories: scopedSnapshot.categories,
       });
     }
 
@@ -107,6 +111,9 @@ export async function GET(request: Request) {
       const category = url.searchParams.get("category") || "";
       const resolvedCategory = await resolveCategoryMetadata(client, category);
       if (!resolvedCategory) return fail("Unknown category", 404);
+      if (!(await isCategoryAllocatedToMembership(client, resolvedCategory, membership))) {
+        return fail("This Excel module is not allocated to your department.", 403);
+      }
       const page = Math.max(
         0,
         Math.min(10000, Number(url.searchParams.get("page")) || 0)
@@ -199,6 +206,9 @@ export async function GET(request: Request) {
       }
       const categoryId = url.searchParams.get("category") || "";
       const category = await resolveCategoryMetadata(client, categoryId);
+      if (category && !(await isCategoryAllocatedToMembership(client, category, membership))) {
+        return fail("This Excel module is not allocated to your department.", 403);
+      }
       const field = url.searchParams.get("field");
       if (
         !category ||
@@ -240,6 +250,9 @@ export async function POST(request: Request) {
     if (body.action === "save") {
       const category = await resolveCategoryMetadata(client, String(body.category || ""));
       if (!category) return fail("Unknown category");
+      if (!(await isCategoryAllocatedToMembership(client, category, membership))) {
+        return fail("This Excel module is not allocated to your department.", 403);
+      }
       const values = recordSchema(category).safeParse(body.values);
       if (!values.success) return fail(values.error.issues[0].message);
       if (!uuid.safeParse(body.cycle).success)

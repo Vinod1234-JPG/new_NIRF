@@ -5,6 +5,8 @@ import {
   MAX_EXCEL_MODULES,
   deduplicateModuleCode,
   deriveExcelModuleMeta,
+  filterModulesAndCategoriesForDepartment,
+  isModuleVisibleToDepartment,
   recordSchema,
 } from "@/features/portal/model";
 import { resolveDepartmentTargetsForRow } from "@/features/portal/custom-modules-server";
@@ -191,5 +193,37 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
         (t) => t.departmentId
       )
     ).toEqual(["dept-cse", "dept-ece", "dept-me"]);
+  });
+
+  it("restricts Excel module and worksheet visibility strictly to allocated department dashboards", () => {
+    const mods = [
+      { code: "RP", name: "Research Practice", description: "", weight: 30, filename: "rp.xlsx", count: 1, departmentIds: ["dept-me"] },
+      { code: "TLR", name: "Teaching Learning", description: "", weight: 30, filename: "tlr.xlsx", count: 1, departmentIds: ["dept-cse"] },
+      { code: "GO", name: "Graduation Outcome", description: "", weight: 20, filename: "go.xlsx", count: 1, departmentIds: [] },
+    ];
+    const cats = [
+      { id: "rp-pub", module: "RP", name: "Publications", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500 },
+      { id: "tlr-fac", module: "TLR", name: "Faculty", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500 },
+      { id: "go-place", module: "GO", name: "Placement", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500 },
+    ];
+
+    expect(isModuleVisibleToDepartment(mods[0], "dept-me")).toBe(true);
+    expect(isModuleVisibleToDepartment(mods[0], "dept-cse")).toBe(false);
+    expect(isModuleVisibleToDepartment(mods[2], "dept-me")).toBe(true);
+
+    // Mechanical HOD / Coordinator only sees RP (allocated to ME) + GO (All Departments), NEVER TLR (allocated only to CSE)
+    const meView = filterModulesAndCategoriesForDepartment(mods, cats, "dept-me");
+    expect(meView.modules.map((m) => m.code)).toEqual(["RP", "GO"]);
+    expect(meView.categories.map((c) => c.id)).toEqual(["rp-pub", "go-place"]);
+
+    // When all other modules are allocated to CSE/ECE and only RP is allocated to ME, ME sees strictly RP
+    const strictMods = [
+      { ...mods[0], departmentIds: ["dept-me"] },
+      { ...mods[1], departmentIds: ["dept-cse"] },
+      { ...mods[2], departmentIds: ["dept-ece"] },
+    ];
+    const strictMeView = filterModulesAndCategoriesForDepartment(strictMods, cats, "dept-me");
+    expect(strictMeView.modules.map((m) => m.code)).toEqual(["RP"]);
+    expect(strictMeView.categories.map((c) => c.id)).toEqual(["rp-pub"]);
   });
 });
