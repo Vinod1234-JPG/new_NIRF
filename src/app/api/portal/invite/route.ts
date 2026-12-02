@@ -101,7 +101,7 @@ export async function POST(request: Request) {
     }
 
     const canManage =
-      (membership.role === "super_admin" &&
+      (["super_admin", "dean"].includes(membership.role) &&
         ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
       (membership.role === "department_admin" &&
         targetMember.role === "coordinator" &&
@@ -179,11 +179,11 @@ export async function POST(request: Request) {
     }
   }
 
-  // Action: Delete member account (Super Admin only, cannot delete own current session)
+  // Action: Delete member account (Super Admin or Dean, cannot delete own current session)
   if (rawBody && typeof rawBody === "object" && rawBody.action === "delete-member") {
-    if (membership.role !== "super_admin") {
+    if (!["super_admin", "dean"].includes(membership.role)) {
       return NextResponse.json(
-        { error: "Only Super Admin can delete institutional accounts." },
+        { error: "Only Super Admin or Dean can delete institutional accounts." },
         { status: 403 }
       );
     }

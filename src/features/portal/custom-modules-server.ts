@@ -199,3 +199,148 @@ export function resolveDepartmentTargetsForRow(
     values: departmentFieldKey ? { ...rowValues, [departmentFieldKey]: d.code } : rowValues,
   }));
 }
+
+/** Save/update/soft-delete a validated record using admin privileges for institution-wide roles like Dean. */
+export async function savePortalRecordServer(params: {
+  adminClient: SupabaseClient;
+  userId: string;
+  actorRole: string;
+  category: Category;
+  cycleId: string;
+  departmentId: string | null;
+  values: Record<string, unknown>;
+  id?: string | null;
+  revision?: number | null;
+  deleted?: boolean;
+}): Promise<{ data?: Record<string, unknown>; error?: string }> {
+  const {
+    adminClient,
+    userId,
+    actorRole,
+    category,
+    cycleId,
+    departmentId,
+    values,
+    id,
+    revision,
+    deleted,
+  } = params;
+
+  if (["guidance", "analytics"].includes(category.view)) {
+    return { error: "Category is read-only" };
+  }
+  if (category.scope === "institutional" && departmentId) {
+    return { error: "Institutional category cannot be assigned to a department" };
+  }
+  if (
+    category.scope === "verified-department-and-category-assignment" &&
+    !departmentId
+  ) {
+    return { error: "Choose the owning department" };
+  }
+
+  let deptCode: string | null = null;
+  if (departmentId) {
+    const { data: deptRow } = await adminClient
+      .from("nirf_departments")
+      .select("code")
+      .eq("id", departmentId)
+      .maybeSingle();
+    if (!deptRow) return { error: "Department not found" };
+    deptCode = deptRow.code;
+  }
+
+  for (const field of category.fields) {
+    if (field.department && deptCode && values[field.key]) {
+      if (String(values[field.key]) !== deptCode) {
+        return { error: "Department value does not match authorized scope" };
+      }
+    }
+  }
+
+  let oldRow: Record<string, unknown> | null = null;
+  let savedRow: Record<string, unknown> | null = null;
+
+  if (!id) {
+    if (deleted) return { error: "Cannot delete a missing record" };
+    const { data, error } = await adminClient
+      .from("nirf_records")
+      .insert({
+        category_id: category.id,
+        cycle_id: cycleId,
+        department_id: departmentId,
+        values,
+        created_by: userId,
+        updated_by: userId,
+      })
+      .select("*")
+      .single();
+    if (error || !data) {
+      return { error: error?.message || "Failed to insert record" };
+    }
+    savedRow = data;
+  } else {
+    const { data: existing, error: fetchErr } = await adminClient
+      .from("nirf_records")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (
+      fetchErr ||
+      !existing ||
+      existing.category_id !== category.id ||
+      existing.cycle_id !== cycleId ||
+      (existing.department_id || null) !== (departmentId || null)
+    ) {
+      return { error: "Record unavailable" };
+    }
+    if (existing.revision !== revision) {
+      return { error: "Revision conflict. Reload the current record." };
+    }
+    oldRow = existing;
+
+    const { data, error } = await adminClient
+      .from("nirf_records")
+      .update({
+        values,
+        revision: Number(existing.revision || 0) + 1,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+        deleted_at: deleted ? new Date().toISOString() : null,
+      })
+      .eq("id", id)
+      .select("*")
+      .single();
+    if (error || !data) {
+      return { error: error?.message || "Failed to update record" };
+    }
+    savedRow = data;
+  }
+
+  if (!savedRow) {
+    return { error: "Failed to save record" };
+  }
+
+  const auditAction = deleted
+    ? "record.deleted"
+    : !id
+    ? "record.created"
+    : oldRow?.deleted_at
+    ? "record.restored"
+    : "record.updated";
+
+  await adminClient.from("nirf_audit").insert({
+    actor_id: userId,
+    actor_role: actorRole,
+    department_id: departmentId,
+    category_id: category.id,
+    record_id: String(savedRow.id || ""),
+    action: auditAction,
+    before_values: oldRow ? oldRow.values : null,
+    after_values: savedRow.values,
+    revision: Number(savedRow.revision || 1),
+  });
+
+  return { data: savedRow };
+}

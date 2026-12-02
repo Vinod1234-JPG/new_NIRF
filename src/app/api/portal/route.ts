@@ -5,9 +5,11 @@ import { recordSchema } from "@/features/portal/model";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
+  getAdminSupabaseClient,
   isCategoryAllocatedToMembership,
   loadCustomModulesSnapshot,
   resolveCategoryMetadata,
+  savePortalRecordServer,
 } from "@/features/portal/custom-modules-server";
 
 export const dynamic = "force-dynamic";
@@ -174,10 +176,12 @@ export async function GET(request: Request) {
     }
 
     if (action === "members") {
-      if (!["super_admin", "department_admin"].includes(membership.role)) {
+      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
         return fail("User administration is not permitted.", 403);
       }
-      const result = await client
+      const reader =
+        membership.role === "dean" ? getAdminSupabaseClient() || client : client;
+      const result = await reader
         .from("nirf_memberships")
         .select("*")
         .order("full_name");
@@ -264,6 +268,37 @@ export async function POST(request: Request) {
       if (body.department && !uuid.safeParse(body.department).success)
         return fail("Choose a valid department.");
 
+      if (membership.role === "dean") {
+        const adminClient = getAdminSupabaseClient();
+        if (!adminClient) {
+          return fail(
+            "SUPABASE_SERVICE_ROLE_KEY is required for Dean institutional write access.",
+            503
+          );
+        }
+        const saved = await savePortalRecordServer({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.role,
+          category,
+          cycleId: body.cycle,
+          departmentId: body.department || null,
+          values: values.data,
+          id: body.id || null,
+          revision: body.revision || null,
+          deleted: body.deleted === true,
+        });
+        if (saved.error) {
+          return fail(
+            saved.error.includes("Revision conflict")
+              ? "This record changed since you opened it. Close and reload before saving."
+              : saved.error,
+            409
+          );
+        }
+        return NextResponse.json({ data: saved.data });
+      }
+
       const result = await client.rpc("nirf_save_record", {
         p_category: category.id,
         p_cycle: body.cycle,
@@ -294,6 +329,31 @@ export async function POST(request: Request) {
         "member.disable",
       ].includes(body.action)
     ) {
+      if (membership.role === "dean" && body.action === "cycle.create") {
+        const adminClient = getAdminSupabaseClient();
+        if (!adminClient) {
+          return fail("SUPABASE_SERVICE_ROLE_KEY is required on the server.", 503);
+        }
+        const cycleName = String(body.data?.name || "").trim();
+        const cycleYear = Number(body.data?.year);
+        if (cycleName.length < 2 || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2200) {
+          return fail("Enter a valid assessment cycle name and year.");
+        }
+        const { error: cycErr } = await adminClient
+          .from("nirf_cycles")
+          .insert({ name: cycleName, year: cycleYear });
+        if (cycErr) {
+          return fail(cycErr.message, 409);
+        }
+        await adminClient.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          action: "cycle.created",
+          after_values: { name: cycleName, year: cycleYear },
+        });
+        return NextResponse.json({ ok: true });
+      }
+
       const result = await client.rpc("nirf_admin_action", {
         p_action: body.action,
         p_data: body.data,

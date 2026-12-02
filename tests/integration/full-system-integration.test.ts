@@ -51,7 +51,7 @@ describe("Complete Five-Role Dashboard-First System Integration", () => {
     expect(MASTER_WORKBOOKS.TLR.sheetCount).toBe(7);
   });
 
-  it("Step 2: Super Admin provisions Dean (read-only) and Department HOD", () => {
+  it("Step 2: Super Admin provisions unified Dean (all departments, full edit/upload) and Department HOD", () => {
     const deanRes = ProvisioningService.prepareProvisioningPayload({
       actor: superAdmin,
       targetRole: "dean",
@@ -59,7 +59,8 @@ describe("Complete Five-Role Dashboard-First System Integration", () => {
       email: "dean@mitmysore.ac.in",
     });
     expect(deanRes.success).toBe(true);
-    expect(AuthService.canMutateRecords("dean")).toBe(false);
+    expect(deanRes.user?.departmentId).toBeUndefined();
+    expect(AuthService.canMutateRecords("dean")).toBe(true);
 
     const hodRes = ProvisioningService.prepareProvisioningPayload({
       actor: superAdmin,

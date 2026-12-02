@@ -86,7 +86,12 @@ export class AuthService {
    * Whether the role is permitted to mutate institutional records
    */
   static canMutateRecords(role?: UserRole | null): boolean {
-    return role === "super_admin" || role === "department_admin" || role === "coordinator";
+    return (
+      role === "super_admin" ||
+      role === "dean" ||
+      role === "department_admin" ||
+      role === "coordinator"
+    );
   }
 
   /**

@@ -221,6 +221,7 @@ export function PlatformProvider({
 
       const isPrivilegedAdmin =
         activeMember.role === "super_admin" ||
+        activeMember.role === "dean" ||
         activeMember.role === "department_admin";
 
       const [bootRes, ovRes, auditRes, memRes, evRes] = await Promise.all([

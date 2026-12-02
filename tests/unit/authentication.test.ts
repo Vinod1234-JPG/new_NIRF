@@ -70,8 +70,8 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
       expect(AuthService.isRoutePermitted("dean", "/developer")).toBe(false);
     });
 
-    it("Dean cannot mutate institutional records", () => {
-      expect(AuthService.canMutateRecords("dean")).toBe(false);
+    it("Unified Dean and institutional write roles can mutate records while Developer cannot", () => {
+      expect(AuthService.canMutateRecords("dean")).toBe(true);
       expect(AuthService.canMutateRecords("developer")).toBe(false);
       expect(AuthService.canMutateRecords("super_admin")).toBe(true);
       expect(AuthService.canMutateRecords("department_admin")).toBe(true);
@@ -103,8 +103,8 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
   });
 
   describe("2. User Provisioning Hierarchy & Isolation Invariants", () => {
-    it("Dean, Coordinator, and Developer cannot provision institutional users by default", () => {
-      for (const actor of [mockCoordinator, mockDean, mockDeveloper]) {
+    it("Coordinator and Developer cannot provision institutional users; Dean shares all-department provisioning", () => {
+      for (const actor of [mockCoordinator, mockDeveloper]) {
         const res = ProvisioningService.prepareProvisioningPayload({
           actor,
           targetRole: "coordinator",
@@ -113,6 +113,16 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
         });
         expect(res.success).toBe(false);
       }
+
+      const deanProvision = ProvisioningService.prepareProvisioningPayload({
+        actor: mockDean,
+        targetRole: "department_admin",
+        targetDepartmentId: "dept-me-1",
+        fullName: "ME HOD",
+        email: "me.hod@mitmysore.ac.in",
+      });
+      expect(deanProvision.success).toBe(true);
+      expect(deanProvision.user?.departmentId).toBe("dept-me-1");
     });
 
     it("Department Admin can provision multiple coordinators locked to own department", () => {

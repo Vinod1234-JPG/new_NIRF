@@ -14,6 +14,7 @@ import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   resolveDepartmentTargetsForRow,
+  savePortalRecordServer,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
 
@@ -53,9 +54,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (membership.role !== "super_admin") {
+    if (!["super_admin", "dean"].includes(membership.role)) {
       return NextResponse.json(
-        { error: "Only Super Admin can add or remove portal Excel modules." },
+        { error: "Only Super Admin or Dean can add, allocate, or remove portal Excel modules." },
         { status: 403 }
       );
     }
@@ -441,20 +442,32 @@ export async function POST(request: Request) {
           const chunk = saveItems.slice(i, i + 20);
           const saves = await Promise.all(
             chunk.map((item) =>
-              client.rpc("nirf_save_record", {
-                p_category: sheetCat.id,
-                p_cycle: cycleId,
-                p_department: item.departmentId,
-                p_values: item.values,
-                p_id: null,
-                p_revision: null,
-                p_delete: false,
-              })
+              membership.role === "dean"
+                ? savePortalRecordServer({
+                    adminClient,
+                    userId: membership.user_id,
+                    actorRole: membership.role,
+                    category: sheetCat,
+                    cycleId,
+                    departmentId: item.departmentId,
+                    values: item.values,
+                  })
+                : client.rpc("nirf_save_record", {
+                    p_category: sheetCat.id,
+                    p_cycle: cycleId,
+                    p_department: item.departmentId,
+                    p_values: item.values,
+                    p_id: null,
+                    p_revision: null,
+                    p_delete: false,
+                  })
             )
           );
           for (const s of saves) {
             if (!s.error) importedCount++;
-            else if (!importWarning) importWarning = s.error.message;
+            else if (!importWarning) {
+              importWarning = typeof s.error === "string" ? s.error : s.error.message;
+            }
           }
         }
       }

@@ -8,7 +8,7 @@ export const rolePaths: Record<Role,string> = {developer:'/developer',super_admi
 export const roleDescriptions: Record<Role,string> = {
   developer:'Configure the platform, source definitions and system settings.',
   super_admin:'Manage the institution and explore every department’s contribution.',
-  dean:'Explore institution-wide analytics, records and reports.',
+  dean:'One unified Dean workspace connected to all departments with full view, edit, and upload access.',
   department_admin:'Manage your department’s records, people and data coverage.',
   coordinator:'Bring your assigned categories to life with accurate, current data.',
 };
@@ -152,7 +152,7 @@ export const categories: Category[] = source.categories;
 export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};
 export type RecordData = {id:string;category_id:string;cycle_id:string;department_id:string|null;values:Record<string,string|number>;revision:number;updated_at:string;source_row:number|null};
 export function categoryById(id:string) {return categories.find(c=>c.id===id);}
-export function canWrite(role?:Role) {return role==='super_admin'||role==='department_admin'||role==='coordinator';}
+export function canWrite(role?:Role) {return role==='super_admin'||role==='dean'||role==='department_admin'||role==='coordinator';}
 export function recordSchema(category:Category) {
   const fields:Record<string,z.ZodTypeAny>={};
   for(const f of category.fields.filter(f=>!f.computed)) {

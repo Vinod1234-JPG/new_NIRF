@@ -5,14 +5,14 @@ export default function DeanLoginPage() {
     <RoleLoginCard
       role="dean"
       roleTitle="Dean Portal Login"
-      roleBadge="Dean Quality Monitoring"
-      roleDescription="Institution-wide read-only quality monitoring, identical data readings to Super Admin, activity visibility, and report downloads."
+      roleBadge="Dean Quality · All Departments"
+      roleDescription="One unified Dean portal connected to all institutional departments with full view, record editing, Excel uploading, and export access."
       dashboardPath="/dean"
       features={[
-        "Identical institutional analytics & metrics as Super Admin",
-        "Read-only drill-downs across all 5 NIRF modules & 36 categories",
-        "Department comparisons & institution-wide audit logs",
-        "Authorized institutional report & workbook downloads (no edits)",
+        "Connected to all departments from one single Dean dashboard",
+        "Upload Excel workbooks, edit records, and manage department allocations",
+        "View, add, edit, and filter all departments & staff accounts",
+        "Full institutional analytics, audit visibility, and official template exports",
       ]}
     />
   );

@@ -7,6 +7,7 @@ import { canWrite, isModuleVisibleToDepartment, recordSchema } from "@/features/
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  savePortalRecordServer,
 } from "@/features/portal/custom-modules-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
@@ -300,27 +301,50 @@ export async function POST(request: Request) {
           }
 
           const targetDept = sheetCat.scope === "institutional" ? null : effectiveDeptId;
+          const deanAdmin =
+            membership.role === "dean" ? getAdminSupabaseClient() : null;
+          if (membership.role === "dean" && !deanAdmin) {
+            return NextResponse.json(
+              { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
+              { status: 503 }
+            );
+          }
+
           let sheetCommitted = 0;
           for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
             const batch = payloads.slice(i, i + BATCH_SIZE);
             const results = await Promise.all(
               batch.map((item) =>
-                client.rpc("nirf_save_record", {
-                  p_category: sheetCat.id,
-                  p_cycle: cycleId,
-                  p_department: targetDept,
-                  p_values: item.data,
-                  p_id: null,
-                  p_revision: null,
-                  p_delete: false,
-                })
+                deanAdmin
+                  ? savePortalRecordServer({
+                      adminClient: deanAdmin,
+                      userId: membership.user_id,
+                      actorRole: membership.role,
+                      category: sheetCat,
+                      cycleId,
+                      departmentId: targetDept,
+                      values: item.data,
+                    })
+                  : client.rpc("nirf_save_record", {
+                      p_category: sheetCat.id,
+                      p_cycle: cycleId,
+                      p_department: targetDept,
+                      p_values: item.data,
+                      p_id: null,
+                      p_revision: null,
+                      p_delete: false,
+                    })
               )
             );
             for (let j = 0; j < results.length; j++) {
               if (results[j].error) {
+                const errText =
+                  typeof results[j].error === "string"
+                    ? results[j].error
+                    : (results[j].error as { message?: string })?.message;
                 return NextResponse.json(
                   {
-                    error: `${sheetRes.sheetName} Row ${batch[j].rowIndex}: ${results[j].error?.message}`,
+                    error: `${sheetRes.sheetName} Row ${batch[j].rowIndex}: ${errText}`,
                   },
                   { status: 409 }
                 );
@@ -395,26 +419,49 @@ export async function POST(request: Request) {
       let committed = 0;
       const BATCH_SIZE = 20;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
+      const deanAdminSingle =
+        membership.role === "dean" ? getAdminSupabaseClient() : null;
+      if (membership.role === "dean" && !deanAdminSingle) {
+        return NextResponse.json(
+          { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
+          { status: 503 }
+        );
+      }
+
       for (let i = 0; i < validPayloads.length; i += BATCH_SIZE) {
         const batch = validPayloads.slice(i, i + BATCH_SIZE);
         const results = await Promise.all(
           batch.map((item) =>
-            client.rpc("nirf_save_record", {
-              p_category: category.id,
-              p_cycle: cycleId,
-              p_department: targetDept,
-              p_values: item.data,
-              p_id: null,
-              p_revision: null,
-              p_delete: false,
-            })
+            deanAdminSingle
+              ? savePortalRecordServer({
+                  adminClient: deanAdminSingle,
+                  userId: membership.user_id,
+                  actorRole: membership.role,
+                  category,
+                  cycleId,
+                  departmentId: targetDept,
+                  values: item.data,
+                })
+              : client.rpc("nirf_save_record", {
+                  p_category: category.id,
+                  p_cycle: cycleId,
+                  p_department: targetDept,
+                  p_values: item.data,
+                  p_id: null,
+                  p_revision: null,
+                  p_delete: false,
+                })
           )
         );
         for (let j = 0; j < results.length; j++) {
           const saveRes = results[j];
           if (saveRes.error) {
+            const errText =
+              typeof saveRes.error === "string"
+                ? saveRes.error
+                : (saveRes.error as { message?: string })?.message;
             return NextResponse.json(
-              { error: `Commit aborted at row ${batch[j].rowIndex}: ${saveRes.error.message}` },
+              { error: `Commit aborted at row ${batch[j].rowIndex}: ${errText}` },
               { status: 409 }
             );
           }

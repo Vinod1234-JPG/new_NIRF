@@ -54,7 +54,7 @@ export function InstitutionalDashboardHub({
   const isSuperAdmin = mode === "super_admin";
   const isAuthorizedForView =
     sessionStatus === "authenticated" && member?.role === mode;
-  const canMutate = isSuperAdmin && isAuthorizedForView;
+  const canMutate = isAuthorizedForView;
 
   const scoreStatus = getScoreStatus();
 
@@ -738,18 +738,18 @@ export function InstitutionalDashboardHub({
             <span className="text-xs font-semibold text-accent-text">
               {isSuperAdmin
                 ? "· Full Institutional Administration"
-                : "· Read-Only Monitoring"}
+                : "· Unified All-Departments View, Edit & Upload"}
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
             {isSuperAdmin
               ? "Institutional NIRF Governance & Analytics"
-              : "Dean Academic Quality & Institutional Monitor"}
+              : "Dean Academic Quality & All-Departments Portal"}
           </h1>
           <p className="text-sm text-text-muted">
             {isSuperAdmin
               ? `Centralized oversight across ${modules.length} uploaded Excel module(s), ${categories.length} worksheets, accounts, and template exports.`
-              : `Shared institutional analytics across ${modules.length} module(s), drill-downs, activity visibility, and official template downloads.`}
+              : `One institutional Dean portal connected to all ${departments.length} departments across ${modules.length} Excel module(s) with full view, edit, upload, and export access.`}
           </p>
         </div>
 
@@ -1208,8 +1208,8 @@ export function InstitutionalDashboardHub({
         </div>
       </div>
 
-      {/* Super Admin Team & Department Directory */}
-      {isSuperAdmin && isAuthorizedForView && (
+      {/* Super Admin & Dean Team Directory */}
+      {canMutate && (
         <div className="nirf-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
@@ -1319,8 +1319,8 @@ export function InstitutionalDashboardHub({
         </div>
       )}
 
-      {/* Super Admin All Departments Directory */}
-      {isSuperAdmin && isAuthorizedForView && (
+      {/* Super Admin & Dean All Departments Directory */}
+      {canMutate && (
         <div id="departments-directory" className="nirf-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -1747,7 +1747,7 @@ export function InstitutionalDashboardHub({
               >
                 <option value="department_admin">Department Admin (HOD)</option>
                 <option value="coordinator">NIRF Coordinator</option>
-                <option value="dean">Dean (Read-Only Institutional)</option>
+                <option value="dean">Dean Quality (One Unified All-Departments Portal)</option>
               </select>
             </div>
             {invRole !== "dean" && (
@@ -2151,7 +2151,7 @@ export function InstitutionalDashboardHub({
                   Department-Scoped (HOD &amp; Coordinator)
                 </option>
                 <option value="institutional">
-                  Institution-Wide (Super Admin Edit / Dean View)
+                  Institution-Wide (Super Admin &amp; Dean Edit)
                 </option>
               </select>
             </div>

@@ -35,10 +35,6 @@ export class ProvisioningService {
       return { allowed: false, reason: "Coordinators have zero user provisioning privileges." };
     }
 
-    if (actor.role === "dean") {
-      return { allowed: false, reason: "Dean is a read-only institutional role and cannot provision users." };
-    }
-
     if (actor.role === "developer") {
       return {
         allowed: false,
@@ -66,11 +62,11 @@ export class ProvisioningService {
       }
     }
 
-    if (actor.role === "super_admin") {
+    if (actor.role === "super_admin" || actor.role === "dean") {
       if (targetRole === "developer" || targetRole === "super_admin") {
         return {
           allowed: false,
-          reason: "Super Admins cannot provision Developer or Super Admin accounts via portal invite.",
+          reason: "Portal invite cannot provision Developer or Super Admin accounts.",
         };
       }
 

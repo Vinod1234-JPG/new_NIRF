@@ -174,6 +174,7 @@ export function CategoryModuleWorkspace({
     canWrite(role) &&
     !["guidance", "analytics"].includes(activeCategory?.view || "") &&
     (role === "super_admin" ||
+      role === "dean" ||
       (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
           assignedIds.includes(activeCategory.id))));
@@ -185,6 +186,7 @@ export function CategoryModuleWorkspace({
       (cat) =>
         !["guidance", "analytics"].includes(cat.view) &&
         (role === "super_admin" ||
+          role === "dean" ||
           (cat.scope === "verified-department-and-category-assignment" &&
             (role === "department_admin" || assignedIds.includes(cat.id))))
     );
@@ -682,13 +684,13 @@ export function CategoryModuleWorkspace({
           className="nirf-card p-3.5 bg-semantic-info-bg border-semantic-info-border flex items-center justify-between gap-3 text-xs text-semantic-info"
         >
           <span className="font-semibold inline-flex items-center gap-2">
-            <PortalIcon name="eye" />
+            <PortalIcon name="cap" />
             <span>
-              Dean Institutional Read-Only Mode: Inspecting authorized module metrics, records, and institutional exports.
+              Dean Institutional All-Departments Access: Full view, editing, and XLSX import/export enabled across every department.
             </span>
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-panel-2 border border-semantic-info-border font-bold shrink-0">
-            Read-Only
+            All Departments
           </span>
         </div>
       )}

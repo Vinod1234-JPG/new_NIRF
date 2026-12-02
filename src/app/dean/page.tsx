@@ -1,9 +1,9 @@
 import { DeanHub } from "@/features/dean/dean-hub";
 
 export const metadata = {
-  title: "Dean Institutional Monitoring Portal | MIT Mysore NIRF",
+  title: "Dean Quality All-Departments Portal | MIT Mysore NIRF",
   description:
-    "Read-only institution-wide quality monitoring sharing identical metrics and drill-downs with Super Admin.",
+    "Unified institution-wide Dean portal connected to all departments with full view, edit, Excel upload, and export access.",
 };
 
 export default function DeanPortalPage() {

@@ -32,9 +32,9 @@ const ROLES: Role[] = [
   },
   {
     title: "Dean Quality",
-    badge: "Read-Only Monitor",
+    badge: "All Departments",
     icon: GraduationCap,
-    desc: "Identical institutional read access, charts, drill-downs, activity visibility, and report downloads.",
+    desc: "One unified Dean workspace connected to all departments with full view, edit, Excel upload, and export access.",
     href: "/dean/login",
     workspaceHref: "/dean",
   },
