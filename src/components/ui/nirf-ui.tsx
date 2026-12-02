@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { THEME_CHANGE_EVENT } from "@/components/landing/portal-theme";
 
 export interface ChartTokens {
@@ -84,6 +85,11 @@ export function NirfModal({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -130,24 +136,24 @@ export function NirfModal({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || !mounted || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onCloseRef.current();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
       style={{ backgroundColor: "var(--overlay)" }}
     >
       <div
         ref={panelRef}
-        className={`w-full ${maxWidthClass} max-h-[90vh] overflow-y-auto rounded-[var(--r-lg)] border border-border-strong bg-panel p-6 text-text-primary shadow-donezo nirf-view-fade`}
+        className={`my-auto w-full ${maxWidthClass} max-h-[88vh] flex flex-col rounded-[var(--r-lg)] border border-border-strong bg-panel p-5 sm:p-6 text-text-primary shadow-donezo nirf-view-fade`}
       >
-        <div className="flex items-start justify-between gap-4 mb-4">
+        <div className="flex items-start justify-between gap-4 mb-4 shrink-0">
           <div className="min-w-0">
             <h3 className="font-display text-lg font-semibold text-text-primary">
               {title}
@@ -158,9 +164,9 @@ export function NirfModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             aria-label="Close dialog"
-            className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 rounded-[var(--r-sm)] flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-row-hover transition-colors"
+            className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 rounded-[var(--r-sm)] flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-row-hover transition-colors shrink-0"
           >
             <svg
               viewBox="0 0 24 24"
@@ -177,9 +183,12 @@ export function NirfModal({
             </svg>
           </button>
         </div>
-        {children}
+        <div className="overflow-y-auto flex-1 min-h-0 pr-1">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

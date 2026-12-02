@@ -1,0 +1,123 @@
+import { describe, it, expect } from "vitest";
+import ExcelJS from "exceljs";
+import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { recordSchema } from "@/features/portal/model";
+
+describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
+  it("parses merged-banner and row-1 Excel sheets, validates rows, enforces department isolation, and round-trips export", async () => {
+    const wb = new ExcelJS.Workbook();
+
+    // Sheet 1: Guidance
+    const readMe = wb.addWorksheet("Read Me");
+    readMe.mergeCells("A1:B1");
+    readMe.getCell("A1").value = "CUSTOM WORKBOOK INSTRUCTIONS";
+    readMe.getRow(4).values = ["Section", "Responsibility"];
+    readMe.getRow(5).values = ["1", "Department HOD reviews rows"];
+
+    // Sheet 2: Merged banner + Row 4 column headers (NIRF-style)
+    const placements = wb.addWorksheet("Placement Summary");
+    placements.mergeCells("A1:E1");
+    placements.getCell("A1").value = "ANNUAL PLACEMENT & SALARY REPORT";
+    placements.getRow(4).values = [
+      "Sl. No.",
+      "Department",
+      "Programme",
+      "Students Placed",
+      "Verification Date",
+    ];
+    placements.getRow(5).values = ["1", "CSE", "B.E. CSE", 120, "2026-03-15"];
+    placements.getRow(6).values = ["2", "CSE", "M.Tech CSE", 18, "16/03/2026"];
+
+    // Sheet 3: Standard Row-1 headers (arbitrary institutional Excel)
+    const simple = wb.addWorksheet("Grants List");
+    simple.getRow(1).values = ["Project Title", "Department", "Amount Received"];
+    simple.getRow(2).values = ["AI Lab Grant", "CSE", 450000];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "GO26",
+      moduleName: "Placement & Grants 2026",
+      weight: 25,
+      scope: "verified-department-and-category-assignment",
+      filename: "GO26_Report.xlsx",
+    });
+
+    expect(parsed.module.code).toBe("GO26");
+    expect(parsed.module.count).toBe(3);
+    expect(parsed.categories).toHaveLength(3);
+
+    const placementCat = parsed.categories.find((c) => c.name === "Placement Summary")!;
+    const simpleCat = parsed.categories.find((c) => c.name === "Grants List")!;
+    expect(placementCat.headerRow).toBe(4);
+    expect(placementCat.fields.map((f) => f.label)).toEqual([
+      "Sl. No.",
+      "Department",
+      "Programme",
+      "Students Placed",
+      "Verification Date",
+    ]);
+    expect(placementCat.fields.find((f) => f.key === "D")?.type).toBe("number");
+    expect(placementCat.fields.find((f) => f.key === "E")?.type).toBe("date");
+    expect(placementCat.fields.find((f) => f.key === "B")?.department).toBe(true);
+
+    expect(simpleCat.headerRow).toBe(1);
+    expect(simpleCat.fields.map((f) => f.label)).toEqual([
+      "Project Title",
+      "Department",
+      "Amount Received",
+    ]);
+
+    // Validate full workbook import for authorized CSE HOD
+    const validation = await ExcelEngine.validateFullWorkbook(
+      buf,
+      "GO26",
+      "department_admin",
+      "CSE",
+      "Computer Science and Engineering",
+      [],
+      parsed.categories
+    );
+
+    expect(validation.isValid).toBe(true);
+    expect(validation.addedCount).toBe(3);
+    expect(validation.rejectedCount).toBe(0);
+
+    // Cross-department isolation check: ECE HOD must be blocked from CSE rows
+    const crossDeptCheck = await ExcelEngine.validateFullWorkbook(
+      buf,
+      "GO26",
+      "department_admin",
+      "ECE",
+      "Electronics and Communication Engineering",
+      [],
+      parsed.categories
+    );
+    expect(crossDeptCheck.isValid).toBe(false);
+    expect(crossDeptCheck.rejectedCount).toBe(3);
+
+    // Verify recordSchema accepts validated rows cleanly
+    const schema = recordSchema(placementCat);
+    const validRows = validation.sheetResults
+      .find((s) => s.categoryId === placementCat.id)!
+      .previewRows.map((r) => schema.parse(r.values));
+    expect(validRows).toHaveLength(2);
+
+    // Verify exact-template export populates rows at (headerRow + 1)
+    const exportedBuf = await ExcelEngine.exportFromOfficialTemplate(
+      buf,
+      "GO26",
+      {
+        [placementCat.id]: [{ A: "99", B: "CSE", C: "B.E. AI", D: 64, E: "2026-04-01" }],
+        [simpleCat.id]: [{ A: "Cloud Sandbox", B: "CSE", C: 250000 }],
+      },
+      parsed.categories
+    );
+
+    const reRead = new ExcelJS.Workbook();
+    // @ts-expect-error - Buffer compatibility in ExcelJS
+    await reRead.xlsx.load(exportedBuf);
+    expect(reRead.getWorksheet("Placement Summary")!.getRow(5).getCell(3).value).toBe("B.E. AI");
+    expect(reRead.getWorksheet("Grants List")!.getRow(2).getCell(1).value).toBe("Cloud Sandbox");
+  });
+});
