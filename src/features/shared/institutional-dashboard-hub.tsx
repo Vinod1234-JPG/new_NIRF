@@ -120,6 +120,26 @@ export function InstitutionalDashboardHub({
     activationLink?: string;
   } | null>(null);
 
+  const [deleteMemberTarget, setDeleteMemberTarget] = useState<{
+    user_id: string;
+    full_name: string;
+    role: string;
+  } | null>(null);
+  const [manageDeptsOpen, setManageDeptsOpen] = useState(false);
+  const [deptSearch, setDeptSearch] = useState("");
+  const [editDeptTarget, setEditDeptTarget] = useState<{
+    id: string;
+    code: string;
+    name: string;
+  } | null>(null);
+  const [deleteDeptTarget, setDeleteDeptTarget] = useState<{
+    id: string;
+    code: string;
+    name: string;
+  } | null>(null);
+  const [deleteDeptForce, setDeleteDeptForce] = useState(false);
+  const [deleteDeptError, setDeleteDeptError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
 
   const moduleStats = modules.map((m) => {
@@ -162,12 +182,13 @@ export function InstitutionalDashboardHub({
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch("/api/portal", {
+      const res = await fetch("/api/portal/departments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "department.create",
-          data: { code: deptCode.trim().toUpperCase(), name: deptName.trim() },
+          action: "create",
+          code: deptCode.trim().toUpperCase(),
+          name: deptName.trim(),
         }),
       });
       const json = await res.json();
@@ -184,6 +205,107 @@ export function InstitutionalDashboardHub({
       setBanner({
         tone: "error",
         text: err instanceof Error ? err.message : "Operation failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateDepartment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editDeptTarget) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal/departments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          id: editDeptTarget.id,
+          code: editDeptTarget.code.trim().toUpperCase(),
+          name: editDeptTarget.name.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to update department.");
+      setBanner({
+        tone: "success",
+        text: `Updated department ${editDeptTarget.code.trim().toUpperCase()} — ${editDeptTarget.name.trim()}.`,
+      });
+      setEditDeptTarget(null);
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Department update failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteDepartment = async () => {
+    if (!deleteDeptTarget) return;
+    setBusy(true);
+    setDeleteDeptError(null);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal/departments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete",
+          id: deleteDeptTarget.id,
+          force: deleteDeptForce,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setDeleteDeptError(json.error || "Failed to delete department.");
+        return;
+      }
+      setBanner({
+        tone: "success",
+        text: `Deleted department ${deleteDeptTarget.code} (${deleteDeptTarget.name}).`,
+      });
+      setDeleteDeptTarget(null);
+      setDeleteDeptForce(false);
+      await refreshWorkspace();
+    } catch (err) {
+      setDeleteDeptError(
+        err instanceof Error ? err.message : "Department deletion failed."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteMember = async () => {
+    if (!deleteMemberTarget) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete-member",
+          userId: deleteMemberTarget.user_id,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to delete member.");
+      setBanner({
+        tone: "success",
+        text: `Deleted account ${deleteMemberTarget.full_name} (${roleNames[deleteMemberTarget.role as keyof typeof roleNames] || deleteMemberTarget.role}).`,
+      });
+      setDeleteMemberTarget(null);
+      await refreshWorkspace();
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Member deletion failed.",
       });
     } finally {
       setBusy(false);
@@ -649,6 +771,14 @@ export function InstitutionalDashboardHub({
               >
                 <PortalIcon name="inst" />
                 <span>Add Department</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setManageDeptsOpen(true)}
+                className="nirf-btn nirf-btn-secondary text-xs"
+              >
+                <PortalIcon name="grid" />
+                <span>All Departments ({departments.length})</span>
               </button>
               <button
                 type="button"
@@ -1126,29 +1256,167 @@ export function InstitutionalDashboardHub({
                         </span>
                       </td>
                       <td className="text-right">
-                        {["dean", "department_admin", "coordinator"].includes(m.role) ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetError(null);
-                              setResetResult(null);
-                              setResetPassword("");
-                              setResetTarget({
-                                user_id: m.user_id,
-                                full_name: m.full_name,
-                                role: m.role,
-                              });
-                            }}
-                            className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
-                          >
-                            Reset Password / Link
-                          </button>
-                        ) : (
-                          <span className="text-text-muted">—</span>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {["dean", "department_admin", "coordinator"].includes(m.role) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetError(null);
+                                setResetResult(null);
+                                setResetPassword("");
+                                setResetTarget({
+                                  user_id: m.user_id,
+                                  full_name: m.full_name,
+                                  role: m.role,
+                                });
+                              }}
+                              className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
+                            >
+                              Reset Password / Link
+                            </button>
+                          )}
+                          {m.user_id !== member?.user_id ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteMemberTarget({
+                                  user_id: m.user_id,
+                                  full_name: m.full_name,
+                                  role: m.role,
+                                })
+                              }
+                              className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-semantic-error"
+                            >
+                              Delete
+                            </button>
+                          ) : (
+                            <span className="text-xs font-semibold text-text-muted px-2">
+                              Active You
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Super Admin All Departments Directory */}
+      {isSuperAdmin && isAuthorizedForView && (
+        <div id="departments-directory" className="nirf-card p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-text-primary">
+                Institutional Departments ({departments.length})
+              </h2>
+              <p className="text-xs text-text-muted">
+                View, edit, or delete all institutional departments (both existing and newly created)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              {departments.length > 5 && (
+                <input
+                  type="search"
+                  value={deptSearch}
+                  onChange={(e) => setDeptSearch(e.target.value)}
+                  placeholder="Filter departments..."
+                  aria-label="Filter departments"
+                  className="nirf-input min-h-[38px] text-xs sm:w-52"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setDeptModalOpen(true)}
+                className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs"
+              >
+                <PortalIcon name="inst" />
+                <span>Add Department</span>
+              </button>
+            </div>
+          </div>
+
+          {departments.length === 0 ? (
+            <p className="text-xs text-text-muted py-4">
+              No departments configured yet. Click Add Department to create one.
+            </p>
+          ) : (
+            <div className="table-scroll rounded-[var(--r-md)] border border-border">
+              <table className="nirf-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Department Name</th>
+                    <th className="text-right">Staff Accounts</th>
+                    <th className="text-right">Records</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {departments
+                    .filter((d) => {
+                      const q = deptSearch.trim().toLowerCase();
+                      return !q || `${d.code} ${d.name}`.toLowerCase().includes(q);
+                    })
+                    .map((d) => {
+                      const staffCount = members.filter(
+                        (m) => m.department_id === d.id
+                      ).length;
+                      const recCount = overview
+                        .filter((o) => o.department_id === d.id)
+                        .reduce((s, o) => s + Number(o.records || 0), 0);
+                      return (
+                        <tr key={d.id}>
+                          <td className="font-mono font-bold text-accent-text whitespace-nowrap">
+                            {d.code}
+                          </td>
+                          <td className="font-semibold text-text-primary">
+                            {d.name}
+                          </td>
+                          <td className="text-right tabular-nums text-text-muted">
+                            {staffCount}
+                          </td>
+                          <td className="text-right tabular-nums font-semibold">
+                            {recCount.toLocaleString()}
+                          </td>
+                          <td className="text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditDeptTarget({
+                                    id: d.id,
+                                    code: d.code,
+                                    name: d.name,
+                                  })
+                                }
+                                className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeleteDeptForce(false);
+                                  setDeleteDeptError(null);
+                                  setDeleteDeptTarget({
+                                    id: d.id,
+                                    code: d.code,
+                                    name: d.name,
+                                  });
+                                }}
+                                className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-semantic-error"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
@@ -2071,6 +2339,271 @@ export function InstitutionalDashboardHub({
             </button>
           </div>
         </div>
+      </NirfModal>
+
+      {/* ALL DEPARTMENTS QUICK MANAGE MODAL */}
+      <NirfModal
+        open={manageDeptsOpen}
+        title={`All Institutional Departments (${departments.length})`}
+        subtitle="View, edit, or delete existing and newly created departments"
+        onClose={() => setManageDeptsOpen(false)}
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <input
+              type="search"
+              value={deptSearch}
+              onChange={(e) => setDeptSearch(e.target.value)}
+              placeholder="Search departments by code or name..."
+              aria-label="Search departments"
+              className="nirf-input min-h-[38px] text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setManageDeptsOpen(false);
+                setDeptModalOpen(true);
+              }}
+              className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs shrink-0"
+            >
+              <PortalIcon name="inst" />
+              <span>+ Add Department</span>
+            </button>
+          </div>
+
+          {departments.length === 0 ? (
+            <p className="text-text-muted py-6 text-center">
+              No departments created yet.
+            </p>
+          ) : (
+            <div className="table-scroll max-h-80 overflow-y-auto rounded-[var(--r-sm)] border border-border">
+              <table className="nirf-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Department Name</th>
+                    <th className="text-right">Staff</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {departments
+                    .filter((d) => {
+                      const q = deptSearch.trim().toLowerCase();
+                      return !q || `${d.code} ${d.name}`.toLowerCase().includes(q);
+                    })
+                    .map((d) => (
+                      <tr key={d.id}>
+                        <td className="font-mono font-bold text-accent-text whitespace-nowrap">
+                          {d.code}
+                        </td>
+                        <td className="font-semibold text-text-primary">{d.name}</td>
+                        <td className="text-right tabular-nums text-text-muted">
+                          {members.filter((m) => m.department_id === d.id).length}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManageDeptsOpen(false);
+                                setEditDeptTarget({
+                                  id: d.id,
+                                  code: d.code,
+                                  name: d.name,
+                                });
+                              }}
+                              className="nirf-btn nirf-btn-ghost min-h-[34px] px-2 text-xs text-accent-text"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManageDeptsOpen(false);
+                                setDeleteDeptForce(false);
+                                setDeleteDeptError(null);
+                                setDeleteDeptTarget({
+                                  id: d.id,
+                                  code: d.code,
+                                  name: d.name,
+                                });
+                              }}
+                              className="nirf-btn nirf-btn-ghost min-h-[34px] px-2 text-xs text-semantic-error"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </NirfModal>
+
+      {/* EDIT DEPARTMENT MODAL */}
+      <NirfModal
+        open={Boolean(editDeptTarget)}
+        title={`Edit Department — ${editDeptTarget?.code || ""}`}
+        subtitle="Update department code or name across the institutional portal"
+        onClose={() => setEditDeptTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        {editDeptTarget && (
+          <form onSubmit={handleUpdateDepartment} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Department Code
+              </label>
+              <input
+                required
+                maxLength={24}
+                value={editDeptTarget.code}
+                onChange={(e) =>
+                  setEditDeptTarget({
+                    ...editDeptTarget,
+                    code: e.target.value.toUpperCase(),
+                  })
+                }
+                className="nirf-input font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Department Name
+              </label>
+              <input
+                required
+                maxLength={160}
+                value={editDeptTarget.name}
+                onChange={(e) =>
+                  setEditDeptTarget({ ...editDeptTarget, name: e.target.value })
+                }
+                className="nirf-input"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setEditDeptTarget(null)}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                {busy ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </form>
+        )}
+      </NirfModal>
+
+      {/* DELETE DEPARTMENT MODAL */}
+      <NirfModal
+        open={Boolean(deleteDeptTarget)}
+        title={`Delete Department ${deleteDeptTarget?.code || ""}?`}
+        subtitle={deleteDeptTarget?.name}
+        onClose={() => {
+          setDeleteDeptTarget(null);
+          setDeleteDeptForce(false);
+          setDeleteDeptError(null);
+        }}
+        maxWidthClass="max-w-md"
+      >
+        {deleteDeptTarget && (
+          <div className="space-y-4 text-xs">
+            <p className="text-text-muted">
+              You are about to remove <strong className="text-text-primary">{deleteDeptTarget.code} — {deleteDeptTarget.name}</strong> from institutional departments.
+            </p>
+            {deleteDeptError && (
+              <div
+                role="alert"
+                className="p-3 rounded-[var(--r-sm)] bg-semantic-error-bg border border-semantic-error-border text-semantic-error font-semibold"
+              >
+                {deleteDeptError}
+              </div>
+            )}
+            <label className="flex items-start gap-2.5 p-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteDeptForce}
+                onChange={(e) => setDeleteDeptForce(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+              />
+              <span className="text-text-primary font-semibold">
+                Also delete any linked department member accounts and records (cascade delete)
+              </span>
+            </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteDeptTarget(null);
+                  setDeleteDeptForce(false);
+                  setDeleteDeptError(null);
+                }}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDeleteDepartment()}
+                className="nirf-btn nirf-btn-danger text-xs"
+              >
+                {busy ? "Deleting..." : "Delete Department"}
+              </button>
+            </div>
+          </div>
+        )}
+      </NirfModal>
+
+      {/* DELETE MEMBER ACCOUNT MODAL */}
+      <NirfModal
+        open={Boolean(deleteMemberTarget)}
+        title="Delete Member Account?"
+        subtitle={deleteMemberTarget?.full_name}
+        onClose={() => setDeleteMemberTarget(null)}
+        maxWidthClass="max-w-md"
+      >
+        {deleteMemberTarget && (
+          <div className="space-y-4 text-xs">
+            <p className="text-text-muted">
+              Permanently delete{" "}
+              <strong className="text-text-primary">{deleteMemberTarget.full_name}</strong>{" "}
+              (
+              {roleNames[deleteMemberTarget.role as keyof typeof roleNames] ||
+                deleteMemberTarget.role}
+              ) and revoke their portal login access?
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setDeleteMemberTarget(null)}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDeleteMember()}
+                className="nirf-btn nirf-btn-danger text-xs"
+              >
+                {busy ? "Deleting..." : "Delete Account"}
+              </button>
+            </div>
+          </div>
+        )}
       </NirfModal>
     </div>
   );

@@ -31,6 +31,11 @@ const resetAccessSchema = z.object({
     .or(z.literal("")),
 });
 
+const deleteMemberSchema = z.object({
+  action: z.literal("delete-member"),
+  userId: z.string().uuid(),
+});
+
 function loginPathForRole(role: string): string {
   if (role === "dean") return "/dean/login";
   if (role === "department_admin") return "/department-admin/login";
@@ -172,6 +177,77 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
+  }
+
+  // Action: Delete member account (Super Admin only, cannot delete own current session)
+  if (rawBody && typeof rawBody === "object" && rawBody.action === "delete-member") {
+    if (membership.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Only Super Admin can delete institutional accounts." },
+        { status: 403 }
+      );
+    }
+
+    const delParsed = deleteMemberSchema.safeParse(rawBody);
+    if (!delParsed.success) {
+      return NextResponse.json(
+        { error: delParsed.error.issues[0]?.message || "Invalid delete request." },
+        { status: 400 }
+      );
+    }
+
+    const targetUserId = delParsed.data.userId;
+    if (targetUserId === membership.user_id) {
+      return NextResponse.json(
+        { error: "You cannot delete your own currently signed-in Super Admin account." },
+        { status: 400 }
+      );
+    }
+
+    const { data: targetMember, error: memErr } = await admin
+      .from("nirf_memberships")
+      .select("user_id,full_name,role,department_id")
+      .eq("user_id", targetUserId)
+      .maybeSingle();
+
+    if (memErr || !targetMember) {
+      return NextResponse.json(
+        { error: "Member account not found." },
+        { status: 404 }
+      );
+    }
+
+    await admin.from("nirf_assignments").delete().eq("user_id", targetUserId);
+    const { error: delMemErr } = await admin
+      .from("nirf_memberships")
+      .delete()
+      .eq("user_id", targetUserId);
+
+    if (delMemErr) {
+      return NextResponse.json(
+        { error: `Failed to delete membership: ${delMemErr.message}` },
+        { status: 500 }
+      );
+    }
+
+    await admin.auth.admin.deleteUser(targetUserId).catch(() => undefined);
+
+    await admin.from("nirf_audit").insert({
+      actor_id: membership.user_id,
+      actor_role: membership.role,
+      department_id: targetMember.department_id,
+      action: "member.deleted",
+      before_values: {
+        full_name: targetMember.full_name,
+        role: targetMember.role,
+      },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      deletedUserId: targetUserId,
+      fullName: targetMember.full_name,
+    });
   }
 
   // Action: Provision new institutional account (invite link OR direct initial password)
