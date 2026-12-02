@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { PortalIcon, usePortalTheme } from "@/components/landing/portal-theme";
 import {
   ShieldCheck,
   Eye,
@@ -43,6 +45,7 @@ export function RoleLoginCard({
 }: RoleLoginProps) {
   const router = useRouter();
   const { backendConfigured, refreshWorkspace } = usePlatform();
+  const { theme, toggleTheme } = usePortalTheme();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -318,94 +321,130 @@ export function RoleLoginCard({
   };
 
   return (
-    <div className="min-h-screen bg-canvas flex items-center justify-center p-4 sm:p-6 lg:p-8">
-      <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 bg-surface rounded-3xl shadow-xl border border-border overflow-hidden">
-        {/* Left Brand & Role Context Panel */}
-        <div className="md:col-span-5 bg-forest-900 text-white p-8 flex flex-col justify-between relative overflow-hidden">
-          <div className="absolute -right-12 -top-12 w-48 h-48 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-forest-700/20 rounded-full blur-2xl pointer-events-none" />
+    <div className="min-h-screen bg-page text-text-primary flex items-center justify-center p-4 sm:p-6 lg:p-8 nirf-view-fade">
+      <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-12 bg-panel rounded-lg shadow-xl border border-border-strong overflow-hidden">
+        {/* Left Brand & Role Context Panel — Always Dark Campus Backdrop */}
+        <div className="md:col-span-5 nirf-dark-strip p-7 sm:p-8 flex flex-col justify-between relative overflow-hidden">
+          <Image
+            src="/images/mit-campus.jpg"
+            alt="Maharaja Institute of Technology Mysore campus"
+            fill
+            sizes="(max-width: 768px) 100vw, 40vw"
+            className="object-cover opacity-25 pointer-events-none select-none"
+            unoptimized
+          />
 
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-12 h-12 rounded-2xl bg-forest-800 border border-emerald-400/30 text-white flex items-center justify-center font-extrabold text-xl shadow-sm">
-                <Icon className="h-6 w-6 text-emerald-300" />
+          <div className="relative z-10 space-y-6">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full bg-panel-2 border border-border-strong overflow-hidden flex items-center justify-center shrink-0">
+                <Image
+                  src="/images/mit-logo.png"
+                  alt="MIT Mysore Emblem"
+                  width={48}
+                  height={48}
+                  unoptimized
+                />
               </div>
               <div>
-                <h1 className="font-extrabold text-white text-lg tracking-tight leading-tight">
+                <p className="font-display font-semibold text-dark-strip-text text-lg tracking-tight leading-tight">
                   NIRF Portal
-                </h1>
-                <span className="text-xs font-semibold text-emerald-300">
+                </p>
+                <span className="text-xs font-semibold text-accent">
                   MIT Mysore
                 </span>
               </div>
             </div>
 
-            <div className="space-y-3 mb-6">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-forest-800 border border-emerald-500/30 text-emerald-300">
-                <Icon className="h-3.5 w-3.5" />
-                {roleBadge}
+            <div className="space-y-3">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink">
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{roleBadge}</span>
               </span>
-              <h2 className="text-2xl font-extrabold text-white tracking-tight">
+              <h2 className="font-display text-2xl font-semibold text-dark-strip-text tracking-tight">
                 {roleTitle}
               </h2>
-              <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
+              <p className="text-xs sm:text-sm text-dark-strip-muted leading-relaxed">
                 {roleDescription}
               </p>
             </div>
 
-            <div className="space-y-2.5 pt-4 border-t border-forest-800">
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+            <div className="space-y-2.5 pt-4 border-t border-border">
+              <p className="text-xs font-bold uppercase tracking-wider text-accent">
                 Authorized Scope
               </p>
               {features.map((feat, idx) => (
                 <div
                   key={idx}
-                  className="flex items-start gap-2 text-xs text-emerald-100"
+                  className="flex items-start gap-2 text-xs text-dark-strip-text"
                 >
-                  <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="h-4 w-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{feat}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="pt-8 border-t border-forest-800/80 text-xs text-emerald-300/80 relative z-10">
-            <p className="font-semibold text-white">
+          <div className="pt-6 mt-6 border-t border-border text-xs text-dark-strip-muted relative z-10">
+            <p className="font-tagline italic text-base text-dark-strip-text mb-1">
+              Empowering Excellence Through <span className="text-accent">Data-Driven Insights</span>
+            </p>
+            <p className="text-[11px]">
               Maharaja Institute of Technology Mysore
             </p>
-            <p>NIRF Engineering Data Visualization & Management Portal</p>
           </div>
         </div>
 
         {/* Right Form Panel */}
-        <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-between">
+        <div className="md:col-span-7 p-7 sm:p-10 flex flex-col justify-between bg-panel">
           <div>
-            <div className="flex items-center justify-between gap-4 mb-6">
-              <div>
-                <h3 className="text-xl font-extrabold text-text-primary tracking-tight">
-                  Sign In to {roleBadge}
-                </h3>
-                <p className="text-xs sm:text-sm text-text-muted mt-1">
-                  Enter your invitation-activated institutional credentials
-                </p>
-              </div>
+            <div className="flex items-center justify-between gap-3 mb-6">
               <Link
                 href="/auth/login"
-                className="text-xs text-forest-800 hover:text-forest-900 font-bold underline underline-offset-4 shrink-0"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-accent-text hover:underline underline-offset-4"
               >
-                All Portals
+                <span className="inline-flex rotate-180">
+                  <PortalIcon name="arrow" />
+                </span>
+                <span>All Portals</span>
               </Link>
+
+              <button
+                type="button"
+                onClick={() => toggleTheme()}
+                aria-pressed={theme === "dark"}
+                aria-label={
+                  theme === "dark"
+                    ? "Dark theme on, switch to light"
+                    : "Light theme on, switch to dark"
+                }
+                className="nirf-btn nirf-btn-ghost min-h-[38px] px-3 py-1.5 text-xs"
+              >
+                <PortalIcon name={theme === "dark" ? "moon" : "sun"} />
+                <span>{theme === "dark" ? "Dark" : "Light"}</span>
+              </button>
+            </div>
+
+            <div className="mb-6">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-accent-text mb-1">
+                Institutional Access
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+                Sign In to {roleBadge}
+              </h1>
+              <p className="text-xs sm:text-sm text-text-muted mt-1">
+                Enter your invitation-activated institutional credentials
+              </p>
             </div>
 
             {!backendConfigured && (
               <div
                 role="status"
-                className="mb-5 p-3.5 rounded-2xl bg-semantic-warning-bg border border-amber-300 flex items-start gap-2.5 text-xs text-amber-900"
+                className="mb-5 p-3.5 rounded-md bg-semantic-warning-bg border border-semantic-warning-border flex items-start gap-2.5 text-xs text-semantic-warning"
               >
-                <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                <Info className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
                   <p className="font-bold">Backend Auth Pending Configuration</p>
-                  <p className="mt-0.5">
+                  <p className="mt-0.5 text-text-primary">
                     This workspace is connected to a placeholder environment URL. Configure Supabase Auth credentials and apply database migrations to sign in.
                   </p>
                 </div>
@@ -415,9 +454,9 @@ export function RoleLoginCard({
             {error && (
               <div
                 role="alert"
-                className="mb-5 p-3.5 rounded-2xl bg-semantic-error-bg border border-rose-300 flex items-start gap-2.5 text-xs text-semantic-error"
+                className="mb-5 p-3.5 rounded-md bg-semantic-error-bg border border-semantic-error-border flex items-start gap-2.5 text-xs text-semantic-error"
               >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
@@ -425,9 +464,9 @@ export function RoleLoginCard({
             {infoMsg && (
               <div
                 role="status"
-                className="mb-5 p-3.5 rounded-2xl bg-semantic-success-bg border border-emerald-300 flex items-start gap-2.5 text-xs text-semantic-success"
+                className="mb-5 p-3.5 rounded-md bg-semantic-success-bg border border-semantic-success-border flex items-start gap-2.5 text-xs text-semantic-success"
               >
-                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{infoMsg}</span>
               </div>
             )}
@@ -437,13 +476,13 @@ export function RoleLoginCard({
                 <div>
                   <label
                     htmlFor="new-password"
-                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                    className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
                   >
                     Create Your Password
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <Lock className="h-4 w-4" />
+                      <Lock className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <input
                       id="new-password"
@@ -453,20 +492,20 @@ export function RoleLoginCard({
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Minimum 8 characters"
-                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                      className="nirf-input pl-10"
                     />
                   </div>
                 </div>
                 <div>
                   <label
                     htmlFor="confirm-password"
-                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                    className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
                   >
                     Confirm Password
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <Lock className="h-4 w-4" />
+                      <Lock className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <input
                       id="confirm-password"
@@ -476,17 +515,17 @@ export function RoleLoginCard({
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                      className="nirf-input pl-10"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  className="nirf-btn nirf-btn-primary w-full"
                 >
                   <span>{loading ? "Activating..." : "Set Password & Activate Account"}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </form>
             ) : mfaFactorId ? (
@@ -494,13 +533,13 @@ export function RoleLoginCard({
                 <div>
                   <label
                     htmlFor="mfa-code"
-                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                    className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
                   >
                     Authenticator Verification Code (AAL2 Required)
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <KeyRound className="h-4 w-4" />
+                      <KeyRound className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <input
                       id="mfa-code"
@@ -511,7 +550,7 @@ export function RoleLoginCard({
                       onChange={(e) => setMfaCode(e.target.value)}
                       required
                       placeholder="6-digit authenticator code"
-                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-mono text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                      className="nirf-input pl-10 font-mono"
                     />
                   </div>
                 </div>
@@ -519,10 +558,10 @@ export function RoleLoginCard({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  className="nirf-btn nirf-btn-primary w-full"
                 >
                   <span>{loading ? "Verifying MFA..." : "Verify & Continue"}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </form>
             ) : (
@@ -530,13 +569,13 @@ export function RoleLoginCard({
                 <div>
                   <label
                     htmlFor={`email-${role}`}
-                    className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2"
+                    className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
                   >
                     Institutional Email
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <Mail className="h-4 w-4" />
+                      <Mail className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <input
                       id={`email-${role}`}
@@ -546,7 +585,7 @@ export function RoleLoginCard({
                       onChange={(e) => setEmail(e.target.value)}
                       required
                       placeholder="name@mitmysore.ac.in"
-                      className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                      className="nirf-input pl-10"
                     />
                   </div>
                 </div>
@@ -555,21 +594,21 @@ export function RoleLoginCard({
                   <div className="flex items-center justify-between mb-2">
                     <label
                       htmlFor={`password-${role}`}
-                      className="block text-xs font-bold text-text-secondary uppercase tracking-wider"
+                      className="block text-xs font-bold text-text-muted uppercase tracking-wider"
                     >
                       Password
                     </label>
                     <button
                       type="button"
                       onClick={handlePasswordReset}
-                      className="text-xs text-forest-800 hover:text-forest-900 font-semibold underline-offset-2 hover:underline"
+                      className="text-xs text-accent-text hover:underline font-semibold underline-offset-4"
                     >
                       Reset password
                     </button>
                   </div>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <Lock className="h-4 w-4" />
+                      <Lock className="h-4 w-4" aria-hidden="true" />
                     </div>
                     <input
                       id={`password-${role}`}
@@ -579,7 +618,7 @@ export function RoleLoginCard({
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       placeholder="Enter your password"
-                      className="w-full min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl border border-border text-sm font-medium text-text-primary bg-surface focus:outline-none focus:ring-2 focus:ring-forest-800"
+                      className="nirf-input pl-10 pr-12"
                     />
                     <button
                       type="button"
@@ -588,9 +627,9 @@ export function RoleLoginCard({
                       className="absolute inset-y-0 right-0 px-3.5 flex items-center text-text-muted hover:text-text-primary"
                     >
                       {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
                       ) : (
-                        <Eye className="h-4 w-4" />
+                        <Eye className="h-4 w-4" aria-hidden="true" />
                       )}
                     </button>
                   </div>
@@ -599,12 +638,12 @@ export function RoleLoginCard({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  className="nirf-btn nirf-btn-primary w-full"
                 >
                   <span>
                     {loading ? "Authenticating..." : `Sign In to ${roleBadge}`}
                   </span>
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </form>
             )}
@@ -612,7 +651,7 @@ export function RoleLoginCard({
 
           <div className="mt-8 pt-6 border-t border-border flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
             <span>Server-verified role &amp; MFA enforcement</span>
-            <Link href="/" className="font-bold text-forest-800 hover:underline">
+            <Link href="/" className="font-bold text-accent-text hover:underline underline-offset-4">
               Return to Portal Gateway
             </Link>
           </div>

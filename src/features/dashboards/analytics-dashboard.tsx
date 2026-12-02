@@ -13,6 +13,7 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useChartTokens } from "@/components/ui/nirf-ui";
 import { Table } from "lucide-react";
 
 const departmentProgressData = [
@@ -26,6 +27,7 @@ const departmentProgressData = [
 
 export function AnalyticsDashboard() {
   const [showDataTable, setShowDataTable] = useState(false);
+  const chart = useChartTokens();
 
   return (
     <div className="space-y-6">
@@ -34,7 +36,7 @@ export function AnalyticsDashboard() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">Overall Institution Progress</CardDescription>
-            <CardTitle className="text-2xl font-bold text-accent">81.8%</CardTitle>
+            <CardTitle className="font-display text-2xl font-semibold text-accent-text">81.8%</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-text-secondary">
             Across all 6 Engineering Depts
@@ -44,7 +46,7 @@ export function AnalyticsDashboard() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">Approved Institutional Faculty</CardDescription>
-            <CardTitle className="text-2xl font-bold text-primary">182</CardTitle>
+            <CardTitle className="font-display text-2xl font-semibold text-text-primary">182</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-text-secondary">
             Regular Full-time Faculty
@@ -54,17 +56,17 @@ export function AnalyticsDashboard() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">Verified Student Strength</CardDescription>
-            <CardTitle className="text-2xl font-bold text-primary">2,700</CardTitle>
+            <CardTitle className="font-display text-2xl font-semibold text-text-primary">2,700</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-text-secondary">
-            UG, PG & Ph.D. Cohorts
+            UG, PG &amp; Ph.D. Cohorts
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="text-xs">Institutional FSR Metric</CardDescription>
-            <CardTitle className="text-2xl font-bold text-semantic-success">1:14.8</CardTitle>
+            <CardTitle className="font-display text-2xl font-semibold text-semantic-success">1:14.8</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-text-secondary">
             Optimal Accreditation Target (&lt; 1:15)
@@ -76,7 +78,7 @@ export function AnalyticsDashboard() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <div>
-            <CardTitle className="text-sm font-semibold">
+            <CardTitle className="font-display text-base font-semibold">
               Department-Wise NIRF Collection Progress (%)
             </CardTitle>
             <CardDescription className="text-xs">
@@ -86,10 +88,10 @@ export function AnalyticsDashboard() {
           <Button
             variant="outline"
             size="sm"
-            className="h-8 text-xs"
+            className="text-xs"
             onClick={() => setShowDataTable(!showDataTable)}
           >
-            <Table className="mr-1.5 h-3.5 w-3.5" />
+            <Table className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             {showDataTable ? "Hide Data Table" : "Accessible Data Table"}
           </Button>
         </CardHeader>
@@ -97,45 +99,46 @@ export function AnalyticsDashboard() {
           <div className="h-64 w-full pt-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={departmentProgressData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E8EEF5" />
-                <XAxis dataKey="department" stroke="#53677D" fontSize={11} tickLine={false} />
-                <YAxis stroke="#53677D" fontSize={11} domain={[0, 100]} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chart.grid} />
+                <XAxis dataKey="department" stroke={chart.axis} fontSize={11} tickLine={false} />
+                <YAxis stroke={chart.axis} fontSize={11} domain={[0, 100]} tickLine={false} />
                 <Tooltip
                   formatter={(val: unknown) => [`${val}%`, "Completed"]}
                   contentStyle={{
-                    backgroundColor: "#FFFFFF",
-                    borderColor: "#D8E2EB",
-                    borderRadius: "8px",
+                    backgroundColor: chart.tooltipBg,
+                    borderColor: chart.tooltipBorder,
+                    borderRadius: "10px",
+                    color: chart.text,
                     fontSize: "12px",
                   }}
                 />
-                <Bar dataKey="completed" fill="#087F82" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="completed" fill={chart.colors[0]} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
 
           {/* Accessible Data Table Alternative (WCAG 2.2 AA) */}
           {showDataTable && (
-            <div className="mt-4 pt-3 border-t border-border">
-              <table className="w-full text-left text-xs border-collapse">
+            <div className="table-scroll mt-4 pt-3 border-t border-border">
+              <table className="nirf-table">
                 <thead>
-                  <tr className="border-b border-border bg-canvas font-semibold text-text-secondary">
-                    <th className="p-2">Department</th>
-                    <th className="p-2">Completion (%)</th>
-                    <th className="p-2">Verified Faculty</th>
-                    <th className="p-2">Verified Students</th>
-                    <th className="p-2">Status</th>
+                  <tr>
+                    <th>Department</th>
+                    <th>Completion (%)</th>
+                    <th>Verified Faculty</th>
+                    <th>Verified Students</th>
+                    <th>Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody>
                   {departmentProgressData.map((d) => (
                     <tr key={d.department}>
-                      <td className="p-2 font-bold text-primary">{d.department}</td>
-                      <td className="p-2">{d.completed}%</td>
-                      <td className="p-2">{d.faculty}</td>
-                      <td className="p-2">{d.students}</td>
-                      <td className="p-2">
-                        <Badge variant="success" className="text-[10px]">Verified</Badge>
+                      <td className="font-bold text-accent-text">{d.department}</td>
+                      <td className="tabular-nums">{d.completed}%</td>
+                      <td className="tabular-nums">{d.faculty}</td>
+                      <td className="tabular-nums">{d.students}</td>
+                      <td>
+                        <Badge variant="success">Verified</Badge>
                       </td>
                     </tr>
                   ))}

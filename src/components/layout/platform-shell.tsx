@@ -2,30 +2,15 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
-import {
-  Building2,
-  ShieldCheck,
-  Users,
-  BarChart3,
-  FolderGit2,
-  History,
-  Menu,
-  X,
-  Database,
-  GraduationCap,
-  Layers,
-  Search,
-  Download,
-  Bell,
-  LogOut,
-  ChevronRight,
-  Lock,
-  CalendarDays,
-  RefreshCw,
-} from "lucide-react";
 import { usePlatform, categories, modules } from "@/context/platform-context";
 import { roleNames } from "@/features/portal/model";
+import {
+  usePortalTheme,
+  PortalIcon,
+  type PortalIconName,
+} from "@/components/landing/portal-theme";
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -52,6 +37,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     dataError,
   } = usePlatform();
 
+  const { theme, toggleTheme } = usePortalTheme();
+
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -62,7 +49,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-        // Focus workspace category search only when not explicitly looking for browser find inside an editor
         if (document.activeElement?.tagName !== "INPUT") {
           e.preventDefault();
           searchInputRef.current?.focus();
@@ -83,19 +69,55 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   }
 
   if (isAuthPage) {
-    return <main id="main-content" className="min-h-screen bg-canvas">{children}</main>;
+    return (
+      <main id="main-content" className="min-h-screen bg-canvas text-text-primary">
+        {children}
+      </main>
+    );
   }
 
   const role = member?.role;
 
-  const navPortals = [
-    { name: "Overview Gateway", href: "/", icon: Layers, visible: true },
-    { name: "Super Admin Hub", href: "/super-admin", icon: ShieldCheck, visible: !role || role === "super_admin" },
-    { name: "Dean Monitoring", href: "/dean", icon: GraduationCap, visible: !role || role === "dean" },
-    { name: "Department Admin", href: "/department-admin", icon: Building2, visible: !role || role === "department_admin" },
-    { name: "Coordinator Space", href: "/coordinator", icon: Users, visible: !role || role === "coordinator" || role === "department_admin" },
-    { name: "Developer Console", href: "/developer", icon: Database, visible: !role || role === "developer" },
-  ].filter((p) => p.visible);
+  const navPortals = (
+    [
+      { name: "Overview Gateway", href: "/", icon: "grid", visible: true },
+      {
+        name: "Super Admin Hub",
+        href: "/super-admin",
+        icon: "shield",
+        visible: !role || role === "super_admin",
+      },
+      {
+        name: "Dean Monitoring",
+        href: "/dean",
+        icon: "cap",
+        visible: !role || role === "dean",
+      },
+      {
+        name: "Department Admin",
+        href: "/department-admin",
+        icon: "inst",
+        visible: !role || role === "department_admin",
+      },
+      {
+        name: "Coordinator Space",
+        href: "/coordinator",
+        icon: "users",
+        visible: !role || role === "coordinator" || role === "department_admin",
+      },
+      {
+        name: "Developer Console",
+        href: "/developer",
+        icon: "code",
+        visible: !role || role === "developer",
+      },
+    ] satisfies Array<{
+      name: string;
+      href: string;
+      icon: PortalIconName;
+      visible: boolean;
+    }>
+  ).filter((p) => p.visible);
 
   const navWorkbooks = modules.map((m) => ({
     code: m.code,
@@ -105,27 +127,35 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     href: `/workbooks/${m.code}`,
   }));
 
-  const navGovernance = [
-    {
-      name: "Analytics & Reports",
-      href: "/analytics",
-      icon: BarChart3,
-      badge: member ? `${coveredCategoriesCount}/${totalInputCategoriesCount}` : undefined,
-      visible: role !== "developer",
-    },
-    {
-      name: "Supporting Evidence",
-      href: "/evidence",
-      icon: FolderGit2,
-      visible: role !== "developer",
-    },
-    {
-      name: "Activity & Audit Logs",
-      href: "/audit-logs",
-      icon: History,
-      visible: true,
-    },
-  ].filter((g) => g.visible);
+  const navGovernance = (
+    [
+      {
+        name: "Analytics & Reports",
+        href: "/analytics",
+        icon: "chart",
+        badge: member ? `${coveredCategoriesCount}/${totalInputCategoriesCount}` : undefined,
+        visible: role !== "developer",
+      },
+      {
+        name: "Supporting Evidence",
+        href: "/evidence",
+        icon: "doc",
+        visible: role !== "developer",
+      },
+      {
+        name: "Activity & Audit Logs",
+        href: "/audit-logs",
+        icon: "cal",
+        visible: true,
+      },
+    ] satisfies Array<{
+      name: string;
+      href: string;
+      icon: PortalIconName;
+      badge?: string;
+      visible: boolean;
+    }>
+  ).filter((g) => g.visible);
 
   const searchResults =
     searchQuery.trim().length > 0
@@ -149,6 +179,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       const code = pathname.split("/")[2]?.toUpperCase();
       return `${code || "Module"} Categories`;
     }
+    if (pathname.startsWith("/portal/")) return "Category Workspace";
     if (pathname.startsWith("/analytics")) return "Analytics & Reports";
     if (pathname.startsWith("/evidence")) return "Supporting Evidence";
     if (pathname.startsWith("/audit-logs")) return "Activity & Audit Logs";
@@ -160,30 +191,32 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       <div className="space-y-6 min-w-0">
         {/* Workspaces Navigation */}
         <div>
-          <p className="px-3 text-xs font-extrabold text-text-muted uppercase tracking-wider mb-2">
+          <p className="px-3 text-xs font-bold text-text-muted uppercase tracking-wider mb-2">
             Workspaces
           </p>
           <nav aria-label="Role workspaces" className="space-y-1">
             {navPortals.map((item) => {
-              const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
                 <Link
                   key={item.name}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setMobileDrawerOpen(false)}
-                  className={`flex items-center justify-between min-h-[40px] rounded-2xl px-3 py-2 text-xs font-semibold transition-colors duration-150 ${
+                  className={`flex items-center justify-between min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
                     isActive
-                      ? "bg-forest-800 text-white shadow-sm"
-                      : "text-text-secondary hover:bg-forest-50 hover:text-forest-900"
+                      ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                      : "text-text-primary hover:bg-row-hover hover:text-accent-text"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? "text-emerald-300" : "text-text-muted"
+                    <span
+                      className={`text-base shrink-0 ${
+                        isActive ? "text-accent-display" : "text-text-muted"
                       }`}
-                    />
+                    >
+                      <PortalIcon name={item.icon} />
+                    </span>
                     <span className="truncate">{item.name}</span>
                   </div>
                 </Link>
@@ -195,10 +228,10 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         {/* NIRF 5 Modules Navigation */}
         <div>
           <div className="flex items-center justify-between px-3 mb-2">
-            <p className="text-xs font-extrabold text-text-muted uppercase tracking-wider">
+            <p className="text-xs font-bold text-text-muted uppercase tracking-wider">
               NIRF Modules
             </p>
-            <span className="text-xs font-bold text-forest-800 bg-forest-50 px-2 py-0.5 rounded-full tabular-nums">
+            <span className="text-xs font-bold text-badge-fg bg-badge-bg px-2 py-0.5 rounded-full tabular-nums">
               36
             </span>
           </div>
@@ -209,19 +242,20 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.code}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setMobileDrawerOpen(false)}
-                  className={`flex items-center justify-between gap-2 min-w-0 min-h-[40px] rounded-2xl px-3 py-2 text-xs font-semibold transition-colors duration-150 ${
+                  className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
                     isActive
-                      ? "bg-forest-800 text-white shadow-sm"
-                      : "text-text-secondary hover:bg-forest-50 hover:text-forest-900"
+                      ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                      : "text-text-primary hover:bg-row-hover hover:text-accent-text"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <span
                       className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
                         isActive
-                          ? "bg-forest-900 text-emerald-300"
-                          : "bg-canvas text-forest-800"
+                          ? "bg-badge-bg text-badge-fg"
+                          : "bg-panel-2 border border-border text-accent-text"
                       }`}
                     >
                       {item.code}
@@ -230,7 +264,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                   </div>
                   <span
                     className={`text-xs font-bold tabular-nums shrink-0 ${
-                      isActive ? "text-emerald-300" : "text-text-muted"
+                      isActive ? "text-accent-text" : "text-text-muted"
                     }`}
                   >
                     {item.weight}
@@ -243,40 +277,36 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
         {/* Governance & Reporting Navigation */}
         <div>
-          <p className="px-3 text-xs font-extrabold text-text-muted uppercase tracking-wider mb-2">
+          <p className="px-3 text-xs font-bold text-text-muted uppercase tracking-wider mb-2">
             Reporting &amp; Audit
           </p>
           <nav aria-label="Reporting and audit" className="space-y-1">
             {navGovernance.map((item) => {
-              const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
                 <Link
                   key={item.name}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => setMobileDrawerOpen(false)}
-                  className={`flex items-center justify-between min-h-[40px] rounded-2xl px-3 py-2 text-xs font-semibold transition-colors duration-150 ${
+                  className={`flex items-center justify-between min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
                     isActive
-                      ? "bg-forest-800 text-white shadow-sm"
-                      : "text-text-secondary hover:bg-forest-50 hover:text-forest-900"
+                      ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                      : "text-text-primary hover:bg-row-hover hover:text-accent-text"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? "text-emerald-300" : "text-text-muted"
+                    <span
+                      className={`text-base shrink-0 ${
+                        isActive ? "text-accent-display" : "text-text-muted"
                       }`}
-                    />
+                    >
+                      <PortalIcon name={item.icon} />
+                    </span>
                     <span className="truncate">{item.name}</span>
                   </div>
                   {item.badge && (
-                    <span
-                      className={`text-xs font-bold px-2 py-0.5 rounded-full tabular-nums ${
-                        isActive
-                          ? "bg-forest-900 text-emerald-300"
-                          : "bg-forest-50 text-forest-800"
-                      }`}
-                    >
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums bg-panel-2 border border-border text-accent-text">
                       {item.badge}
                     </span>
                   )}
@@ -289,35 +319,28 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
       {/* Bottom Summary Card */}
       <div className="pt-4 border-t border-border">
-        <div className="bg-forest-900 rounded-3xl p-4 text-white relative overflow-hidden shadow-md">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-bold text-emerald-300">
+        <div className="rounded-[var(--r-md)] border border-border-strong bg-bg-2 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-accent-text">
               {branding.academicYear}
             </span>
-            <Lock className="h-3.5 w-3.5 text-emerald-300" />
+            <span className="text-accent-display">
+              <PortalIcon name="lock" />
+            </span>
           </div>
-          <p className="text-xs font-bold text-white truncate">
+          <p className="font-display text-sm font-semibold text-text-primary truncate">
             {branding.institutionName}
           </p>
-          <p className="text-xs text-emerald-100/75 mt-0.5 mb-3">
-            5 Workbooks • 36 Categories • 2,282 Formulas
+          <p className="text-xs text-text-muted">
+            5 Workbooks · 36 Categories · 2,282 Formulas
           </p>
           <Link
             href={member ? "/workbooks/TLR" : "/auth/login"}
             onClick={() => setMobileDrawerOpen(false)}
-            className="w-full min-h-[38px] bg-forest-700 hover:bg-forest-600 text-white text-xs font-bold py-2 px-3 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+            className="nirf-btn nirf-btn-primary w-full text-xs"
           >
-            {member ? (
-              <>
-                <Download className="h-3.5 w-3.5 text-emerald-300" />
-                <span>Open Workbook Modules</span>
-              </>
-            ) : (
-              <>
-                <Lock className="h-3.5 w-3.5 text-emerald-300" />
-                <span>Sign In to Workspace</span>
-              </>
-            )}
+            <PortalIcon name={member ? "dl" : "lock"} />
+            <span>{member ? "Open Workbook Modules" : "Sign In to Workspace"}</span>
           </Link>
         </div>
       </div>
@@ -327,7 +350,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-text-primary">
       {/* Top Enterprise Header */}
-      <header className="sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-surface/95 backdrop-blur-md px-4 sm:px-6 gap-3">
+      <header className="no-print sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-panel px-4 sm:px-6 gap-3">
         {/* Left: Sidebar Toggle, Mobile Drawer Button, Branding & Breadcrumb */}
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -340,29 +363,31 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               }
             }}
             aria-label="Toggle sidebar navigation"
-            className="min-w-[40px] min-h-[40px] p-2 rounded-xl hover:bg-forest-50 text-text-secondary transition-colors flex items-center justify-center shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong text-accent-display flex items-center justify-center shrink-0 transition-colors"
           >
-            {mobileDrawerOpen ? (
-              <X className="h-5 w-5" />
-            ) : (
-              <Menu className="h-5 w-5" />
-            )}
+            <PortalIcon name={mobileDrawerOpen ? "arrow" : "menu"} />
           </button>
 
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-forest-800 text-white flex items-center justify-center font-extrabold text-sm shadow-sm shrink-0">
-              NIRF
-            </div>
+            <span className="h-9 w-9 rounded-full border border-border-strong overflow-hidden shrink-0 bg-panel-2 flex items-center justify-center">
+              <Image
+                src="/images/mit-logo.png"
+                alt="Maharaja Institute of Technology Mysore logo"
+                width={36}
+                height={36}
+                unoptimized
+              />
+            </span>
             <div className="min-w-0 hidden sm:block">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-text-primary truncate max-w-[230px]">
+                <span className="font-display text-sm font-semibold uppercase tracking-[0.04em] text-text-primary truncate max-w-[230px]">
                   {branding.institutionName}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-xs text-text-muted">
                 <span>Engineering Portal</span>
-                <ChevronRight className="h-3 w-3 shrink-0" />
-                <span className="font-semibold text-forest-800 truncate">
+                <span aria-hidden="true">›</span>
+                <span className="font-semibold text-accent-text truncate">
                   {getBreadcrumb()}
                 </span>
               </div>
@@ -373,7 +398,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         {/* Center: Global Category Search */}
         <div className="hidden md:block relative w-full max-w-sm lg:max-w-md">
           <div className="relative">
-            <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
             <input
               ref={searchInputRef}
               type="search"
@@ -385,17 +409,17 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 setSearchFocused(true);
               }}
               placeholder="Jump to any of 36 NIRF categories..."
-              className="w-full min-h-[38px] pl-9 pr-12 py-1.5 bg-canvas border border-border rounded-2xl text-xs text-text-primary placeholder-text-tertiary focus:bg-surface focus:border-forest-800 focus:outline-none transition-colors"
+              className="nirf-input pl-3 pr-12 text-xs min-h-[40px]"
             />
             <span className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
-              <kbd className="text-[11px] font-mono text-text-muted bg-surface px-1.5 py-0.5 rounded border border-border">
+              <kbd className="text-[11px] font-mono text-text-muted bg-panel px-1.5 py-0.5 rounded border border-border">
                 ⌘F
               </kbd>
             </span>
           </div>
 
           {searchFocused && searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 mt-2 rounded-2xl border border-border bg-surface shadow-xl p-2 z-50 max-h-80 overflow-y-auto">
+            <div className="absolute left-0 right-0 mt-2 rounded-[var(--r-md)] border border-border-strong bg-panel shadow-donezo p-2 z-50 max-h-80 overflow-y-auto">
               <div className="flex items-center justify-between px-2 py-1 text-xs font-bold text-text-muted">
                 <span>Matching Source Categories</span>
                 <button
@@ -404,7 +428,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     setSearchQuery("");
                     setSearchFocused(false);
                   }}
-                  className="text-forest-800 hover:underline"
+                  className="text-accent-text hover:underline"
                 >
                   Close
                 </button>
@@ -414,11 +438,11 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                   key={cat.id}
                   href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
                   onClick={() => setSearchFocused(false)}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-forest-50 text-xs transition-colors"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--r-sm)] hover:bg-row-hover text-xs transition-colors"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-forest-800">
+                      <span className="font-mono font-bold text-accent-text">
                         {cat.module}
                       </span>
                       <span className="font-bold text-text-primary truncate">
@@ -429,54 +453,65 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                       {cat.description}
                     </p>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-text-muted shrink-0" />
+                  <span className="text-text-muted shrink-0">
+                    <PortalIcon name="chev" />
+                  </span>
                 </Link>
               ))}
             </div>
           )}
         </div>
 
-        {/* Right: Scoped Filters (when authenticated), Notifications & Auth Status */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {/* Right: Scoped Filters, Theme Toggle, Status & User Account */}
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {member && (
             <div className="hidden xl:flex items-center gap-2">
-              <div className="flex items-center gap-1.5 bg-canvas border border-border rounded-xl px-2.5 py-1.5">
-                <CalendarDays className="h-3.5 w-3.5 text-text-muted" />
+              <select
+                aria-label="Active Assessment Cycle"
+                value={activeCycleId}
+                onChange={(e) => setActiveCycleId(e.target.value)}
+                className="nirf-input min-h-[40px] w-auto text-xs font-semibold py-1"
+              >
+                <option value="">All Cycles</option>
+                {cycles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              {(member.role === "super_admin" || member.role === "dean") && (
                 <select
-                  aria-label="Active Assessment Cycle"
-                  value={activeCycleId}
-                  onChange={(e) => setActiveCycleId(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-text-primary focus:outline-none"
+                  aria-label="Department Filter"
+                  value={activeDepartmentId}
+                  onChange={(e) => setActiveDepartmentId(e.target.value)}
+                  className="nirf-input min-h-[40px] w-auto max-w-[160px] text-xs font-semibold py-1"
                 >
-                  <option value="">All Cycles</option>
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+                  <option value="">All Departments</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
                     </option>
                   ))}
                 </select>
-              </div>
-
-              {(member.role === "super_admin" || member.role === "dean") && (
-                <div className="flex items-center gap-1.5 bg-canvas border border-border rounded-xl px-2.5 py-1.5">
-                  <Building2 className="h-3.5 w-3.5 text-text-muted" />
-                  <select
-                    aria-label="Department Filter"
-                    value={activeDepartmentId}
-                    onChange={(e) => setActiveDepartmentId(e.target.value)}
-                    className="bg-transparent text-xs font-semibold text-text-primary focus:outline-none max-w-[140px]"
-                  >
-                    <option value="">All Departments</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               )}
             </div>
           )}
+
+          {/* Theme Toggle (synced with Landing & Login via nirf-theme) */}
+          <button
+            type="button"
+            onClick={(e) => toggleTheme(e)}
+            aria-pressed={theme === "dark"}
+            aria-label={
+              theme === "dark"
+                ? "Dark theme on, switch to light"
+                : "Light theme on, switch to dark"
+            }
+            className="min-w-[44px] min-h-[44px] rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong text-accent-display flex items-center justify-center transition-colors text-lg"
+          >
+            <PortalIcon name={theme === "dark" ? "moon" : "sun"} />
+          </button>
 
           {/* System Health / Notifications Trigger */}
           <div className="relative">
@@ -484,33 +519,31 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
               aria-label="System connection and status details"
-              className="min-w-[40px] min-h-[40px] rounded-xl bg-canvas hover:bg-forest-50 border border-border text-text-secondary flex items-center justify-center relative transition-colors"
+              aria-expanded={statusPopoverOpen}
+              className="min-w-[44px] min-h-[44px] rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong text-accent-display flex items-center justify-center relative transition-colors"
             >
-              <Bell className="h-4 w-4" />
+              <PortalIcon name="shield" />
               <span
                 className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
                   sessionStatus === "authenticated"
-                    ? "bg-emerald-500"
-                    : "bg-amber-500"
+                    ? "bg-semantic-success"
+                    : "bg-semantic-warning"
                 }`}
               />
             </button>
 
             {statusPopoverOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-border bg-surface p-4 shadow-xl z-50 text-xs space-y-3">
+              <div className="absolute right-0 mt-2 w-80 rounded-[var(--r-md)] border border-border-strong bg-panel p-4 shadow-donezo z-50 text-xs space-y-3">
                 <div className="flex items-center justify-between border-b border-border pb-2">
-                  <span className="font-extrabold text-text-primary">
+                  <span className="font-bold text-text-primary">
                     Workspace &amp; Backend Status
                   </span>
                   <button
                     type="button"
                     onClick={() => void refreshWorkspace()}
-                    className="text-forest-800 hover:underline flex items-center gap-1 font-semibold"
+                    className="text-accent-text hover:underline font-semibold"
                   >
-                    <RefreshCw
-                      className={`h-3 w-3 ${isLoadingData ? "animate-spin" : ""}`}
-                    />
-                    Refresh
+                    {isLoadingData ? "Refreshing…" : "Refresh"}
                   </button>
                 </div>
                 <div className="space-y-1.5">
@@ -546,33 +579,33 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          {/* User Account / Login CTA (Zero Fake Role Switching!) */}
+          {/* User Account with Role Badge / Login CTA */}
           {member ? (
             <div className="flex items-center gap-2.5 pl-2 border-l border-border">
-              <div className="hidden lg:block text-right">
-                <p className="text-xs font-extrabold text-text-primary leading-tight">
+              <div className="hidden lg:flex flex-col items-end">
+                <p className="text-xs font-bold text-text-primary leading-tight">
                   {member.full_name}
                 </p>
-                <p className="text-xs text-text-muted leading-tight">
+                <span className="mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-badge-bg text-badge-fg">
                   {roleNames[member.role]}
-                </p>
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => void signOut()}
                 aria-label="Sign out"
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-semantic-error-bg hover:text-semantic-error text-xs font-bold text-text-secondary flex items-center gap-1.5 transition-colors"
+                className="nirf-btn nirf-btn-danger min-h-[40px] px-3 text-xs"
               >
-                <LogOut className="h-3.5 w-3.5" />
+                <PortalIcon name="lock" />
                 <span className="hidden sm:inline">Sign Out</span>
               </button>
             </div>
           ) : (
             <Link
               href="/auth/login"
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+              className="nirf-btn nirf-btn-primary min-h-[40px] px-3.5 text-xs"
             >
-              <Lock className="h-3.5 w-3.5 text-emerald-300" />
+              <PortalIcon name="lock" />
               <span>Portal Sign In</span>
             </Link>
           )}
@@ -583,33 +616,50 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       <div className="flex flex-1 min-w-0">
         {/* Desktop Collapsible Sidebar */}
         {sidebarOpen && (
-          <aside className="hidden lg:flex w-64 border-r border-border bg-surface shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto overflow-x-hidden z-30">
+          <aside className="no-print hidden lg:flex w-64 border-r border-border bg-panel shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto overflow-x-hidden z-30">
             {SidebarContent}
           </aside>
         )}
 
         {/* Mobile Drawer */}
         {mobileDrawerOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="no-print fixed inset-0 z-50 lg:hidden flex">
             <button
               type="button"
               aria-label="Close navigation menu"
               onClick={() => setMobileDrawerOpen(false)}
-              className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm"
+              className="fixed inset-0"
+              style={{ backgroundColor: "var(--overlay)" }}
             />
-            <aside className="relative w-72 max-w-[85vw] bg-surface h-full overflow-y-auto overflow-x-hidden z-50 shadow-2xl border-r border-border">
+            <aside className="relative w-72 max-w-[85vw] bg-panel h-full overflow-y-auto overflow-x-hidden z-50 shadow-donezo border-r border-border">
               {SidebarContent}
             </aside>
           </div>
         )}
 
         {/* Main Workspace Container */}
-        <main
-          id="main-content"
-          className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8"
-        >
-          <div className="mx-auto max-w-7xl">{children}</div>
-        </main>
+        <div className="flex-1 min-w-0 flex flex-col justify-between">
+          <main id="main-content" className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
+            <div className="mx-auto max-w-7xl">{children}</div>
+          </main>
+
+          {/* Dark-strip Footer (always dark in both themes) */}
+          <footer className="no-print nirf-dark-strip border-t border-border flex flex-wrap items-center justify-between gap-3">
+            <div className="px-6 py-3 flex flex-wrap items-center gap-4 text-xs">
+              <span className="font-semibold">
+                {branding.institutionName}
+              </span>
+              <span className="opacity-75">
+                NIRF Engineering Data Portal · {branding.academicYear}
+              </span>
+            </div>
+            <div className="nirf-wedge">
+              <span className="text-[11px] font-bold tracking-[0.16em]">
+                QUALITY · EXCELLENCE · TRANSPARENCY
+              </span>
+            </div>
+          </footer>
+        </div>
       </div>
     </div>
   );

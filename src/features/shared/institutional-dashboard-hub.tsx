@@ -3,25 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
-  ShieldCheck,
-  GraduationCap,
-  Plus,
-  Download,
-  Building2,
-  Users,
-  Database,
-  Layers,
-  CalendarDays,
-  BarChart3,
-  Table as TableIcon,
-  Lock,
-  AlertCircle,
-  CheckCircle2,
-  X,
-  ArrowUpRight,
-  Info,
-} from "lucide-react";
-import {
   ResponsiveContainer,
   BarChart,
   Bar,
@@ -37,6 +18,12 @@ import {
   categoryById,
 } from "@/context/platform-context";
 import { roleNames } from "@/features/portal/model";
+import { PortalIcon } from "@/components/landing/portal-theme";
+import {
+  NirfModal,
+  NirfSkeleton,
+  useChartTokens,
+} from "@/components/ui/nirf-ui";
 
 interface InstitutionalDashboardProps {
   mode: "super_admin" | "dean";
@@ -59,7 +46,10 @@ export function InstitutionalDashboardHub({
     totalCommittedRecords,
     coveredCategoriesCount,
     totalInputCategoriesCount,
+    isLoadingData,
   } = usePlatform();
+
+  const chartTokens = useChartTokens();
 
   const isSuperAdmin = mode === "super_admin";
   const isAuthorizedForView =
@@ -74,7 +64,6 @@ export function InstitutionalDashboardHub({
     text: string;
   } | null>(null);
 
-  // Modals (Super Admin only + Export for both)
   const [deptModalOpen, setDeptModalOpen] = useState(false);
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -108,7 +97,6 @@ export function InstitutionalDashboardHub({
 
   const [busy, setBusy] = useState(false);
 
-  // Module stats derived purely from live backend `overview`
   const moduleStats = modules.map((m) => {
     const moduleCats = categories.filter((c) => c.module === m.code);
     const inputCats = moduleCats.filter(
@@ -244,10 +232,7 @@ export function InstitutionalDashboardHub({
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Provisioning failed.";
       setInviteError(msg);
-      setBanner({
-        tone: "error",
-        text: msg,
-      });
+      setBanner({ tone: "error", text: msg });
     } finally {
       setBusy(false);
     }
@@ -337,106 +322,104 @@ export function InstitutionalDashboardHub({
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Top Banner */}
-      <div className="rounded-3xl bg-forest-900 text-white p-6 sm:p-8 relative overflow-hidden shadow-lg">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-forest-800 border border-emerald-400/30 text-emerald-200">
-                {isSuperAdmin ? (
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                ) : (
-                  <GraduationCap className="h-3.5 w-3.5" />
-                )}
+    <div className="space-y-6 pb-12 nirf-view-fade">
+      {/* Page Header */}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+              <PortalIcon name={isSuperAdmin ? "shield" : "cap"} />
+              <span>
                 {isSuperAdmin
                   ? "Super Admin Institutional Portal"
                   : "Dean Institutional Monitoring Portal"}
               </span>
-              <span className="text-xs font-semibold text-emerald-200">
-                {isSuperAdmin
-                  ? "• Full Institutional Administration"
-                  : "• Read-Only Monitoring (Matches Super Admin Readings)"}
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            </span>
+            <span className="text-xs font-semibold text-accent-text">
               {isSuperAdmin
-                ? "Institutional NIRF Governance & Analytics"
-                : "Dean Academic Quality & Institutional Monitor"}
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
-              {isSuperAdmin
-                ? "Centralized oversight across all 5 NIRF modules and 36 categories. Authorized data persists directly into Supabase PostgreSQL with immutable audit logging."
-                : "Shared institutional analytics, department comparisons, category drill-downs, activity visibility, and official template downloads."}
-            </p>
+                ? "· Full Institutional Administration"
+                : "· Read-Only Monitoring"}
+            </span>
           </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            {isSuperAdmin
+              ? "Institutional NIRF Governance & Analytics"
+              : "Dean Academic Quality & Institutional Monitor"}
+          </h1>
+          <p className="text-sm text-text-muted">
+            {isSuperAdmin
+              ? "Centralized oversight across all 5 NIRF modules, 36 categories, accounts, and template exports."
+              : "Shared institutional analytics, module drill-downs, activity visibility, and official template downloads."}
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setExportModalOpen(true)}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
-            >
-              <Download className="h-4 w-4 text-emerald-300" />
-              <span>Export Official XLSX</span>
-            </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setExportModalOpen(true)}
+            className="nirf-btn nirf-btn-secondary text-xs"
+          >
+            <PortalIcon name="dl" />
+            <span>Export Official XLSX</span>
+          </button>
 
-            {canMutate && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setDeptModalOpen(true)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
-                >
-                  <Plus className="h-4 w-4 text-emerald-300" />
-                  <span>Add Department</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInviteModalOpen(true)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-forest-900 hover:bg-forest-50 font-bold text-xs flex items-center gap-2 shadow-sm transition-colors"
-                >
-                  <Users className="h-4 w-4" />
-                  <span>Invite Team Member</span>
-                </button>
-              </>
-            )}
-          </div>
+          {canMutate && (
+            <>
+              <button
+                type="button"
+                onClick={() => setDeptModalOpen(true)}
+                className="nirf-btn nirf-btn-secondary text-xs"
+              >
+                <PortalIcon name="inst" />
+                <span>Add Department</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(true)}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                <PortalIcon name="users" />
+                <span>Invite Team Member</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Authentication / Empty Notice when unauthenticated */}
+      {/* Auth / Unconfigured Notice */}
       {!isAuthorizedForView && (
         <div
           role="status"
-          className="donezo-card p-5 bg-semantic-warning-bg/70 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-amber-950"
+          className="nirf-card p-5 bg-semantic-warning-bg border-semantic-warning-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-semantic-warning"
         >
           <div className="flex items-start gap-3">
-            <Lock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+            <span className="text-lg shrink-0 mt-0.5">
+              <PortalIcon name="lock" />
+            </span>
             <div>
-              <p className="font-extrabold text-sm">
+              <p className="font-bold text-sm">
                 {backendConfigured
                   ? `Sign in required for ${isSuperAdmin ? "Super Admin" : "Dean"} institutional data`
                   : "Supabase Backend Environment Not Configured"}
               </p>
-              <p className="mt-0.5 text-amber-900/90">
-                No hardcoded demo counts or fake metrics are shown. Sign in through{" "}
+              <p className="mt-0.5 text-text-primary">
+                No demo counts or placeholder metrics are shown. Sign in through{" "}
                 <Link
                   href={isSuperAdmin ? "/super-admin/login" : "/dean/login"}
-                  className="font-bold underline"
+                  className="font-bold text-accent-text underline underline-offset-4"
                 >
                   /{isSuperAdmin ? "super-admin" : "dean"}/login
                 </Link>{" "}
-                once your Supabase credentials and migrations are applied.
+                to view authorized records.
               </p>
             </div>
           </div>
           <Link
             href={isSuperAdmin ? "/super-admin/login" : "/dean/login"}
-            className="shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-xs flex items-center gap-1.5"
+            className="nirf-btn nirf-btn-primary text-xs shrink-0"
           >
             <span>Portal Sign In</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <PortalIcon name="arrow" />
           </Link>
         </div>
       )}
@@ -444,39 +427,48 @@ export function InstitutionalDashboardHub({
       {banner && (
         <div
           role={banner.tone === "error" ? "alert" : "status"}
-          className={`donezo-card p-4 text-xs font-semibold flex items-center justify-between ${
+          className={`nirf-card p-4 text-xs font-semibold flex items-center justify-between gap-3 ${
             banner.tone === "success"
-              ? "bg-semantic-success-bg border-emerald-300 text-semantic-success"
-              : "bg-semantic-error-bg border-rose-300 text-semantic-error"
+              ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+              : "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
           }`}
         >
           <div className="flex items-center gap-2">
-            {banner.tone === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
+            <PortalIcon name={banner.tone === "success" ? "check" : "shield"} />
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Close alert">
-            <X className="h-4 w-4" />
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Close alert"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[var(--r-sm)] hover:bg-row-hover"
+          >
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
       )}
 
-      {/* 4 Donezo KPI Cards (Zero fake metrics!) */}
+      {/* KPI Strip (Playfair big numbers, zero fabricated data) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-forest-800 text-white rounded-3xl p-5 flex flex-col justify-between shadow-sm">
+        <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
-            <span className="text-xs font-bold text-emerald-200">
+            <span className="text-xs font-bold text-accent-text">
               Institutional Records
             </span>
-            <Database className="h-4 w-4 text-emerald-300" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="db" />
+            </span>
           </div>
-          <div className="my-3 text-4xl font-extrabold tabular-nums">
-            {isAuthorizedForView ? totalCommittedRecords.toLocaleString() : "—"}
+          <div className="my-3 font-display text-4xl font-bold text-accent-display tabular-nums">
+            {isLoadingData && isAuthorizedForView ? (
+              <NirfSkeleton className="h-9 w-24" />
+            ) : isAuthorizedForView ? (
+              totalCommittedRecords.toLocaleString()
+            ) : (
+              "—"
+            )}
           </div>
-          <p className="text-xs text-emerald-100/80">
+          <p className="text-xs text-text-muted">
             {isAuthorizedForView
               ? totalCommittedRecords === 0
                 ? "Empty database — import or add records"
@@ -485,14 +477,16 @@ export function InstitutionalDashboardHub({
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-bold text-text-muted">
               Categories Covered
             </span>
-            <Layers className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="grid" />
+            </span>
           </div>
-          <div className="my-3 text-4xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-3 font-display text-4xl font-bold text-text-primary tabular-nums">
             {isAuthorizedForView
               ? `${coveredCategoriesCount}/${totalInputCategoriesCount}`
               : "—"}
@@ -502,16 +496,18 @@ export function InstitutionalDashboardHub({
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-bold text-text-muted">
               Departments &amp; Cycles
             </span>
-            <Building2 className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="inst" />
+            </span>
           </div>
-          <div className="my-3 text-4xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-3 font-display text-4xl font-bold text-text-primary tabular-nums">
             {isAuthorizedForView
-              ? `${departments.length} • ${cycles.length}`
+              ? `${departments.length} · ${cycles.length}`
               : "—"}
           </div>
           <div className="flex items-center justify-between text-xs text-text-muted">
@@ -520,23 +516,25 @@ export function InstitutionalDashboardHub({
               <button
                 type="button"
                 onClick={() => setCycleModalOpen(true)}
-                className="font-bold text-forest-800 hover:underline flex items-center gap-0.5"
+                className="font-bold text-accent-text hover:underline inline-flex items-center gap-1"
               >
-                <CalendarDays className="h-3 w-3" />
-                + Cycle
+                <PortalIcon name="cal" />
+                <span>+ Cycle</span>
               </button>
             )}
           </div>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-bold text-text-muted">
               Official NIRF Score
             </span>
-            <Info className="h-4 w-4 text-semantic-warning" />
+            <span className="text-semantic-warning text-lg">
+              <PortalIcon name="trophy" />
+            </span>
           </div>
-          <div className="my-3 text-2xl font-extrabold text-semantic-warning">
+          <div className="my-3 font-display text-2xl font-bold text-semantic-warning">
             {scoreStatus.isCalculable && scoreStatus.overallScore !== null
               ? scoreStatus.overallScore
               : "Unavailable"}
@@ -547,12 +545,12 @@ export function InstitutionalDashboardHub({
         </div>
       </div>
 
-      {/* Analytics Row: Module Record Coverage Chart + Module List */}
+      {/* Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-7 donezo-card p-6 space-y-4">
+        <div className="lg:col-span-7 nirf-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-extrabold text-text-primary">
+              <h2 className="font-display text-lg font-semibold text-text-primary">
                 Records by NIRF Module (Actual Scope)
               </h2>
               <p className="text-xs text-text-muted">
@@ -562,43 +560,51 @@ export function InstitutionalDashboardHub({
             <button
               type="button"
               onClick={() => setShowChartTable(!showChartTable)}
-              className="px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-text-secondary hover:bg-canvas flex items-center gap-1.5 self-start"
+              className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs self-start"
             >
-              <TableIcon className="h-3.5 w-3.5" />
+              <PortalIcon name={showChartTable ? "chart" : "grid"} />
               <span>{showChartTable ? "Bar Chart" : "Data Table"}</span>
             </button>
           </div>
 
           {!isAuthorizedForView ? (
-            <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
-              <BarChart3 className="h-7 w-7 mx-auto mb-2 text-text-muted" />
-              Sign in as {isSuperAdmin ? "Super Admin" : "Dean"} to visualize real database coverage.
+            <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted space-y-2">
+              <span className="text-2xl text-accent-display inline-flex">
+                <PortalIcon name="chart" />
+              </span>
+              <p>
+                Sign in as {isSuperAdmin ? "Super Admin" : "Dean"} to visualize real database coverage.
+              </p>
             </div>
           ) : totalCommittedRecords === 0 ? (
-            <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
-              <BarChart3 className="h-7 w-7 mx-auto mb-2 text-text-muted" />
-              No records have been imported or added yet. Open any NIRF module below to import XLSX data or add records.
+            <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted space-y-2">
+              <span className="text-2xl text-accent-display inline-flex">
+                <PortalIcon name="chart" />
+              </span>
+              <p>
+                No records have been imported or added yet. Open any NIRF module to import XLSX data or add records.
+              </p>
             </div>
           ) : showChartTable ? (
-            <div className="table-scroll rounded-2xl border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-canvas border-b border-border font-bold text-text-muted">
+            <div className="table-scroll rounded-[var(--r-md)] border border-border">
+              <table className="nirf-table">
+                <thead>
                   <tr>
-                    <th className="py-2.5 px-4">Module</th>
-                    <th className="py-2.5 px-4">Title</th>
-                    <th className="py-2.5 px-4">Records</th>
-                    <th className="py-2.5 px-4">Populated Input Sheets</th>
+                    <th>Module</th>
+                    <th>Title</th>
+                    <th>Records</th>
+                    <th>Populated Input Sheets</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody>
                   {moduleStats.map((m) => (
                     <tr key={m.code}>
-                      <td className="py-2.5 px-4 font-mono font-bold text-forest-800">
+                      <td className="font-mono font-bold text-accent-text">
                         {m.code}
                       </td>
-                      <td className="py-2.5 px-4 font-semibold">{m.name}</td>
-                      <td className="py-2.5 px-4 tabular-nums">{m.records}</td>
-                      <td className="py-2.5 px-4 tabular-nums">
+                      <td className="font-semibold">{m.name}</td>
+                      <td className="tabular-nums">{m.records}</td>
+                      <td className="tabular-nums">
                         {m.populatedCategories} / {m.inputCategories}
                       </td>
                     </tr>
@@ -610,13 +616,35 @@ export function InstitutionalDashboardHub({
             <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={moduleStats}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E8ECE9" vertical={false} />
-                  <XAxis dataKey="code" tick={{ fill: "#4B5565", fontSize: 12 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: "#4B5565", fontSize: 12 }} />
-                  <Tooltip />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={chartTokens.grid}
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="code"
+                    tick={{ fill: chartTokens.axis, fontSize: 12 }}
+                    axisLine={{ stroke: chartTokens.grid }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: chartTokens.axis, fontSize: 12 }}
+                    axisLine={{ stroke: chartTokens.grid }}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: chartTokens.tooltipBg,
+                      borderColor: chartTokens.tooltipBorder,
+                      color: chartTokens.text,
+                      borderRadius: "var(--r-sm)",
+                      fontSize: "12px",
+                    }}
+                  />
                   <Bar
                     dataKey="records"
-                    fill="var(--brand-800)"
+                    fill={chartTokens.colors[0]}
                     radius={[6, 6, 0, 0]}
                     name="Committed Records"
                   />
@@ -626,17 +654,17 @@ export function InstitutionalDashboardHub({
           )}
         </div>
 
-        <div className="lg:col-span-5 donezo-card p-6 space-y-4">
+        <div className="lg:col-span-5 nirf-card p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-extrabold text-text-primary">
+            <h2 className="font-display text-lg font-semibold text-text-primary">
               5 NIRF Modules Drill-Down
             </h2>
             <Link
               href="/analytics"
-              className="text-xs font-bold text-forest-800 hover:underline flex items-center gap-0.5"
+              className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
             >
-              Analytics Center
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <span>Analytics Center</span>
+              <PortalIcon name="arrow" />
             </Link>
           </div>
 
@@ -645,11 +673,11 @@ export function InstitutionalDashboardHub({
               <Link
                 key={m.code}
                 href={`/workbooks/${m.code}`}
-                className="block p-3.5 rounded-2xl border border-border hover:border-forest-500 bg-canvas/40 hover:bg-forest-50/40 transition-colors"
+                className="block p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong hover:shadow-glow transition-all"
               >
                 <div className="flex items-center justify-between text-xs mb-1.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-bold px-2 py-0.5 rounded bg-forest-800 text-white">
+                    <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                       {m.code}
                     </span>
                     <span className="font-bold text-text-primary truncate">
@@ -662,7 +690,7 @@ export function InstitutionalDashboardHub({
                 </div>
                 <div className="flex items-center justify-between text-xs text-text-muted tabular-nums">
                   <span>{m.totalCategories} worksheets</span>
-                  <span className="font-bold text-forest-800">
+                  <span className="font-bold text-accent-text">
                     {isAuthorizedForView ? `${m.records} records` : "Explore →"}
                   </span>
                 </div>
@@ -672,12 +700,12 @@ export function InstitutionalDashboardHub({
         </div>
       </div>
 
-      {/* Super Admin Team & Department Directory OR Dean Audit Read View */}
+      {/* Super Admin Team & Department Directory */}
       {isSuperAdmin && isAuthorizedForView && (
-        <div className="donezo-card p-6 space-y-4">
+        <div className="nirf-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-extrabold text-text-primary">
+              <h2 className="font-display text-lg font-semibold text-text-primary">
                 Institutional Memberships ({members.length})
               </h2>
               <p className="text-xs text-text-muted">
@@ -687,9 +715,9 @@ export function InstitutionalDashboardHub({
             <button
               type="button"
               onClick={() => setInviteModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold flex items-center gap-1.5 self-start"
+              className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs self-start"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <PortalIcon name="users" />
               <span>Invite Person</span>
             </button>
           </div>
@@ -699,40 +727,41 @@ export function InstitutionalDashboardHub({
               No memberships returned yet.
             </p>
           ) : (
-            <div className="table-scroll rounded-2xl border border-border">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+            <div className="table-scroll rounded-[var(--r-md)] border border-border">
+              <table className="nirf-table">
+                <thead>
                   <tr>
-                    <th className="py-3 px-4">Full Name</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Access</th>
+                    <th>Full Name</th>
+                    <th>Role</th>
+                    <th>Department</th>
+                    <th>Status</th>
+                    <th className="text-right">Access</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border bg-surface">
+                <tbody>
                   {members.map((m) => (
                     <tr key={m.user_id}>
-                      <td className="py-2.5 px-4 font-bold text-text-primary">
+                      <td className="font-bold text-text-primary">
                         {m.full_name}
                       </td>
-                      <td className="py-2.5 px-4">{roleNames[m.role]}</td>
-                      <td className="py-2.5 px-4 font-mono">
+                      <td>{roleNames[m.role]}</td>
+                      <td className="font-mono">
                         {departments.find((d) => d.id === m.department_id)
                           ?.code || "Institutional"}
                       </td>
-                      <td className="py-2.5 px-4">
+                      <td>
                         <span
-                          className={`px-2 py-0.5 rounded-full font-bold ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                             m.is_active
-                              ? "bg-semantic-success-bg text-semantic-success"
-                              : "bg-semantic-error-bg text-semantic-error"
+                              ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+                              : "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
                           }`}
                         >
-                          {m.is_active ? "Active" : "Disabled"}
+                          <PortalIcon name={m.is_active ? "check" : "lock"} />
+                          <span>{m.is_active ? "Active" : "Disabled"}</span>
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-right">
+                      <td className="text-right">
                         {["dean", "department_admin", "coordinator"].includes(m.role) ? (
                           <button
                             type="button"
@@ -746,7 +775,7 @@ export function InstitutionalDashboardHub({
                                 role: m.role,
                               });
                             }}
-                            className="px-2.5 py-1 rounded-lg border border-border hover:bg-forest-50 text-forest-800 font-bold transition-colors"
+                            className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
                           >
                             Reset Password / Link
                           </button>
@@ -763,11 +792,11 @@ export function InstitutionalDashboardHub({
         </div>
       )}
 
-      {/* Recent Server Activity Table (Shared Institutional Visibility) */}
-      <div className="donezo-card p-6 space-y-4">
+      {/* Recent Server Activity Table */}
+      <div className="nirf-card p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-extrabold text-text-primary">
+            <h2 className="font-display text-lg font-semibold text-text-primary">
               Recent Institutional Audit Events
             </h2>
             <p className="text-xs text-text-muted">
@@ -776,40 +805,40 @@ export function InstitutionalDashboardHub({
           </div>
           <Link
             href="/audit-logs"
-            className="text-xs font-bold text-forest-800 hover:underline"
+            className="text-xs font-bold text-accent-text hover:underline"
           >
             Full Audit Trail →
           </Link>
         </div>
 
         {auditLogs.length === 0 ? (
-          <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+          <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
             {isAuthorizedForView
               ? "No audit events recorded for the selected filters yet."
               : "Sign in to view institutional activity logs."}
           </div>
         ) : (
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-[var(--r-md)] border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">Timestamp</th>
-                  <th className="py-3 px-4">Action</th>
-                  <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">Category</th>
+                  <th>Timestamp</th>
+                  <th>Action</th>
+                  <th>Role</th>
+                  <th>Category</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border bg-surface">
+              <tbody>
                 {auditLogs.slice(0, 8).map((log) => (
                   <tr key={log.id}>
-                    <td className="py-2.5 px-4 font-mono text-text-muted">
+                    <td className="font-mono text-text-muted">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 font-bold text-forest-800">
+                    <td className="font-bold text-accent-text">
                       {log.action}
                     </td>
-                    <td className="py-2.5 px-4">{log.actor_role}</td>
-                    <td className="py-2.5 px-4">
+                    <td>{log.actor_role}</td>
+                    <td>
                       {categoryById(log.category_id || "")?.name || "Platform"}
                     </td>
                   </tr>
@@ -821,437 +850,414 @@ export function InstitutionalDashboardHub({
       </div>
 
       {/* EXPORT MODAL */}
-      {exportModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Export official Excel workbooks"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-lg bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <h3 className="text-base font-extrabold text-text-primary">
-                  Original-Template Excel Export
-                </h3>
-                <p className="text-xs text-text-muted">
-                  Generates original-format .xlsx files preserving immutable masters
+      <NirfModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        title="Original-Template Excel Export"
+        subtitle="Generates original-format .xlsx files preserving immutable masters"
+      >
+        <div className="space-y-2.5">
+          {moduleStats.map((m) => (
+            <div
+              key={m.code}
+              className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-text-primary">
+                  {m.code} — {m.name}
+                </p>
+                <p className="text-xs text-text-muted font-mono truncate">
+                  {m.filename}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setExportModalOpen(false)}
-                aria-label="Close export dialog"
+                disabled={busy}
+                onClick={() => void handleExportModule(m.code, m.filename)}
+                className="nirf-btn nirf-btn-primary min-h-[38px] px-3 text-xs shrink-0"
               >
-                <X className="h-5 w-5 text-text-muted" />
+                Download
               </button>
             </div>
-            <div className="space-y-2.5">
-              {moduleStats.map((m) => (
-                <div
-                  key={m.code}
-                  className="p-3.5 rounded-2xl border border-border bg-canvas/40 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-text-primary">
-                      {m.code} — {m.name}
-                    </p>
-                    <p className="text-xs text-text-muted font-mono truncate">
-                      {m.filename}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleExportModule(m.code, m.filename)}
-                    className="shrink-0 px-3 py-1.5 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold"
-                  >
-                    Download
-                  </button>
-                </div>
-              ))}
+          ))}
+        </div>
+      </NirfModal>
+
+      {/* ADD DEPARTMENT MODAL */}
+      <NirfModal
+        open={deptModalOpen}
+        onClose={() => setDeptModalOpen(false)}
+        title="Create Institutional Department"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateDepartment} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Department Code
+            </label>
+            <input
+              required
+              value={deptCode}
+              onChange={(e) => setDeptCode(e.target.value)}
+              placeholder="e.g. CSE"
+              className="nirf-input uppercase"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Department Name
+            </label>
+            <input
+              required
+              value={deptName}
+              onChange={(e) => setDeptName(e.target.value)}
+              placeholder="Computer Science and Engineering"
+              className="nirf-input"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setDeptModalOpen(false)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              Save Department
+            </button>
+          </div>
+        </form>
+      </NirfModal>
+
+      {/* CREATE CYCLE MODAL */}
+      <NirfModal
+        open={cycleModalOpen}
+        onClose={() => setCycleModalOpen(false)}
+        title="Create Assessment Cycle"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateCycle} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Cycle Name
+            </label>
+            <input
+              required
+              value={cycleName}
+              onChange={(e) => setCycleName(e.target.value)}
+              placeholder="e.g. NIRF 2026 Engineering Cycle"
+              className="nirf-input"
+            />
+          </div>
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Reporting Year
+            </label>
+            <input
+              type="number"
+              required
+              min={2000}
+              max={2200}
+              value={cycleYear}
+              onChange={(e) => setCycleYear(e.target.value)}
+              className="nirf-input"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-3 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setCycleModalOpen(false)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              Save Cycle
+            </button>
+          </div>
+        </form>
+      </NirfModal>
+
+      {/* INVITE USER MODAL */}
+      <NirfModal
+        open={inviteModalOpen}
+        onClose={() => {
+          setInviteError(null);
+          setActivationLink(null);
+          setInvPassword("");
+          setInviteModalOpen(false);
+        }}
+        title="Invite Institutional Account"
+        subtitle="Activation links are generated via Supabase Auth. Passwords are never emailed."
+        maxWidthClass="max-w-md"
+      >
+        {inviteError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-xs font-semibold text-semantic-error"
+          >
+            {inviteError}
+          </div>
+        )}
+        {activationLink ? (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-[var(--r-sm)] border border-semantic-success-border bg-semantic-success-bg p-3 text-semantic-success space-y-2">
+              <p className="font-bold">Account provisioned successfully!</p>
+              <p className="text-xs leading-relaxed text-text-primary">
+                Supabase email delivery rate limit was reached, so a direct one-time activation link has been generated. Open or share this link with the user so they can set their password:
+              </p>
+              <input
+                readOnly
+                value={activationLink}
+                onClick={(e) => e.currentTarget.select()}
+                className="nirf-input font-mono text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(activationLink);
+                }}
+                className="nirf-btn nirf-btn-secondary text-xs"
+              >
+                Copy Link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivationLink(null);
+                  setInviteError(null);
+                  setInviteModalOpen(false);
+                }}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                Done
+              </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* ADD DEPARTMENT MODAL (Super Admin only) */}
-      {deptModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Add department"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-4">
-              Create Institutional Department
-            </h3>
-            <form onSubmit={handleCreateDepartment} className="space-y-4 text-xs">
+        ) : (
+          <form onSubmit={handleInviteMember} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Full Name
+              </label>
+              <input
+                required
+                value={invName}
+                onChange={(e) => setInvName(e.target.value)}
+                className="nirf-input"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Institutional Email
+              </label>
+              <input
+                type="email"
+                required
+                value={invEmail}
+                onChange={(e) => setInvEmail(e.target.value)}
+                className="nirf-input"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Role
+              </label>
+              <select
+                value={invRole}
+                onChange={(e) =>
+                  setInvRole(
+                    e.target.value as "dean" | "department_admin" | "coordinator"
+                  )
+                }
+                className="nirf-input"
+              >
+                <option value="department_admin">Department Admin (HOD)</option>
+                <option value="coordinator">NIRF Coordinator</option>
+                <option value="dean">Dean (Read-Only Institutional)</option>
+              </select>
+            </div>
+            {invRole !== "dean" && (
               <div>
-                <label className="block font-bold mb-1">Department Code</label>
-                <input
-                  required
-                  value={deptCode}
-                  onChange={(e) => setDeptCode(e.target.value)}
-                  placeholder="e.g. CSE"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border uppercase"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Department Name</label>
-                <input
-                  required
-                  value={deptName}
-                  onChange={(e) => setDeptName(e.target.value)}
-                  placeholder="Computer Science and Engineering"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setDeptModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-border font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                >
-                  Save Department
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* CREATE CYCLE MODAL (Super Admin only) */}
-      {cycleModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Create assessment cycle"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-4">
-              Create Assessment Cycle
-            </h3>
-            <form onSubmit={handleCreateCycle} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Cycle Name</label>
-                <input
-                  required
-                  value={cycleName}
-                  onChange={(e) => setCycleName(e.target.value)}
-                  placeholder="e.g. NIRF 2026 Engineering Cycle"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Reporting Year</label>
-                <input
-                  type="number"
-                  required
-                  min={2000}
-                  max={2200}
-                  value={cycleYear}
-                  onChange={(e) => setCycleYear(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setCycleModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-border font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                >
-                  Save Cycle
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* INVITE USER MODAL (Super Admin only) */}
-      {inviteModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Invite user"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-2">
-              Invite Institutional Account
-            </h3>
-            <p className="text-xs text-text-muted mb-4">
-              Activation links are generated via Supabase Auth. Passwords are never emailed.
-            </p>
-            {inviteError && (
-              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-                {inviteError}
-              </div>
-            )}
-            {activationLink ? (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
-                  <p className="font-bold">
-                    Account provisioned successfully!
-                  </p>
-                  <p className="text-[11px] leading-relaxed">
-                    Supabase email delivery rate limit was reached, so a direct one-time activation link has been generated. Open or share this link with the user so they can set their password:
-                  </p>
-                  <input
-                    readOnly
-                    value={activationLink}
-                    onClick={(e) => e.currentTarget.select()}
-                    className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(activationLink);
-                    }}
-                    className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
-                  >
-                    Copy Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivationLink(null);
-                      setInviteError(null);
-                      setInviteModalOpen(false);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            ) : (
-            <form onSubmit={handleInviteMember} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Full Name</label>
-                <input
-                  required
-                  value={invName}
-                  onChange={(e) => setInvName(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Institutional Email</label>
-                <input
-                  type="email"
-                  required
-                  value={invEmail}
-                  onChange={(e) => setInvEmail(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Role</label>
+                <label className="block font-bold mb-1.5 text-text-primary">
+                  Department
+                </label>
                 <select
-                  value={invRole}
-                  onChange={(e) =>
-                    setInvRole(
-                      e.target.value as "dean" | "department_admin" | "coordinator"
-                    )
-                  }
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface"
+                  required
+                  value={invDept}
+                  onChange={(e) => setInvDept(e.target.value)}
+                  className="nirf-input"
                 >
-                  <option value="department_admin">Department Admin (HOD)</option>
-                  <option value="coordinator">NIRF Coordinator</option>
-                  <option value="dean">Dean (Read-Only Institutional)</option>
+                  <option value="">Select department</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
                 </select>
               </div>
-              {invRole !== "dean" && (
-                <div>
-                  <label className="block font-bold mb-1">Department</label>
-                  <select
-                    required
-                    value={invDept}
-                    onChange={(e) => setInvDept(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface"
-                  >
-                    <option value="">Select department</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div>
-                <label className="block font-bold mb-1">
-                  Option: Set Password Directly (Instant Login)
-                </label>
+            )}
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Option: Set Password Directly (Instant Login)
+              </label>
+              <input
+                type="password"
+                minLength={8}
+                value={invPassword}
+                onChange={(e) => setInvPassword(e.target.value)}
+                placeholder="Min 8 chars for instant login, or leave blank for activation link"
+                className="nirf-input"
+              />
+              <p className="text-xs text-text-muted mt-1">
+                Leaving blank creates an activation link. Entering a password confirms the account immediately without needing email delivery.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setInviteError(null);
+                  setActivationLink(null);
+                  setInvPassword("");
+                  setInviteModalOpen(false);
+                }}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                {busy
+                  ? "Provisioning..."
+                  : invPassword.trim()
+                  ? "Create Active Account"
+                  : "Send Invitation"}
+              </button>
+            </div>
+          </form>
+        )}
+      </NirfModal>
+
+      {/* RESET ACCESS / PASSWORD MODAL */}
+      <NirfModal
+        open={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null);
+          setResetResult(null);
+          setResetError(null);
+          setResetPassword("");
+        }}
+        title={`Reset Access — ${resetTarget?.full_name || ""}`}
+        subtitle="Set a new password directly for immediate sign-in, or leave blank to generate a one-time Supabase recovery link."
+        maxWidthClass="max-w-md"
+      >
+        {resetError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-xs font-semibold text-semantic-error"
+          >
+            {resetError}
+          </div>
+        )}
+        {resetResult ? (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-[var(--r-sm)] border border-semantic-success-border bg-semantic-success-bg p-3 text-semantic-success space-y-2">
+              <p className="font-bold">
+                {resetResult.mode === "password_updated"
+                  ? `Password updated & confirmed for ${resetResult.email}`
+                  : `Recovery link generated for ${resetResult.email}`}
+              </p>
+              {resetResult.activationLink && (
                 <input
-                  type="password"
-                  minLength={8}
-                  value={invPassword}
-                  onChange={(e) => setInvPassword(e.target.value)}
-                  placeholder="Min 8 chars for instant login, or leave blank for activation link"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
+                  readOnly
+                  value={resetResult.activationLink}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="nirf-input font-mono text-xs"
                 />
-                <p className="text-[11px] text-text-muted mt-1">
-                  Leaving blank creates an activation link. Entering a password confirms the account immediately without needing email delivery.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              {resetResult.activationLink && (
                 <button
                   type="button"
                   onClick={() => {
-                    setInviteError(null);
-                    setActivationLink(null);
-                    setInvPassword("");
-                    setInviteModalOpen(false);
+                    void navigator.clipboard?.writeText(resetResult.activationLink!);
                   }}
-                  className="px-4 py-2 rounded-xl border border-border font-bold"
+                  className="nirf-btn nirf-btn-secondary text-xs"
                 >
-                  Cancel
+                  Copy Link
                 </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
-                >
-                  {busy
-                    ? "Provisioning..."
-                    : invPassword.trim()
-                    ? "Create Active Account"
-                    : "Send Invitation"}
-                </button>
-              </div>
-            </form>
-            )}
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetResult(null);
+                  setResetError(null);
+                }}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                Done
+              </button>
+            </div>
           </div>
-        </div>
-      )}
-
-      {/* RESET ACCESS / PASSWORD MODAL (Super Admin) */}
-      {resetTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Reset account access"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-1">
-              Reset Access — {resetTarget.full_name}
-            </h3>
-            <p className="text-xs text-text-muted mb-4">
-              Set a new password directly for immediate sign-in, or leave blank to generate a one-time Supabase recovery link.
-            </p>
-            {resetError && (
-              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-                {resetError}
-              </div>
-            )}
-            {resetResult ? (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
-                  <p className="font-bold">
-                    {resetResult.mode === "password_updated"
-                      ? `Password updated & confirmed for ${resetResult.email}`
-                      : `Recovery link generated for ${resetResult.email}`}
-                  </p>
-                  {resetResult.activationLink && (
-                    <input
-                      readOnly
-                      value={resetResult.activationLink}
-                      onClick={(e) => e.currentTarget.select()}
-                      className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-                    />
-                  )}
-                </div>
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  {resetResult.activationLink && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(resetResult.activationLink!);
-                      }}
-                      className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
-                    >
-                      Copy Link
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetTarget(null);
-                      setResetResult(null);
-                      setResetError(null);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleResetAccess} className="space-y-4 text-xs">
-                <div>
-                  <label className="block font-bold mb-1">
-                    New Password (Optional — Leave blank for Recovery Link)
-                  </label>
-                  <input
-                    type="password"
-                    minLength={8}
-                    value={resetPassword}
-                    onChange={(e) => setResetPassword(e.target.value)}
-                    placeholder="Min 8 characters to set password directly"
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setResetTarget(null);
-                      setResetError(null);
-                      setResetPassword("");
-                    }}
-                    className="px-4 py-2 rounded-xl border border-border font-bold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
-                  >
-                    {busy
-                      ? "Updating..."
-                      : resetPassword.trim()
-                      ? "Update Password"
-                      : "Generate Recovery Link"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+        ) : (
+          <form onSubmit={handleResetAccess} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                New Password (Optional — Leave blank for Recovery Link)
+              </label>
+              <input
+                type="password"
+                minLength={8}
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                placeholder="Min 8 characters to set password directly"
+                className="nirf-input"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setResetTarget(null);
+                  setResetError(null);
+                  setResetPassword("");
+                }}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                {busy
+                  ? "Updating..."
+                  : resetPassword.trim()
+                  ? "Update Password"
+                  : "Generate Recovery Link"}
+              </button>
+            </div>
+          </form>
+        )}
+      </NirfModal>
     </div>
   );
 }

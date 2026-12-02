@@ -3,19 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import {
-  Users,
-  Database,
-  Layers,
-  Lock,
-  ArrowUpRight,
-  Upload,
-  Plus,
-} from "lucide-react";
-import {
   usePlatform,
   categories,
   categoryById,
 } from "@/context/platform-context";
+import { PortalIcon } from "@/components/landing/portal-theme";
 
 export function CoordinatorWorkspace() {
   const {
@@ -46,48 +38,46 @@ export function CoordinatorWorkspace() {
       : categories.filter((c) => myAssignedIds.includes(c.id));
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Header Banner */}
-      <div className="rounded-3xl bg-forest-900 text-white p-6 sm:p-8 relative overflow-hidden shadow-lg">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-forest-800 border border-emerald-400/30 text-emerald-200">
-                <Users className="h-3.5 w-3.5" />
-                Department NIRF Coordinator Workspace
-              </span>
-              {dept && (
-                <span className="text-xs font-semibold text-emerald-200">
-                  • Department: {dept.code}
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Structured Forms, Imports &amp; Assigned Categories
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
-              Collaborate on your department&apos;s centralized dataset using validated web forms or original-format XLSX imports. Authorized changes commit directly with automatic audit history.
-            </p>
-          </div>
+    <div className="space-y-6 pb-12 nirf-view-fade">
+      {/* Page Header */}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+            <PortalIcon name="users" />
+            <span>Department NIRF Coordinator Workspace</span>
+          </span>
+          {dept && (
+            <span className="text-xs font-semibold text-accent-text">
+              · Department: {dept.code}
+            </span>
+          )}
         </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+          Structured Forms, Imports &amp; Assigned Categories
+        </h1>
+        <p className="text-sm text-text-muted max-w-2xl">
+          Collaborate on your department’s centralized dataset using validated web forms or original-format XLSX imports.
+        </p>
       </div>
 
       {!isAuthorizedCoord && (
         <div
           role="status"
-          className="donezo-card p-5 bg-semantic-warning-bg/70 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-amber-950"
+          className="nirf-card p-5 bg-semantic-warning-bg border-semantic-warning-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-semantic-warning"
         >
           <div className="flex items-start gap-3">
-            <Lock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+            <span className="text-lg shrink-0 mt-0.5">
+              <PortalIcon name="lock" />
+            </span>
             <div>
-              <p className="font-extrabold text-sm">
+              <p className="font-bold text-sm">
                 {backendConfigured
                   ? "Coordinator Authentication Required"
                   : "Supabase Backend Environment Not Configured"}
               </p>
-              <p className="mt-0.5">
+              <p className="mt-0.5 text-text-primary">
                 Sign in at{" "}
-                <Link href="/coordinator/login" className="font-bold underline">
+                <Link href="/coordinator/login" className="font-bold text-accent-text underline underline-offset-4">
                   /coordinator/login
                 </Link>{" "}
                 to view your assigned categories, import Excel workbooks, or enter/edit records.
@@ -96,39 +86,43 @@ export function CoordinatorWorkspace() {
           </div>
           <Link
             href="/coordinator/login"
-            className="shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-forest-800 text-white font-bold text-xs flex items-center gap-1.5"
+            className="nirf-btn nirf-btn-primary text-xs shrink-0"
           >
             <span>Coordinator Sign In</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <PortalIcon name="arrow" />
           </Link>
         </div>
       )}
 
-      {/* KPI Cards */}
+      {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-forest-800 text-white rounded-3xl p-5 flex flex-col justify-between">
+        <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-200">
+            <span className="text-xs font-bold text-accent-text">
               Assigned Categories
             </span>
-            <Layers className="h-4 w-4 text-emerald-300" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="grid" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-accent-display tabular-nums">
             {isAuthorizedCoord ? visibleCategories.length : "—"}
           </div>
-          <p className="text-xs text-emerald-100/80">
+          <p className="text-xs text-text-muted">
             Assigned by Department HOD
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-text-muted">
               Records in Scope
             </span>
-            <Database className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="db" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
             {isAuthorizedCoord ? totalCommittedRecords.toLocaleString() : "—"}
           </div>
           <p className="text-xs text-text-muted">
@@ -136,14 +130,16 @@ export function CoordinatorWorkspace() {
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-text-muted">
               Recent Operations
             </span>
-            <Upload className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="cal" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
             {isAuthorizedCoord ? auditLogs.length : "—"}
           </div>
           <p className="text-xs text-text-muted">
@@ -153,9 +149,9 @@ export function CoordinatorWorkspace() {
       </div>
 
       {/* Assigned Categories Grid */}
-      <div className="donezo-card p-6 space-y-4">
+      <div className="nirf-card p-6 space-y-4">
         <div>
-          <h2 className="text-base font-extrabold text-text-primary">
+          <h2 className="font-display text-lg font-semibold text-text-primary">
             Your Assigned Source Categories
           </h2>
           <p className="text-xs text-text-muted">
@@ -164,11 +160,11 @@ export function CoordinatorWorkspace() {
         </div>
 
         {!isAuthorizedCoord ? (
-          <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
-            Sign in as a Department NIRF Coordinator to see your department&apos;s assigned categories.
+          <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
+            Sign in as a Department NIRF Coordinator to see your department’s assigned categories.
           </div>
         ) : visibleCategories.length === 0 ? (
-          <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+          <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
             No categories have been assigned to your coordinator account yet. Contact your Department HOD to assign categories.
           </div>
         ) : (
@@ -180,18 +176,18 @@ export function CoordinatorWorkspace() {
               return (
                 <div
                   key={cat.id}
-                  className="donezo-card donezo-card-hover p-5 flex flex-col justify-between"
+                  className="nirf-card nirf-card-interactive bg-panel-2 p-5 flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-forest-50 text-forest-800">
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                         {cat.module}
                       </span>
                       <span className="text-xs font-bold text-text-muted tabular-nums">
                         {count} records
                       </span>
                     </div>
-                    <h3 className="text-sm font-extrabold text-text-primary">
+                    <h3 className="text-sm font-bold text-text-primary">
                       {cat.name}
                     </h3>
                     <p className="text-xs text-text-muted mt-1 line-clamp-2">
@@ -201,10 +197,10 @@ export function CoordinatorWorkspace() {
                   <div className="pt-4 mt-4 border-t border-border">
                     <Link
                       href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
-                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      className="nirf-btn nirf-btn-primary w-full text-xs"
                     >
-                      <Plus className="h-3.5 w-3.5" />
                       <span>Open Forms &amp; Records</span>
+                      <PortalIcon name="arrow" />
                     </Link>
                   </div>
                 </div>
@@ -215,12 +211,12 @@ export function CoordinatorWorkspace() {
       </div>
 
       {/* Personal Activity Table */}
-      <div className="donezo-card p-6 space-y-3">
+      <div className="nirf-card p-6 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-text-primary">
+          <h2 className="font-display text-lg font-semibold text-text-primary">
             Your Activity &amp; Audit History
           </h2>
-          <Link href="/audit-logs" className="text-xs font-bold text-forest-800 hover:underline">
+          <Link href="/audit-logs" className="text-xs font-bold text-accent-text hover:underline">
             Full Audit Log →
           </Link>
         </div>
@@ -231,26 +227,26 @@ export function CoordinatorWorkspace() {
               : "Sign in to view your activity log."}
           </p>
         ) : (
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-[var(--r-md)] border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-2.5 px-4">Time</th>
-                  <th className="py-2.5 px-4">Action</th>
-                  <th className="py-2.5 px-4">Category</th>
+                  <th>Time</th>
+                  <th>Action</th>
+                  <th>Category</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {auditLogs.slice(0, 6).map((a) => (
                   <tr key={a.id}>
-                    <td className="py-2.5 px-4 font-mono text-text-muted">
+                    <td className="font-mono text-text-muted">
                       {new Date(a.created_at).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 font-bold text-forest-800">
+                    <td className="font-bold text-accent-text">
                       {a.action}
                     </td>
-                    <td className="py-2.5 px-4">
-                      {categoryById(a.category_id || "")?.name || "Workspace"}
+                    <td>
+                      {categoryById(a.category_id || "")?.name || "Department"}
                     </td>
                   </tr>
                 ))}

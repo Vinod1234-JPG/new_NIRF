@@ -230,7 +230,13 @@ export default function InstitutionalAccessPage() {
       canvas.remove();
       return;
     }
-    const cols = ["#A8F000", "#C9A24A", "#F2F7EE", "#6fb41b"];
+    const cs = window.getComputedStyle(document.documentElement);
+    const cols = [
+      cs.getPropertyValue("--accent").trim() || "currentColor",
+      cs.getPropertyValue("--gold").trim() || "currentColor",
+      cs.getPropertyValue("--text").trim() || "currentColor",
+      cs.getPropertyValue("--accent-text").trim() || "currentColor",
+    ];
     const rect = signBtnRef.current.getBoundingClientRect();
     const ps = Array.from({ length: 70 }, () => ({
       x: rect.left + rect.width / 2,

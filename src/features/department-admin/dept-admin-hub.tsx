@@ -3,24 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import {
-  Plus,
-  Building2,
-  Users,
-  Database,
-  Layers,
-  Lock,
-  ArrowUpRight,
-  CheckCircle2,
-  AlertCircle,
-  X,
-  UserX,
-  FolderPlus,
-} from "lucide-react";
-import {
   usePlatform,
   categories,
   categoryById,
 } from "@/context/platform-context";
+import { PortalIcon } from "@/components/landing/portal-theme";
+import { NirfModal } from "@/components/ui/nirf-ui";
 
 export function DepartmentAdminHub() {
   const {
@@ -107,10 +95,7 @@ export function DepartmentAdminHub() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Invitation failed.";
       setInviteError(msg);
-      setBanner({
-        tone: "error",
-        text: msg,
-      });
+      setBanner({ tone: "error", text: msg });
     } finally {
       setBusy(false);
     }
@@ -168,71 +153,71 @@ export function DepartmentAdminHub() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Banner */}
-      <div className="rounded-3xl bg-forest-900 text-white p-6 sm:p-8 relative overflow-hidden shadow-lg">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-forest-800 border border-emerald-400/30 text-emerald-200">
-                <Building2 className="h-3.5 w-3.5" />
-                Department Admin / HOD Portal
+    <div className="space-y-6 pb-12 nirf-view-fade">
+      {/* Page Header */}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+              <PortalIcon name="inst" />
+              <span>Department Admin / HOD Portal</span>
+            </span>
+            {dept && (
+              <span className="text-xs font-semibold text-accent-text">
+                · Locked Scope: {dept.code} ({dept.name})
               </span>
-              {dept && (
-                <span className="text-xs font-semibold text-emerald-200">
-                  • Locked Scope: {dept.code} ({dept.name})
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {dept ? `${dept.code} Department NIRF Workspace` : "Department Administration Workspace"}
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
-              Manage unlimited department NIRF coordinators, assign departmental data categories, import existing datasets, and maintain verified departmental records directly. No human approval gates.
-            </p>
+            )}
           </div>
-
-          {isAuthorizedHod && (
-            <button
-              type="button"
-              onClick={() => setInviteOpen(true)}
-              className="min-h-[42px] px-5 py-2.5 rounded-xl bg-white text-forest-900 hover:bg-forest-50 font-bold text-xs flex items-center gap-2 shadow-sm shrink-0 self-start"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add Coordinator</span>
-            </button>
-          )}
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            {dept ? `${dept.code} Department NIRF Workspace` : "Department Administration Workspace"}
+          </h1>
+          <p className="text-sm text-text-muted">
+            Provision department coordinators, assign departmental data categories, import datasets, and maintain records directly.
+          </p>
         </div>
+
+        {isAuthorizedHod && (
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            className="nirf-btn nirf-btn-primary text-xs shrink-0 self-start"
+          >
+            <PortalIcon name="users" />
+            <span>Add Coordinator</span>
+          </button>
+        )}
       </div>
 
       {!isAuthorizedHod && (
         <div
           role="status"
-          className="donezo-card p-5 bg-semantic-warning-bg/70 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-amber-950"
+          className="nirf-card p-5 bg-semantic-warning-bg border-semantic-warning-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs text-semantic-warning"
         >
           <div className="flex items-start gap-3">
-            <Lock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+            <span className="text-lg shrink-0 mt-0.5">
+              <PortalIcon name="lock" />
+            </span>
             <div>
-              <p className="font-extrabold text-sm">
+              <p className="font-bold text-sm">
                 {backendConfigured
                   ? "Department Admin / HOD Authentication Required"
                   : "Supabase Backend Environment Not Configured"}
               </p>
-              <p className="mt-0.5">
+              <p className="mt-0.5 text-text-primary">
                 Sign in at{" "}
-                <Link href="/department-admin/login" className="font-bold underline">
+                <Link href="/department-admin/login" className="font-bold text-accent-text underline underline-offset-4">
                   /department-admin/login
                 </Link>{" "}
-                to manage your department&apos;s coordinators and records. Cross-department isolation is enforced in PostgreSQL.
+                to manage your department’s coordinators and records.
               </p>
             </div>
           </div>
           <Link
             href="/department-admin/login"
-            className="shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-forest-800 text-white font-bold text-xs flex items-center gap-1.5"
+            className="nirf-btn nirf-btn-primary text-xs shrink-0"
           >
             <span>HOD Sign In</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
+            <PortalIcon name="arrow" />
           </Link>
         </div>
       )}
@@ -240,64 +225,71 @@ export function DepartmentAdminHub() {
       {banner && (
         <div
           role={banner.tone === "error" ? "alert" : "status"}
-          className={`donezo-card p-4 text-xs font-semibold flex items-center justify-between ${
+          className={`nirf-card p-4 text-xs font-semibold flex items-center justify-between gap-3 ${
             banner.tone === "success"
-              ? "bg-semantic-success-bg border-emerald-300 text-semantic-success"
-              : "bg-semantic-error-bg border-rose-300 text-semantic-error"
+              ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+              : "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
           }`}
         >
           <div className="flex items-center gap-2">
-            {banner.tone === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
+            <PortalIcon name={banner.tone === "success" ? "check" : "shield"} />
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} aria-label="Close">
-            <X className="h-4 w-4" />
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Close alert"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[var(--r-sm)] hover:bg-row-hover"
+          >
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
       )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-forest-800 text-white rounded-3xl p-5 flex flex-col justify-between">
+        <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-200">
+            <span className="text-xs font-bold text-accent-text">
               Department Records
             </span>
-            <Database className="h-4 w-4 text-emerald-300" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="db" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-accent-display tabular-nums">
             {isAuthorizedHod ? totalCommittedRecords.toLocaleString() : "—"}
           </div>
-          <p className="text-xs text-emerald-100/80">
+          <p className="text-xs text-text-muted">
             Owned by your department only
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-text-muted">
               Department Coordinators
             </span>
-            <Users className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="users" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
             {isAuthorizedHod ? deptCoordinators.length : "—"}
           </div>
           <p className="text-xs text-text-muted">No fixed account cap</p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
+        <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-text-muted">
               Department Input Categories
             </span>
-            <Layers className="h-4 w-4 text-forest-800" />
+            <span className="text-accent-display text-lg">
+              <PortalIcon name="grid" />
+            </span>
           </div>
-          <div className="my-2 text-3xl font-extrabold text-text-primary tabular-nums">
+          <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
             {deptCategories.length}
           </div>
           <p className="text-xs text-text-muted">
@@ -307,10 +299,10 @@ export function DepartmentAdminHub() {
       </div>
 
       {/* Coordinators Table */}
-      <div className="donezo-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="nirf-card p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-text-primary">
+            <h2 className="font-display text-lg font-semibold text-text-primary">
               Department NIRF Coordinators
             </h2>
             <p className="text-xs text-text-muted">
@@ -321,44 +313,44 @@ export function DepartmentAdminHub() {
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-forest-800 text-white font-bold text-xs flex items-center gap-1"
+              className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs self-start"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Invite Coordinator
+              <PortalIcon name="users" />
+              <span>Invite Coordinator</span>
             </button>
           )}
         </div>
 
         {!isAuthorizedHod ? (
-          <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+          <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
             Sign in as Department Admin / HOD to manage department coordinators.
           </div>
         ) : deptCoordinators.length === 0 ? (
-          <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+          <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
             No coordinators provisioned for your department yet. Invite coordinators to begin distributed data collection.
           </div>
         ) : (
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-[var(--r-md)] border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">Coordinator</th>
-                  <th className="py-3 px-4">Assigned Categories</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th>Coordinator</th>
+                  <th>Assigned Categories</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border bg-surface">
+              <tbody>
                 {deptCoordinators.map((c) => {
                   const userAssignments = assignments.filter(
                     (a) => a.user_id === c.user_id
                   );
                   return (
                     <tr key={c.user_id}>
-                      <td className="py-3 px-4 font-bold text-text-primary">
+                      <td className="font-bold text-text-primary">
                         {c.full_name}
                       </td>
-                      <td className="py-3 px-4">
+                      <td>
                         <div className="flex flex-wrap gap-1">
                           {userAssignments.length === 0 ? (
                             <span className="text-text-muted">None assigned</span>
@@ -366,7 +358,7 @@ export function DepartmentAdminHub() {
                             userAssignments.map((a) => (
                               <span
                                 key={a.category_id}
-                                className="px-2 py-0.5 rounded bg-forest-50 text-forest-800 font-semibold"
+                                className="px-2 py-0.5 rounded bg-panel-2 border border-border text-accent-text font-semibold text-xs"
                               >
                                 {categoryById(a.category_id)?.name || a.category_id}
                               </span>
@@ -374,25 +366,26 @@ export function DepartmentAdminHub() {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td>
                         <span
-                          className={`px-2 py-0.5 rounded-full font-bold ${
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                             c.is_active
-                              ? "bg-semantic-success-bg text-semantic-success"
-                              : "bg-semantic-error-bg text-semantic-error"
+                              ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+                              : "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
                           }`}
                         >
-                          {c.is_active ? "Active" : "Disabled"}
+                          <PortalIcon name={c.is_active ? "check" : "lock"} />
+                          <span>{c.is_active ? "Active" : "Disabled"}</span>
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                      <td className="text-right whitespace-nowrap space-x-2">
                         <button
                           type="button"
                           onClick={() => setAssignMemberId(c.user_id)}
-                          className="text-forest-800 font-bold hover:underline inline-flex items-center gap-1"
+                          className="text-accent-text font-bold hover:underline inline-flex items-center gap-1"
                         >
-                          <FolderPlus className="h-3.5 w-3.5" />
-                          Assign Category
+                          <PortalIcon name="grid" />
+                          <span>Assign Category</span>
                         </button>
                         {c.is_active && (
                           <button
@@ -400,8 +393,8 @@ export function DepartmentAdminHub() {
                             onClick={() => void handleDisableCoordinator(c.user_id)}
                             className="text-semantic-error font-bold hover:underline inline-flex items-center gap-1"
                           >
-                            <UserX className="h-3.5 w-3.5" />
-                            Disable
+                            <PortalIcon name="lock" />
+                            <span>Disable</span>
                           </button>
                         )}
                       </td>
@@ -415,9 +408,9 @@ export function DepartmentAdminHub() {
       </div>
 
       {/* Department Categories Grid */}
-      <div className="donezo-card p-6 space-y-4">
+      <div className="nirf-card p-6 space-y-4">
         <div>
-          <h2 className="text-base font-extrabold text-text-primary">
+          <h2 className="font-display text-lg font-semibold text-text-primary">
             Departmental Source Categories ({deptCategories.length})
           </h2>
           <p className="text-xs text-text-muted">
@@ -434,27 +427,27 @@ export function DepartmentAdminHub() {
               <Link
                 key={cat.id}
                 href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
-                className="donezo-card donezo-card-hover p-4 flex flex-col justify-between"
+                className="nirf-card nirf-card-interactive bg-panel-2 p-4 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-forest-50 text-forest-800">
+                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                       {cat.module}
                     </span>
                     <span className="text-xs font-bold text-text-muted tabular-nums">
                       {isAuthorizedHod ? `${count} records` : "Open"}
                     </span>
                   </div>
-                  <h3 className="text-sm font-extrabold text-text-primary">
+                  <h3 className="text-sm font-bold text-text-primary">
                     {cat.name}
                   </h3>
                   <p className="text-xs text-text-muted mt-1 line-clamp-2">
                     {cat.description}
                   </p>
                 </div>
-                <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs font-bold text-forest-800">
+                <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs font-bold text-accent-text">
                   <span>{cat.fields.filter((f) => !f.computed).length} source fields</span>
-                  <ArrowUpRight className="h-4 w-4" />
+                  <PortalIcon name="arrow" />
                 </div>
               </Link>
             );
@@ -463,12 +456,12 @@ export function DepartmentAdminHub() {
       </div>
 
       {/* Department Activity Summary */}
-      <div className="donezo-card p-6 space-y-3">
+      <div className="nirf-card p-6 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-text-primary">
+          <h2 className="font-display text-lg font-semibold text-text-primary">
             Recent Department Activity
           </h2>
-          <Link href="/audit-logs" className="text-xs font-bold text-forest-800 hover:underline">
+          <Link href="/audit-logs" className="text-xs font-bold text-accent-text hover:underline">
             View Full History →
           </Link>
         </div>
@@ -479,25 +472,25 @@ export function DepartmentAdminHub() {
               : "Sign in to inspect departmental audit history."}
           </p>
         ) : (
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-[var(--r-md)] border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-2.5 px-4">Time</th>
-                  <th className="py-2.5 px-4">Action</th>
-                  <th className="py-2.5 px-4">Category</th>
+                  <th>Time</th>
+                  <th>Action</th>
+                  <th>Category</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {auditLogs.slice(0, 6).map((a) => (
                   <tr key={a.id}>
-                    <td className="py-2.5 px-4 font-mono text-text-muted">
+                    <td className="font-mono text-text-muted">
                       {new Date(a.created_at).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 font-bold text-forest-800">
+                    <td className="font-bold text-accent-text">
                       {a.action}
                     </td>
-                    <td className="py-2.5 px-4">
+                    <td>
                       {categoryById(a.category_id || "")?.name || "Department"}
                     </td>
                   </tr>
@@ -509,177 +502,173 @@ export function DepartmentAdminHub() {
       </div>
 
       {/* INVITE COORDINATOR MODAL */}
-      {inviteOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Invite department coordinator"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-1">
-              Invite Department NIRF Coordinator
-            </h3>
-            <p className="text-xs text-text-muted mb-4">
-              Department is automatically locked to your HOD membership ({dept?.code}).
-            </p>
-            {inviteError && (
-              <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-                {inviteError}
-              </div>
-            )}
-            {activationLink ? (
-              <div className="space-y-4 text-xs">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 space-y-2">
-                  <p className="font-bold">
-                    Coordinator account provisioned!
-                  </p>
-                  <p className="text-[11px] leading-relaxed">
-                    Supabase email delivery limit was reached, so a direct one-time activation link was generated. Share this link with the coordinator to set their password:
-                  </p>
-                  <input
-                    readOnly
-                    value={activationLink}
-                    onClick={(e) => e.currentTarget.select()}
-                    className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(activationLink);
-                    }}
-                    className="px-4 py-2 rounded-xl border border-border font-bold hover:bg-surface-subtle"
-                  >
-                    Copy Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActivationLink(null);
-                      setInviteError(null);
-                      setInviteOpen(false);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                  >
-                    Done
-                  </button>
-                </div>
-              </div>
-            ) : (
-            <form onSubmit={handleInviteCoordinator} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Coordinator Full Name</label>
-                <input
-                  required
-                  value={invName}
-                  onChange={(e) => setInvName(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">Institutional Email</label>
-                <input
-                  type="email"
-                  required
-                  value={invEmail}
-                  onChange={(e) => setInvEmail(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">
-                  Option: Set Password Directly (Instant Login)
-                </label>
-                <input
-                  type="password"
-                  minLength={8}
-                  value={invPassword}
-                  onChange={(e) => setInvPassword(e.target.value)}
-                  placeholder="Min 8 chars for instant login, or leave blank for link"
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInviteError(null);
-                    setActivationLink(null);
-                    setInvPassword("");
-                    setInviteOpen(false);
-                  }}
-                  className="px-4 py-2 rounded-xl border border-border font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold disabled:opacity-50"
-                >
-                  {busy
-                    ? "Provisioning..."
-                    : invPassword.trim()
-                    ? "Create Active Coordinator"
-                    : "Send Invitation"}
-                </button>
-              </div>
-            </form>
-            )}
+      <NirfModal
+        open={inviteOpen}
+        onClose={() => {
+          setInviteError(null);
+          setActivationLink(null);
+          setInvPassword("");
+          setInviteOpen(false);
+        }}
+        title="Invite Department NIRF Coordinator"
+        subtitle={`Department is automatically locked to your HOD membership (${dept?.code || "Department"}).`}
+        maxWidthClass="max-w-md"
+      >
+        {inviteError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg px-3 py-2 text-xs font-semibold text-semantic-error"
+          >
+            {inviteError}
           </div>
-        </div>
-      )}
+        )}
+        {activationLink ? (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-[var(--r-sm)] border border-semantic-success-border bg-semantic-success-bg p-3 text-semantic-success space-y-2">
+              <p className="font-bold">Coordinator account provisioned!</p>
+              <p className="text-xs leading-relaxed text-text-primary">
+                Supabase email delivery limit was reached, so a direct one-time activation link was generated. Share this link with the coordinator to set their password:
+              </p>
+              <input
+                readOnly
+                value={activationLink}
+                onClick={(e) => e.currentTarget.select()}
+                className="nirf-input font-mono text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(activationLink);
+                }}
+                className="nirf-btn nirf-btn-secondary text-xs"
+              >
+                Copy Link
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivationLink(null);
+                  setInviteError(null);
+                  setInviteOpen(false);
+                }}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleInviteCoordinator} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Coordinator Full Name
+              </label>
+              <input
+                required
+                value={invName}
+                onChange={(e) => setInvName(e.target.value)}
+                className="nirf-input"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Institutional Email
+              </label>
+              <input
+                type="email"
+                required
+                value={invEmail}
+                onChange={(e) => setInvEmail(e.target.value)}
+                className="nirf-input"
+              />
+            </div>
+            <div>
+              <label className="block font-bold mb-1.5 text-text-primary">
+                Option: Set Password Directly (Instant Login)
+              </label>
+              <input
+                type="password"
+                minLength={8}
+                value={invPassword}
+                onChange={(e) => setInvPassword(e.target.value)}
+                placeholder="Min 8 chars for instant login, or leave blank for link"
+                className="nirf-input"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setInviteError(null);
+                  setActivationLink(null);
+                  setInvPassword("");
+                  setInviteOpen(false);
+                }}
+                className="nirf-btn nirf-btn-ghost text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                {busy
+                  ? "Provisioning..."
+                  : invPassword.trim()
+                  ? "Create Active Coordinator"
+                  : "Send Invitation"}
+              </button>
+            </div>
+          </form>
+        )}
+      </NirfModal>
 
       {/* ASSIGN CATEGORY MODAL */}
-      {assignMemberId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Assign data category"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-md bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border">
-            <h3 className="text-base font-extrabold text-text-primary mb-3">
-              Assign Departmental Category
-            </h3>
-            <form onSubmit={handleAssignCategory} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Source Category</label>
-                <select
-                  required
-                  value={assignCatId}
-                  onChange={(e) => setAssignCatId(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface"
-                >
-                  {deptCategories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.module} · {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setAssignMemberId(null)}
-                  className="px-4 py-2 rounded-xl border border-border font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 py-2 rounded-xl bg-forest-800 text-white font-bold"
-                >
-                  Save Assignment
-                </button>
-              </div>
-            </form>
+      <NirfModal
+        open={Boolean(assignMemberId)}
+        onClose={() => setAssignMemberId(null)}
+        title="Assign Departmental Category"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleAssignCategory} className="space-y-4 text-xs">
+          <div>
+            <label className="block font-bold mb-1.5 text-text-primary">
+              Source Category
+            </label>
+            <select
+              required
+              value={assignCatId}
+              onChange={(e) => setAssignCatId(e.target.value)}
+              className="nirf-input"
+            >
+              {deptCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.module} · {c.name}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
-      )}
+          <div className="flex justify-end gap-2 pt-3 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setAssignMemberId(null)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              Save Assignment
+            </button>
+          </div>
+        </form>
+      </NirfModal>
     </div>
   );
 }

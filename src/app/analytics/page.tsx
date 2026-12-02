@@ -17,13 +17,15 @@ import {
   BarChart3,
   Layers,
   Lock,
-  ArrowUpRight,
+  AlertTriangle,
 } from "lucide-react";
 import {
   usePlatform,
   modules,
   categoryById,
 } from "@/context/platform-context";
+import { PortalIcon } from "@/components/landing/portal-theme";
+import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
 
 export default function AnalyticsPage() {
   const {
@@ -38,8 +40,10 @@ export default function AnalyticsPage() {
   } = usePlatform();
 
   const [showTable, setShowTable] = useState(false);
+  const chart = useChartTokens();
   const scoreStatus = getScoreStatus();
 
+  const isLoadingSession = sessionStatus === "loading";
   const isAuthorized =
     sessionStatus === "authenticated" &&
     member &&
@@ -55,78 +59,88 @@ export default function AnalyticsPage() {
   }));
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Donezo Analytics Header */}
-      <div className="rounded-3xl bg-forest-900 text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-forest-800 border border-emerald-400/30 text-emerald-200 mb-2">
-            <BarChart3 className="h-3.5 w-3.5" />
-            Analytics &amp; Reporting Center
+    <div className="space-y-6 pb-12 nirf-view-fade">
+      {/* Analytics Header */}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Analytics &amp; Reporting Center</span>
           </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
             Institutional Coverage &amp; Parameter Analytics
           </h1>
-          <p className="text-xs sm:text-sm text-emerald-100/85 mt-1">
-            Real authorized database counts and calculation statuses across TLR, RP, GO, OI, and PR.
+          <p className="text-sm text-text-muted max-w-2xl">
+            Live authorized database counts and calculation statuses across TLR, RP, GO, OI, and PR.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => setShowTable(!showTable)}
-          className="min-h-[40px] px-4 py-2 rounded-xl bg-white text-forest-900 hover:bg-forest-50 text-xs font-bold flex items-center gap-2 self-start shrink-0"
+          className="nirf-btn nirf-btn-secondary text-xs self-start shrink-0"
         >
-          <TableIcon className="h-4 w-4" />
+          <TableIcon className="h-4 w-4 text-accent-text" aria-hidden="true" />
           <span>{showTable ? "Chart View" : "Accessible Table"}</span>
         </button>
       </div>
 
-      {/* KPI Cards (Zero fake numbers!) */}
+      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-forest-800 text-white rounded-3xl p-5 flex flex-col justify-between">
-          <p className="text-xs font-bold text-emerald-200">
+        <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider text-accent-text">
             Authorized Records in Scope
           </p>
-          <p className="text-3xl font-extrabold my-2 tabular-nums">
-            {isAuthorized ? totalCommittedRecords.toLocaleString() : "—"}
-          </p>
-          <p className="text-xs text-emerald-100/80">
+          {isLoadingSession ? (
+            <NirfSkeleton className="h-9 w-24 my-2" />
+          ) : (
+            <p className="font-display text-3xl font-semibold text-text-primary my-2 tabular-nums">
+              {isAuthorized ? totalCommittedRecords.toLocaleString() : "—"}
+            </p>
+          )}
+          <p className="text-xs text-text-muted">
             {isAuthorized ? "Matching active filters" : "Sign in required"}
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
-          <p className="text-xs font-bold text-text-muted">
+        <div className="nirf-card p-5 flex flex-col justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
             Populated Input Categories
           </p>
-          <p className="text-3xl font-extrabold text-text-primary my-2 tabular-nums">
-            {isAuthorized
-              ? `${coveredCategoriesCount} / ${totalInputCategoriesCount}`
-              : "—"}
-          </p>
+          {isLoadingSession ? (
+            <NirfSkeleton className="h-9 w-24 my-2" />
+          ) : (
+            <p className="font-display text-3xl font-semibold text-text-primary my-2 tabular-nums">
+              {isAuthorized
+                ? `${coveredCategoriesCount} / ${totalInputCategoriesCount}`
+                : "—"}
+            </p>
+          )}
           <p className="text-xs text-text-muted">
             Input worksheets with data
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
-          <p className="text-xs font-bold text-text-muted">
+        <div className="nirf-card p-5 flex flex-col justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
             Composite Official Score
           </p>
-          <p className="text-2xl font-extrabold text-semantic-warning my-2">
-            {scoreStatus.isCalculable ? scoreStatus.overallScore : "Unavailable"}
+          <p className="font-display text-2xl font-semibold text-semantic-warning my-2 flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>{scoreStatus.isCalculable ? scoreStatus.overallScore : "Unavailable"}</span>
           </p>
           <p className="text-xs text-text-muted">
             Requires verified formula evaluation
           </p>
         </div>
 
-        <div className="donezo-card p-5 flex flex-col justify-between">
-          <p className="text-xs font-bold text-text-muted">
+        <div className="nirf-card p-5 flex flex-col justify-between">
+          <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
             Perception Survey Marks
           </p>
-          <p className="text-2xl font-extrabold text-semantic-warning my-2">
-            Unavailable
+          <p className="font-display text-2xl font-semibold text-semantic-warning my-2 flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Unavailable</span>
           </p>
           <p className="text-xs text-text-muted">
             External NIRF benchmark; never inferred
@@ -135,57 +149,59 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Module Breakdown Chart or Table */}
-      <div className="donezo-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="nirf-card p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-text-primary">
+            <h2 className="font-display text-lg font-semibold text-text-primary">
               Record Distribution by NIRF Module
             </h2>
             <p className="text-xs text-text-muted">
               Reflects live committed records in your authorized scope
             </p>
           </div>
-          <Layers className="h-4 w-4 text-forest-800" />
+          <Layers className="h-4 w-4 text-accent-text shrink-0" aria-hidden="true" />
         </div>
 
-        {!isAuthorized ? (
-          <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center space-y-3">
-            <Lock className="h-7 w-7 text-forest-800 mx-auto" />
+        {isLoadingSession ? (
+          <NirfSkeleton className="h-72 w-full rounded-xl" />
+        ) : !isAuthorized ? (
+          <div className="p-10 rounded-xl border border-border bg-bg-2 text-center space-y-3">
+            <Lock className="h-7 w-7 text-accent-text mx-auto" aria-hidden="true" />
             <p className="text-xs text-text-muted max-w-md mx-auto">
               Sign in with an institutional role (Super Admin, Dean, HOD, or Coordinator) to view real module analytics. Developer accounts have no default institutional data access.
             </p>
             <Link
               href="/auth/login"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-forest-800 text-white text-xs font-bold"
+              className="nirf-btn nirf-btn-primary text-xs inline-flex"
             >
               <span>Portal Sign In</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              <PortalIcon name="arrow" />
             </Link>
           </div>
         ) : totalCommittedRecords === 0 ? (
-          <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+          <div className="p-10 rounded-xl border border-border bg-bg-2 text-center text-xs text-text-muted">
             No imported or manual records available for current filters. Import XLSX workbooks or add records to generate live charts.
           </div>
         ) : showTable ? (
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-xl border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">Module</th>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Weightage</th>
-                  <th className="py-3 px-4">Committed Records</th>
+                  <th>Module</th>
+                  <th>Name</th>
+                  <th>Weightage</th>
+                  <th>Committed Records</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {moduleBreakdown.map((m) => (
                   <tr key={m.module}>
-                    <td className="py-3 px-4 font-mono font-bold text-forest-800">
+                    <td className="font-mono font-bold text-accent-text">
                       {m.module}
                     </td>
-                    <td className="py-3 px-4 font-semibold">{m.name}</td>
-                    <td className="py-3 px-4 tabular-nums">{m.weight}</td>
-                    <td className="py-3 px-4 font-bold tabular-nums">{m.records}</td>
+                    <td className="font-semibold">{m.name}</td>
+                    <td className="tabular-nums">{m.weight}</td>
+                    <td className="font-bold tabular-nums">{m.records}</td>
                   </tr>
                 ))}
               </tbody>
@@ -195,13 +211,21 @@ export default function AnalyticsPage() {
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={moduleBreakdown}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E8ECE9" vertical={false} />
-                <XAxis dataKey="module" tick={{ fill: "#4B5565", fontSize: 12 }} />
-                <YAxis allowDecimals={false} tick={{ fill: "#4B5565", fontSize: 12 }} />
-                <Tooltip />
+                <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+                <XAxis dataKey="module" tick={{ fill: chart.axis, fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fill: chart.axis, fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: chart.tooltipBg,
+                    borderColor: chart.tooltipBorder,
+                    borderRadius: "10px",
+                    color: chart.text,
+                    fontSize: "12px",
+                  }}
+                />
                 <Bar
                   dataKey="records"
-                  fill="var(--brand-800)"
+                  fill={chart.colors[0]}
                   radius={[6, 6, 0, 0]}
                   name="Committed Records"
                 />
@@ -213,47 +237,47 @@ export default function AnalyticsPage() {
 
       {/* Category Details Table */}
       {isAuthorized && overview.length > 0 && (
-        <div className="donezo-card p-6 space-y-4">
-          <h2 className="text-base font-extrabold text-text-primary">
+        <div className="nirf-card p-6 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-text-primary">
             Populated Source Categories Drill-Down
           </h2>
-          <div className="table-scroll rounded-2xl border border-border">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+          <div className="table-scroll rounded-xl border border-border">
+            <table className="nirf-table">
+              <thead>
                 <tr>
-                  <th className="py-3 px-4">Module</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Department</th>
-                  <th className="py-3 px-4">Records</th>
-                  <th className="py-3 px-4">Last Updated</th>
+                  <th>Module</th>
+                  <th>Category</th>
+                  <th>Department</th>
+                  <th>Records</th>
+                  <th>Last Updated</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {overview.map((row, idx) => {
                   const cat = categoryById(row.category_id);
                   return (
                     <tr key={idx}>
-                      <td className="py-3 px-4 font-mono font-bold text-forest-800">
+                      <td className="font-mono font-bold text-accent-text">
                         {cat?.module}
                       </td>
-                      <td className="py-3 px-4 font-semibold">
+                      <td className="font-semibold">
                         <Link
                           href={`/workbooks/${cat?.module}?category=${encodeURIComponent(
                             row.category_id
                           )}`}
-                          className="text-forest-800 hover:underline"
+                          className="text-accent-text hover:underline"
                         >
                           {cat?.name || row.category_id}
                         </Link>
                       </td>
-                      <td className="py-3 px-4 font-mono">
+                      <td className="font-mono">
                         {departments.find((d) => d.id === row.department_id)
                           ?.code || "Institutional"}
                       </td>
-                      <td className="py-3 px-4 font-bold tabular-nums">
+                      <td className="font-bold tabular-nums">
                         {row.records}
                       </td>
-                      <td className="py-3 px-4 text-text-muted tabular-nums">
+                      <td className="text-text-muted tabular-nums">
                         {new Date(row.last_updated).toLocaleString()}
                       </td>
                     </tr>
@@ -266,8 +290,8 @@ export default function AnalyticsPage() {
       )}
 
       {/* Calculation Provenance Banner */}
-      <div className="donezo-card p-4 bg-forest-50/70 border-forest-200 text-xs text-text-secondary flex items-start gap-3">
-        <Info className="h-4 w-4 text-forest-800 shrink-0 mt-0.5" />
+      <div className="nirf-card p-4 bg-semantic-info-bg border-semantic-info-border text-xs text-text-primary flex items-start gap-3">
+        <Info className="h-4 w-4 text-semantic-info shrink-0 mt-0.5" aria-hidden="true" />
         <p>
           <strong>Calculation Policy:</strong> Missing inputs are never replaced with zero, medians are never averaged across departments, and national normalization parameters remain unavailable until officially evaluated.
         </p>

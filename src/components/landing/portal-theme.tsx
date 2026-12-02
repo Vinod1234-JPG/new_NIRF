@@ -5,37 +5,62 @@ import React, { useEffect, useState, useCallback } from "react";
 export type PortalTheme = "dark" | "light";
 
 const THEME_STORAGE_KEY = "nirf-theme";
+export const THEME_CHANGE_EVENT = "nirf-theme-change";
+
+function readInitialTheme(): PortalTheme {
+  if (typeof document !== "undefined") {
+    const attr = document.documentElement.getAttribute("data-theme");
+    if (attr === "light" || attr === "dark") return attr;
+  }
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // Ignore restricted storage
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-color-scheme: light)").matches
+  ) {
+    return "light";
+  }
+  return "dark";
+}
 
 export function usePortalTheme(rippleClassName?: string) {
   const [theme, setThemeState] = useState<PortalTheme>("dark");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    let resolved: PortalTheme = "dark";
-    try {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === "light" || stored === "dark") {
-        resolved = stored;
-      } else if (window.matchMedia("(prefers-color-scheme: light)").matches) {
-        resolved = "light";
-      }
-    } catch {
-      if (
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-color-scheme: light)").matches
-      ) {
-        resolved = "light";
-      }
-    }
+    const resolved = readInitialTheme();
     setThemeState(resolved);
-    document.documentElement.setAttribute("data-nirf-theme", resolved);
+    document.documentElement.setAttribute("data-theme", resolved);
     setMounted(true);
+
+    const onThemeSync = (e: Event) => {
+      const detail = (e as CustomEvent<PortalTheme>).detail;
+      if (detail === "dark" || detail === "light") {
+        setThemeState(detail);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === THEME_STORAGE_KEY && (e.newValue === "dark" || e.newValue === "light")) {
+        document.documentElement.setAttribute("data-theme", e.newValue);
+        setThemeState(e.newValue);
+      }
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeSync);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, onThemeSync);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const applyTheme = useCallback((next: PortalTheme, persist: boolean) => {
     setThemeState(next);
     if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-nirf-theme", next);
+      document.documentElement.setAttribute("data-theme", next);
     }
     if (persist) {
       try {
@@ -43,6 +68,9 @@ export function usePortalTheme(rippleClassName?: string) {
       } catch {
         // Ignore storage errors in restricted contexts
       }
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent<PortalTheme>(THEME_CHANGE_EVENT, { detail: next }));
     }
   }, []);
 
@@ -63,7 +91,7 @@ export function usePortalTheme(rippleClassName?: string) {
       rip.className = rippleClassName;
       rip.style.left = `${rect.left + rect.width / 2}px`;
       rip.style.top = `${rect.top + rect.height / 2}px`;
-      rip.style.background = next === "dark" ? "#0A120C" : "#EEF8DC";
+      rip.setAttribute("data-ripple-target", next);
       document.body.appendChild(rip);
 
       window.setTimeout(() => applyTheme(next, true), 330);

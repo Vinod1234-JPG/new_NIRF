@@ -4,27 +4,6 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  Plus,
-  Download,
-  Upload,
-  Search,
-  CheckCircle2,
-  AlertCircle,
-  Edit2,
-  Archive,
-  RotateCcw,
-  X,
-  BarChart3,
-  BookOpen,
-  Lock,
-  Eye,
-  SlidersHorizontal,
-  Info,
-  ArrowUpRight,
-  Table as TableIcon,
-  ChevronRight,
-} from "lucide-react";
-import {
   ResponsiveContainer,
   BarChart,
   Bar,
@@ -44,6 +23,12 @@ import {
   RecordData,
 } from "@/features/portal/model";
 import { WorkbookCode } from "@/types/workbook";
+import { PortalIcon } from "@/components/landing/portal-theme";
+import {
+  NirfModal,
+  NirfSkeleton,
+  useChartTokens,
+} from "@/components/ui/nirf-ui";
 
 interface CategoryWorkspaceProps {
   moduleCode: WorkbookCode;
@@ -56,6 +41,7 @@ export function CategoryModuleWorkspace({
 }: CategoryWorkspaceProps) {
   const searchParams = useSearchParams();
   const queryCat = searchParams.get("category");
+  const chartTokens = useChartTokens();
 
   const {
     sessionStatus,
@@ -103,32 +89,19 @@ export function CategoryModuleWorkspace({
     text: string;
   } | null>(null);
 
-  // Distribution Chart + Accessible Table Toggle
   const [distribution, setDistribution] = useState<
     Array<{ label: string; records: number }>
   >([]);
   const [showDistTable, setShowDistTable] = useState(false);
 
-  // Formula definitions for summary / mixed sheets
   const [sheetFormulas, setSheetFormulas] = useState<
     Array<{ cell: string; normalizedExpression: string; status: string }>
   >([]);
 
-  // Column visibility (first 5 non-computed source columns by default)
   const inputFields = activeCategory.fields.filter((f) => !f.computed);
   const [visibleKeys, setVisibleKeys] = useState<string[]>([]);
   const [showColPicker, setShowColPicker] = useState(false);
 
-  useEffect(() => {
-    const cat = categoryById(activeCategory.id);
-    const cols = cat ? cat.fields.filter((f) => !f.computed).slice(0, 5).map((f) => f.key) : [];
-    setVisibleKeys(cols);
-    setPage(0);
-    setSearchQuery("");
-    setDetailRecord(null);
-  }, [activeCategory.id]);
-
-  // Modals: Detail, Add/Edit Form, Import Wizard
   const [detailRecord, setDetailRecord] = useState<RecordData | null>(null);
   const [formMode, setFormMode] = useState<"add" | "edit" | null>(null);
   const [editingRecord, setEditingRecord] = useState<RecordData | null>(null);
@@ -138,7 +111,6 @@ export function CategoryModuleWorkspace({
   const [formBusy, setFormBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Staged Import Modal
   const [importOpen, setImportOpen] = useState(false);
   const [importScope, setImportScope] = useState<"category" | "workbook">("category");
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -160,6 +132,15 @@ export function CategoryModuleWorkspace({
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+
+  useEffect(() => {
+    const cat = categoryById(activeCategory.id);
+    const cols = cat ? cat.fields.filter((f) => !f.computed).slice(0, 5).map((f) => f.key) : [];
+    setVisibleKeys(cols);
+    setPage(0);
+    setSearchQuery("");
+    setDetailRecord(null);
+  }, [activeCategory.id]);
 
   const role = member?.role;
   const isDean = role === "dean";
@@ -207,7 +188,6 @@ export function CategoryModuleWorkspace({
   );
 
   const loadCategoryData = useCallback(async () => {
-    // Load non-confidential formula definitions if sheet has formulas
     if (activeCategory.formulaCount > 0) {
       const fRes = await fetch(
         `/api/portal/formulas?workbook=${moduleCode}&sheet=${encodeURIComponent(
@@ -524,83 +504,96 @@ export function CategoryModuleWorkspace({
     }
   };
 
+  const handleCategoryTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number
+  ) => {
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      setActiveCategoryId(moduleCategories[(idx + 1) % moduleCategories.length].id);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      setActiveCategoryId(
+        moduleCategories[(idx + moduleCategories.length - 1) % moduleCategories.length].id
+      );
+    }
+  };
+
   const displayedFields = inputFields.filter((f) => visibleKeys.includes(f.key));
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Module Header Banner */}
-      <div className="rounded-3xl bg-forest-900 text-white p-6 sm:p-8 relative overflow-hidden shadow-lg">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-extrabold px-3 py-1 rounded-full bg-forest-800 text-emerald-300 border border-emerald-400/30">
-                NIRF {moduleCode}
-              </span>
-              <span className="text-xs font-semibold text-emerald-200 tabular-nums">
-                Reference Weightage: {moduleMeta.weight}% • {moduleCategories.length} Original Worksheets
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {moduleMeta.name}
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
-              {moduleMeta.description} Preserving original source headings, data types, validation lists, and formula mappings.
-            </p>
+    <div className="space-y-6 pb-12 nirf-view-fade">
+      {/* Module Header */}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-badge-bg text-badge-fg">
+              NIRF {moduleCode}
+            </span>
+            <span className="text-xs font-semibold text-accent-text tabular-nums">
+              Reference Weightage: {moduleMeta.weight}% · {moduleCategories.length} Original Worksheets
+            </span>
           </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            {moduleMeta.name}
+          </h1>
+          <p className="text-sm text-text-muted">
+            {moduleMeta.description} Preserving original source headings, data types, validation lists, and formula mappings.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={exportBusy}
+            onClick={() => void handleExportTemplate()}
+            className="nirf-btn nirf-btn-secondary text-xs"
+          >
+            <PortalIcon name="dl" />
+            <span>{exportBusy ? "Generating..." : "Export Original Template"}</span>
+          </button>
+
+          {userCanWriteAnyInModule && (
             <button
               type="button"
-              disabled={exportBusy}
-              onClick={() => void handleExportTemplate()}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors disabled:opacity-50"
+              onClick={() => {
+                setImportScope("workbook");
+                setImportError(null);
+                setImportPreview(null);
+                setImportOpen(true);
+              }}
+              className="nirf-btn nirf-btn-secondary text-xs"
             >
-              <Download className="h-4 w-4 text-emerald-300" />
-              <span>{exportBusy ? "Generating..." : "Export Original Template"}</span>
+              <PortalIcon name="xl" />
+              <span>Import Workbook (.xlsx)</span>
             </button>
+          )}
 
-            {userCanWriteAnyInModule && (
+          {userCanWriteCategory && (
+            <>
               <button
                 type="button"
                 onClick={() => {
-                  setImportScope("workbook");
+                  setImportScope("category");
                   setImportError(null);
                   setImportPreview(null);
                   setImportOpen(true);
                 }}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
+                className="nirf-btn nirf-btn-secondary text-xs"
               >
-                <Upload className="h-4 w-4 text-emerald-300" />
-                <span>Import Workbook (.xlsx)</span>
+                <PortalIcon name="grid" />
+                <span>Import Sheet XLSX</span>
               </button>
-            )}
-
-            {userCanWriteCategory && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImportScope("category");
-                    setImportError(null);
-                    setImportPreview(null);
-                    setImportOpen(true);
-                  }}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-white font-bold text-xs flex items-center gap-2 border border-emerald-400/20 transition-colors"
-                >
-                  <Upload className="h-4 w-4 text-emerald-300" />
-                  <span>Import Sheet XLSX</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-forest-900 hover:bg-forest-50 font-bold text-xs flex items-center gap-2 shadow-sm transition-colors"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Add Record</span>
-                </button>
-              </>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                <PortalIcon name="doc" />
+                <span>Add Record</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -608,12 +601,15 @@ export function CategoryModuleWorkspace({
       {isDean && (
         <div
           role="status"
-          className="donezo-card p-3.5 bg-blue-50 border-blue-200 flex items-center justify-between text-xs text-blue-950"
+          className="nirf-card p-3.5 bg-semantic-info-bg border-semantic-info-border flex items-center justify-between gap-3 text-xs text-semantic-info"
         >
-          <span className="font-semibold">
-            Dean Institutional Read-Only Mode: Inspecting authorized module metrics, records, and institutional exports.
+          <span className="font-semibold inline-flex items-center gap-2">
+            <PortalIcon name="eye" />
+            <span>
+              Dean Institutional Read-Only Mode: Inspecting authorized module metrics, records, and institutional exports.
+            </span>
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">
+          <span className="px-2.5 py-0.5 rounded-full bg-panel-2 border border-semantic-info-border font-bold shrink-0">
             Read-Only
           </span>
         </div>
@@ -622,9 +618,10 @@ export function CategoryModuleWorkspace({
       {isDeveloper && (
         <div
           role="status"
-          className="donezo-card p-3.5 bg-purple-50 border-purple-200 flex items-center justify-between text-xs text-purple-950"
+          className="nirf-card p-3.5 bg-semantic-info-bg border-semantic-info-border flex items-center gap-2 text-xs text-semantic-info font-semibold"
         >
-          <span className="font-semibold">
+          <PortalIcon name="code" />
+          <span>
             Developer Schema Mode: Institutional records are isolated by default. Inspect original field schemas and formula metadata below.
           </span>
         </div>
@@ -633,38 +630,35 @@ export function CategoryModuleWorkspace({
       {actionBanner && (
         <div
           role={actionBanner.tone === "error" ? "alert" : "status"}
-          className={`donezo-card p-4 text-xs font-semibold flex items-center justify-between ${
+          className={`nirf-card p-4 text-xs font-semibold flex items-center justify-between gap-3 ${
             actionBanner.tone === "success"
-              ? "bg-semantic-success-bg border-emerald-300 text-semantic-success"
-              : "bg-semantic-error-bg border-rose-300 text-semantic-error"
+              ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+              : "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
           }`}
         >
           <div className="flex items-center gap-2">
-            {actionBanner.tone === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <AlertCircle className="h-4 w-4 shrink-0" />
-            )}
+            <PortalIcon name={actionBanner.tone === "success" ? "check" : "shield"} />
             <span>{actionBanner.text}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionBanner(null)}
             aria-label="Dismiss notification"
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-[var(--r-sm)] hover:bg-row-hover"
           >
-            <X className="h-4 w-4" />
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
       )}
 
-      {/* Worksheet Category Navigation Strip (All 36 Exact Categories in Source Order) */}
-      <div className="donezo-card p-2">
+      {/* Worksheet Category Tabs with Sliding Lime Underline */}
+      <div className="nirf-card px-3 pt-2">
         <div
           role="tablist"
           aria-label={`${moduleCode} source categories`}
-          className="flex items-center gap-1.5 overflow-x-auto pb-1"
+          className="flex items-center gap-1 overflow-x-auto"
         >
-          {moduleCategories.map((cat) => {
+          {moduleCategories.map((cat, idx) => {
             const active = cat.id === activeCategory.id;
             return (
               <button
@@ -672,19 +666,21 @@ export function CategoryModuleWorkspace({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setActiveCategoryId(cat.id)}
-                className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-2 transition-colors ${
+                onKeyDown={(e) => handleCategoryTabKeyDown(e, idx)}
+                className={`min-h-[42px] px-3.5 py-2 text-xs font-semibold whitespace-nowrap flex items-center gap-2 border-b-2 transition-colors ${
                   active
-                    ? "bg-forest-800 text-white shadow-sm"
-                    : "text-text-secondary hover:bg-canvas hover:text-text-primary"
+                    ? "border-accent text-accent-text"
+                    : "border-transparent text-text-muted hover:text-text-primary"
                 }`}
               >
                 <span>{cat.name}</span>
                 <span
                   className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
                     active
-                      ? "bg-forest-900 text-emerald-300"
-                      : "bg-canvas text-text-muted"
+                      ? "bg-badge-bg text-badge-fg"
+                      : "bg-panel-2 border border-border text-text-muted"
                   }`}
                 >
                   {cat.view === "guidance"
@@ -700,20 +696,20 @@ export function CategoryModuleWorkspace({
       </div>
 
       {/* Category Overview & Scope Header */}
-      <div className="donezo-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="nirf-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-extrabold text-text-primary">
+            <h2 className="font-display text-xl font-semibold text-text-primary">
               {activeCategory.name}
             </h2>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-forest-50 text-forest-800 border border-forest-200">
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-panel-2 text-accent-text border border-border-strong">
               {activeCategory.view === "guidance"
                 ? "Source Guidance"
                 : activeCategory.view === "analytics"
                 ? "Read-Only Analytical Summary"
                 : "Structured Records & Analytics"}
             </span>
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-canvas border border-border text-text-muted">
+            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-bg-2 border border-border text-text-muted">
               {activeCategory.scope}
             </span>
           </div>
@@ -724,30 +720,30 @@ export function CategoryModuleWorkspace({
 
         <div className="flex items-center gap-4 text-xs shrink-0 tabular-nums">
           <div className="text-right">
-            <p className="font-extrabold text-text-primary text-sm">
+            <p className="font-bold text-text-primary text-sm">
               {activeCategory.fields.length} Source Fields
             </p>
             <p className="text-text-muted">
-              {activeCategory.formulaCount} Registered Formulas • Cap {activeCategory.capacity} rows
+              {activeCategory.formulaCount} Registered Formulas · Cap {activeCategory.capacity} rows
             </p>
           </div>
         </div>
       </div>
 
-      {/* VIEW 1: GUIDANCE (Read Me Sheets) */}
+      {/* VIEW 1: GUIDANCE */}
       {activeCategory.view === "guidance" && (
-        <div className="donezo-card p-6 space-y-5">
+        <div className="nirf-card p-6 space-y-5">
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-forest-50 text-forest-800 flex items-center justify-center shrink-0">
-              <BookOpen className="h-5 w-5" />
+            <div className="w-11 h-11 rounded-[var(--r-md)] bg-panel-2 border border-border-strong text-accent-display flex items-center justify-center shrink-0 text-xl">
+              <PortalIcon name="doc" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-text-primary">
+              <h3 className="font-display text-lg font-semibold text-text-primary">
                 Source Guidance &amp; Ownership Rules ({moduleCode})
               </h3>
               <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
                 This Read Me worksheet establishes data collection boundaries for{" "}
-                <strong>{moduleMeta.name}</strong>. Select an input category below to view exact fields, add/edit records directly via structured forms, or upload an original-format XLSX file. Calculated spreadsheet cells remain read-only.
+                <strong className="text-text-primary">{moduleMeta.name}</strong>. Select an input category below to view exact fields, add/edit records directly via structured forms, or upload an original-format XLSX file. Calculated spreadsheet cells remain read-only.
               </p>
             </div>
           </div>
@@ -760,29 +756,31 @@ export function CategoryModuleWorkspace({
                   key={cat.id}
                   type="button"
                   onClick={() => setActiveCategoryId(cat.id)}
-                  className="donezo-card donezo-card-hover p-4 text-left flex flex-col justify-between"
+                  className="nirf-card nirf-card-interactive bg-panel-2 p-4 text-left flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-mono text-xs font-bold text-forest-800">
+                      <span className="font-mono text-xs font-bold text-accent-text">
                         {cat.dimension}
                       </span>
-                      <ChevronRight className="h-4 w-4 text-text-muted" />
+                      <span className="text-text-muted">
+                        <PortalIcon name="chev" />
+                      </span>
                     </div>
-                    <h4 className="text-sm font-extrabold text-text-primary">
+                    <h4 className="text-sm font-bold text-text-primary">
                       {cat.name}
                     </h4>
                     <p className="text-xs text-text-muted mt-1 line-clamp-2">
                       {cat.description}
                     </p>
                   </div>
-                  <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-text-secondary font-semibold">
+                  <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-text-muted font-semibold">
                     <span>
                       {cat.view === "analytics"
                         ? "Calculated Metrics"
                         : `${cat.fields.filter((f) => !f.computed).length} Input Fields`}
                     </span>
-                    <span className="font-mono text-forest-800">Open →</span>
+                    <span className="font-mono text-accent-text">Open →</span>
                   </div>
                 </button>
               ))}
@@ -794,54 +792,56 @@ export function CategoryModuleWorkspace({
       {activeCategory.view === "analytics" && (
         <div className="space-y-6">
           {activeCategory.id === "pr-pr-summary" && (
-            <div className="donezo-card p-4 bg-semantic-warning-bg border-amber-300 text-xs text-amber-950 flex items-start gap-2.5">
-              <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-              <p>
+            <div className="nirf-card p-4 bg-semantic-warning-bg border-semantic-warning-border text-xs text-semantic-warning flex items-start gap-2.5">
+              <span className="text-base shrink-0 mt-0.5">
+                <PortalIcon name="shield" />
+              </span>
+              <p className="text-text-primary">
                 <strong>Important Notice:</strong> PR Summary tracks internal stakeholder contact coverage and survey readiness only. Official NIRF Perception marks are external national survey metrics and are never fabricated here.
               </p>
             </div>
           )}
 
-          <div className="donezo-card p-6 space-y-4">
+          <div className="nirf-card p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-extrabold text-text-primary">
+                <h3 className="font-display text-lg font-semibold text-text-primary">
                   Analytical Calculation Status
                 </h3>
                 <p className="text-xs text-text-muted">
                   Calculations remain unavailable until verified database inputs and supported formulas pass backend evaluation.
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-semantic-warning-bg text-semantic-warning text-xs font-bold self-start">
+              <span className="px-3 py-1 rounded-full bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning text-xs font-bold self-start">
                 Calculation Pending Verified Inputs
               </span>
             </div>
 
             {sheetFormulas.length > 0 && (
-              <div className="table-scroll rounded-2xl border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
+              <div className="table-scroll rounded-[var(--r-md)] border border-border">
+                <table className="nirf-table">
+                  <thead>
                     <tr>
-                      <th className="py-3 px-4">Cell</th>
-                      <th className="py-3 px-4">Original Formula Expression</th>
-                      <th className="py-3 px-4">Evaluation State</th>
+                      <th>Cell</th>
+                      <th>Original Formula Expression</th>
+                      <th>Evaluation State</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border bg-surface">
+                  <tbody>
                     {sheetFormulas.map((sf) => (
                       <tr key={sf.cell}>
-                        <td className="py-2.5 px-4 font-mono font-bold text-forest-800">
+                        <td className="font-mono font-bold text-accent-text">
                           {sf.cell}
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-text-secondary">
+                        <td className="font-mono text-text-muted">
                           ={sf.normalizedExpression}
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td>
                           <span
-                            className={`px-2 py-0.5 rounded-full font-bold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
                               sf.status === "PENDING_CORRECTION"
-                                ? "bg-semantic-error-bg text-semantic-error"
-                                : "bg-canvas border border-border text-text-secondary"
+                                ? "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
+                                : "bg-panel-2 border-border text-text-muted"
                             }`}
                           >
                             {sf.status}
@@ -862,11 +862,11 @@ export function CategoryModuleWorkspace({
         <div className="space-y-6">
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="donezo-card p-5">
-              <p className="text-xs font-bold text-text-muted uppercase">
+            <div className="nirf-card border-border-strong bg-panel-2 p-5">
+              <p className="text-xs font-bold text-accent-text uppercase">
                 Records in Active Scope
               </p>
-              <p className="text-2xl font-extrabold text-text-primary mt-2 tabular-nums">
+              <p className="font-display text-3xl font-bold text-accent-display mt-2 tabular-nums">
                 {sessionStatus === "authenticated" && userCanAccessRecords
                   ? totalRecords.toLocaleString()
                   : "—"}
@@ -880,13 +880,13 @@ export function CategoryModuleWorkspace({
               </p>
             </div>
 
-            <div className="donezo-card p-5">
+            <div className="nirf-card p-5">
               <p className="text-xs font-bold text-text-muted uppercase">
                 Source Input Columns
               </p>
-              <p className="text-2xl font-extrabold text-text-primary mt-2 tabular-nums">
+              <p className="font-display text-3xl font-bold text-text-primary mt-2 tabular-nums">
                 {inputFields.length}
-                <span className="text-xs font-semibold text-text-muted ml-1.5">
+                <span className="text-xs font-sans font-semibold text-text-muted ml-1.5">
                   / {activeCategory.fields.length} total fields
                 </span>
               </p>
@@ -895,11 +895,11 @@ export function CategoryModuleWorkspace({
               </p>
             </div>
 
-            <div className="donezo-card p-5">
+            <div className="nirf-card p-5">
               <p className="text-xs font-bold text-text-muted uppercase">
                 Category Calculation Status
               </p>
-              <p className="text-lg font-extrabold text-semantic-warning mt-2">
+              <p className="font-display text-xl font-bold text-semantic-warning mt-2">
                 {activeCategory.formulaCount > 0
                   ? `${activeCategory.formulaCount} Registered`
                   : "Direct Record Table"}
@@ -912,12 +912,12 @@ export function CategoryModuleWorkspace({
             </div>
           </div>
 
-          {/* Distribution Visualization Card (when supported field exists) */}
+          {/* Distribution Visualization Card */}
           {groupField && (
-            <div className="donezo-card p-6 space-y-4">
+            <div className="nirf-card p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-extrabold text-text-primary">
+                  <h3 className="font-display text-base font-semibold text-text-primary">
                     Record Breakdown by {groupField.label}
                   </h3>
                   <p className="text-xs text-text-muted">
@@ -927,36 +927,40 @@ export function CategoryModuleWorkspace({
                 <button
                   type="button"
                   onClick={() => setShowDistTable(!showDistTable)}
-                  className="px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-text-secondary hover:bg-canvas flex items-center gap-1.5 self-start"
+                  className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs self-start"
                 >
-                  <TableIcon className="h-3.5 w-3.5" />
+                  <PortalIcon name={showDistTable ? "chart" : "grid"} />
                   <span>{showDistTable ? "Chart View" : "Accessible Table"}</span>
                 </button>
               </div>
 
               {sessionStatus !== "authenticated" || !userCanAccessRecords ? (
-                <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
-                  <BarChart3 className="h-7 w-7 mx-auto mb-2 text-text-muted" />
-                  Sign in with an authorized account to render category distribution analytics. No synthetic chart values are displayed.
+                <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted space-y-2">
+                  <span className="text-2xl text-accent-display inline-flex">
+                    <PortalIcon name="chart" />
+                  </span>
+                  <p>
+                    Sign in with an authorized account to render category distribution analytics.
+                  </p>
                 </div>
               ) : distribution.length === 0 ? (
-                <div className="p-8 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+                <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
                   No imported or entered records yet for this filter scope. Import XLSX or add a record to visualize distributions.
                 </div>
               ) : showDistTable ? (
-                <div className="table-scroll rounded-2xl border border-border">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-canvas border-b border-border font-bold text-text-muted">
+                <div className="table-scroll rounded-[var(--r-md)] border border-border">
+                  <table className="nirf-table">
+                    <thead>
                       <tr>
-                        <th className="py-2.5 px-4">{groupField.label}</th>
-                        <th className="py-2.5 px-4">Record Count</th>
+                        <th>{groupField.label}</th>
+                        <th>Record Count</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
+                    <tbody>
                       {distribution.map((d) => (
                         <tr key={d.label}>
-                          <td className="py-2.5 px-4 font-semibold">{d.label}</td>
-                          <td className="py-2.5 px-4 tabular-nums">{d.records}</td>
+                          <td className="font-semibold">{d.label}</td>
+                          <td className="tabular-nums">{d.records}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -966,13 +970,35 @@ export function CategoryModuleWorkspace({
                 <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={distribution}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E8ECE9" vertical={false} />
-                      <XAxis dataKey="label" tick={{ fill: "#4B5565", fontSize: 12 }} />
-                      <YAxis allowDecimals={false} tick={{ fill: "#4B5565", fontSize: 12 }} />
-                      <Tooltip />
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={chartTokens.grid}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: chartTokens.axis, fontSize: 12 }}
+                        axisLine={{ stroke: chartTokens.grid }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fill: chartTokens.axis, fontSize: 12 }}
+                        axisLine={{ stroke: chartTokens.grid }}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: chartTokens.tooltipBg,
+                          borderColor: chartTokens.tooltipBorder,
+                          color: chartTokens.text,
+                          borderRadius: "var(--r-sm)",
+                          fontSize: "12px",
+                        }}
+                      />
                       <Bar
                         dataKey="records"
-                        fill="var(--brand-800)"
+                        fill={chartTokens.colors[1]}
                         radius={[6, 6, 0, 0]}
                         name="Records"
                       />
@@ -984,25 +1010,22 @@ export function CategoryModuleWorkspace({
           )}
 
           {/* Records Table Card */}
-          <div className="donezo-card p-6 space-y-4">
+          <div className="nirf-card p-6 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-                  <input
-                    type="search"
-                    aria-label="Search category records"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setPage(0);
-                    }}
-                    placeholder="Search records..."
-                    className="min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-border text-xs bg-surface text-text-primary focus:outline-none focus:ring-1 focus:ring-forest-800 w-60"
-                  />
-                </div>
+                <input
+                  type="search"
+                  aria-label="Search category records"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(0);
+                  }}
+                  placeholder="Search records..."
+                  className="nirf-input min-h-[38px] w-60 text-xs"
+                />
 
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary cursor-pointer px-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-text-muted cursor-pointer px-2 min-h-[38px]">
                   <input
                     type="checkbox"
                     checked={showArchived}
@@ -1010,6 +1033,7 @@ export function CategoryModuleWorkspace({
                       setShowArchived(e.target.checked);
                       setPage(0);
                     }}
+                    className="accent-accent"
                   />
                   <span>Show archived</span>
                 </label>
@@ -1018,21 +1042,31 @@ export function CategoryModuleWorkspace({
                   <button
                     type="button"
                     onClick={() => setShowColPicker(!showColPicker)}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-border text-xs font-bold text-text-secondary hover:bg-canvas flex items-center gap-1.5"
+                    aria-expanded={showColPicker}
+                    className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs"
                   >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <PortalIcon name="gear" />
                     <span>Columns ({displayedFields.length})</span>
                   </button>
 
                   {showColPicker && (
-                    <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-border bg-surface p-3 shadow-xl z-40 max-h-72 overflow-y-auto space-y-1.5">
-                      <p className="text-xs font-extrabold text-text-primary pb-1 border-b border-border">
-                        Visible Summary Columns
-                      </p>
+                    <div className="absolute left-0 mt-2 w-64 rounded-[var(--r-md)] border border-border-strong bg-panel p-3 shadow-donezo z-40 max-h-72 overflow-y-auto space-y-1.5">
+                      <div className="flex items-center justify-between pb-1 border-b border-border">
+                        <p className="text-xs font-bold text-text-primary">
+                          Visible Summary Columns
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setShowColPicker(false)}
+                          className="text-xs text-accent-text hover:underline"
+                        >
+                          Done
+                        </button>
+                      </div>
                       {inputFields.map((f) => (
                         <label
                           key={f.key}
-                          className="flex items-center gap-2 text-xs cursor-pointer py-0.5"
+                          className="flex items-center gap-2 text-xs cursor-pointer py-0.5 text-text-primary"
                         >
                           <input
                             type="checkbox"
@@ -1059,25 +1093,31 @@ export function CategoryModuleWorkspace({
                 <button
                   type="button"
                   onClick={openAddModal}
-                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm self-start md:self-auto"
+                  className="nirf-btn nirf-btn-primary min-h-[38px] px-4 text-xs self-start md:self-auto"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <PortalIcon name="doc" />
                   <span>Add Record</span>
                 </button>
               )}
             </div>
 
             {recordsError && (
-              <div className="p-3 rounded-xl bg-semantic-error-bg text-semantic-error text-xs font-semibold">
-                {recordsError}
+              <div
+                role="alert"
+                className="p-3 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg text-semantic-error text-xs font-semibold flex items-center gap-2"
+              >
+                <PortalIcon name="shield" />
+                <span>{recordsError}</span>
               </div>
             )}
 
             {sessionStatus !== "authenticated" ? (
-              <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center space-y-3">
-                <Lock className="h-8 w-8 text-forest-800 mx-auto" />
+              <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center space-y-3">
+                <span className="text-2xl text-accent-display inline-flex">
+                  <PortalIcon name="lock" />
+                </span>
                 <div className="space-y-1">
-                  <h4 className="text-sm font-extrabold text-text-primary">
+                  <h4 className="font-display text-base font-semibold text-text-primary">
                     Authorized Session Required
                   </h4>
                   <p className="text-xs text-text-muted max-w-md mx-auto">
@@ -1088,23 +1128,25 @@ export function CategoryModuleWorkspace({
                 </div>
                 <Link
                   href="/auth/login"
-                  className="inline-flex min-h-[40px] items-center gap-2 px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold"
+                  className="nirf-btn nirf-btn-primary text-xs"
                 >
                   <span>Go to Role Login</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  <PortalIcon name="arrow" />
                 </Link>
               </div>
             ) : !userCanAccessRecords ? (
-              <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center text-xs text-text-muted">
+              <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
                 Your active role or department category assignment does not grant read access to this category.
               </div>
             ) : loadingRecords ? (
-              <div className="p-10 text-center text-xs text-text-muted">
-                Loading scoped records from database...
+              <div className="space-y-2 py-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <NirfSkeleton key={i} className="h-9 w-full" />
+                ))}
               </div>
             ) : records.length === 0 ? (
-              <div className="p-10 rounded-2xl border border-border bg-canvas/50 text-center space-y-2">
-                <p className="text-sm font-extrabold text-text-primary">
+              <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center space-y-2">
+                <p className="font-display text-base font-semibold text-text-primary">
                   {searchQuery ? "No Matching Records" : "No Records Imported or Added Yet"}
                 </p>
                 <p className="text-xs text-text-muted max-w-md mx-auto">
@@ -1114,51 +1156,86 @@ export function CategoryModuleWorkspace({
                 </p>
               </div>
             ) : (
-              <div className="table-scroll rounded-2xl border border-border">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-canvas border-b border-border text-text-muted font-bold uppercase">
-                    <tr>
-                      {displayedFields.map((f) => (
-                        <th key={f.key} className="py-3 px-4 whitespace-nowrap">
-                          {f.label}
-                        </th>
-                      ))}
-                      <th className="py-3 px-4 whitespace-nowrap">Updated</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border bg-surface">
-                    {records.map((rec) => (
-                      <tr key={rec.id} className="hover:bg-forest-50/40">
+              <>
+                {/* Desktop / Tablet Table */}
+                <div className="hidden md:block table-scroll rounded-[var(--r-md)] border border-border">
+                  <table className="nirf-table">
+                    <thead>
+                      <tr>
                         {displayedFields.map((f) => (
-                          <td
-                            key={f.key}
-                            className="py-3 px-4 font-medium text-text-primary max-w-[220px] truncate"
-                          >
-                            {rec.values[f.key] !== undefined &&
-                            rec.values[f.key] !== ""
+                          <th key={f.key}>{f.label}</th>
+                        ))}
+                        <th>Updated</th>
+                        <th className="text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {records.map((rec) => (
+                        <tr key={rec.id}>
+                          {displayedFields.map((f) => (
+                            <td
+                              key={f.key}
+                              className="font-medium text-text-primary max-w-[220px] truncate"
+                            >
+                              {rec.values[f.key] !== undefined &&
+                              rec.values[f.key] !== ""
+                                ? String(rec.values[f.key])
+                                : "—"}
+                            </td>
+                          ))}
+                          <td className="text-text-muted tabular-nums whitespace-nowrap">
+                            {new Date(rec.updated_at).toLocaleDateString()}
+                          </td>
+                          <td className="text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setDetailRecord(rec)}
+                              className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
+                            >
+                              <PortalIcon name="eye" />
+                              <span>Details</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Card Layout (<768px) */}
+                <div className="md:hidden space-y-3">
+                  {records.map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="rounded-[var(--r-sm)] border border-border bg-panel-2 p-4 space-y-2 text-xs"
+                    >
+                      {displayedFields.slice(0, 4).map((f) => (
+                        <div key={f.key} className="flex justify-between gap-3">
+                          <span className="text-text-muted truncate">{f.label}</span>
+                          <span className="font-semibold text-text-primary text-right truncate">
+                            {rec.values[f.key] !== undefined && rec.values[f.key] !== ""
                               ? String(rec.values[f.key])
                               : "—"}
-                          </td>
-                        ))}
-                        <td className="py-3 px-4 text-text-muted tabular-nums whitespace-nowrap">
+                          </span>
+                        </div>
+                      ))}
+                      <div className="pt-2 border-t border-border flex items-center justify-between">
+                        <span className="text-text-muted tabular-nums">
                           {new Date(rec.updated_at).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setDetailRecord(rec)}
-                            className="px-2.5 py-1 rounded-lg hover:bg-forest-50 text-forest-800 font-bold inline-flex items-center gap-1"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>Details</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDetailRecord(rec)}
+                          className="text-accent-text font-bold inline-flex items-center gap-1"
+                        >
+                          <PortalIcon name="eye" />
+                          <span>Details</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
 
             {sessionStatus === "authenticated" && userCanAccessRecords && (
@@ -1171,7 +1248,7 @@ export function CategoryModuleWorkspace({
                     type="button"
                     disabled={page === 0}
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    className="px-3 py-1.5 rounded-xl border border-border bg-surface font-bold disabled:opacity-40"
+                    className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs"
                   >
                     Previous
                   </button>
@@ -1179,7 +1256,7 @@ export function CategoryModuleWorkspace({
                     type="button"
                     disabled={(page + 1) * 20 >= totalRecords}
                     onClick={() => setPage((p) => p + 1)}
-                    className="px-3 py-1.5 rounded-xl border border-border bg-surface font-bold disabled:opacity-40"
+                    className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs"
                   >
                     Next
                   </button>
@@ -1188,9 +1265,9 @@ export function CategoryModuleWorkspace({
             )}
           </div>
 
-          {/* Collapsible Source Field Specification Reference */}
-          <details className="donezo-card p-5">
-            <summary className="cursor-pointer text-xs font-extrabold text-text-primary flex items-center justify-between">
+          {/* Collapsible Source Field Specification */}
+          <details className="nirf-card p-5">
+            <summary className="cursor-pointer text-xs font-bold text-text-primary flex items-center justify-between">
               <span>
                 Complete Original Field Specification ({activeCategory.fields.length} source fields)
               </span>
@@ -1200,10 +1277,10 @@ export function CategoryModuleWorkspace({
               {activeCategory.fields.map((f) => (
                 <div
                   key={f.key}
-                  className="p-3 rounded-xl border border-border bg-canvas/50"
+                  className="p-3 rounded-[var(--r-sm)] border border-border bg-panel-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-forest-800">
+                    <span className="font-mono font-bold text-accent-text">
                       Col {f.key}
                     </span>
                     <span className="text-text-muted font-mono">
@@ -1224,37 +1301,27 @@ export function CategoryModuleWorkspace({
       )}
 
       {/* DETAIL MODAL */}
-      {detailRecord && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Record details"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-2xl bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border max-h-[90vh] overflow-y-auto space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div>
-                <h3 className="text-base font-extrabold text-text-primary">
-                  {activeCategory.name} — Complete Source Record
-                </h3>
-                <p className="text-xs text-text-muted mt-0.5 tabular-nums">
-                  Revision {detailRecord.revision} • Updated{" "}
-                  {new Date(detailRecord.updated_at).toLocaleString()}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailRecord(null)}
-                aria-label="Close detail dialog"
-                className="p-2 rounded-full hover:bg-canvas text-text-muted"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
+      <NirfModal
+        open={Boolean(detailRecord)}
+        onClose={() => setDetailRecord(null)}
+        title={`${activeCategory.name} — Complete Source Record`}
+        subtitle={
+          detailRecord
+            ? `Revision ${detailRecord.revision} · Updated ${new Date(
+                detailRecord.updated_at
+              ).toLocaleString()}`
+            : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {detailRecord && (
+          <div className="space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               {activeCategory.fields.map((f) => (
-                <div key={f.key} className="p-3 rounded-xl bg-canvas/60 border border-border">
+                <div
+                  key={f.key}
+                  className="p-3 rounded-[var(--r-sm)] bg-panel-2 border border-border"
+                >
                   <p className="text-text-muted font-semibold">{f.label}</p>
                   <p className="font-bold text-text-primary mt-1">
                     {f.computed
@@ -1271,404 +1338,359 @@ export function CategoryModuleWorkspace({
                   <button
                     type="button"
                     onClick={() => void handleArchiveRestore(detailRecord)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl border border-border text-xs font-bold text-text-secondary hover:bg-canvas flex items-center gap-1.5"
+                    className="nirf-btn nirf-btn-secondary text-xs"
                   >
-                    {showArchived ? (
-                      <>
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Restore Record</span>
-                      </>
-                    ) : (
-                      <>
-                        <Archive className="h-3.5 w-3.5" />
-                        <span>Archive Record</span>
-                      </>
-                    )}
+                    <span>{showArchived ? "Restore Record" : "Archive Record"}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openEditModal(detailRecord)}
-                    className="min-h-[40px] px-5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-xs flex items-center gap-1.5"
+                    className="nirf-btn nirf-btn-primary text-xs"
                   >
-                    <Edit2 className="h-3.5 w-3.5" />
                     <span>Edit Record</span>
                   </button>
                 </>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </NirfModal>
 
-      {/* ADD / EDIT FORM MODAL (Full Category Fields from catalog.json) */}
-      {formMode && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={formMode === "add" ? "Add source record" : "Edit source record"}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-3xl bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border max-h-[90vh] overflow-y-auto space-y-5">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div>
-                <h3 className="text-base font-extrabold text-text-primary">
-                  {formMode === "add" ? "Add Record" : "Edit Record"} — {activeCategory.name}
-                </h3>
-                <p className="text-xs text-text-muted mt-0.5">
-                  All original source fields preserved. Validated and persisted directly to PostgreSQL without human approval gates.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFormMode(null)}
-                aria-label="Close form dialog"
-                className="p-2 rounded-full hover:bg-canvas text-text-muted"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {formError && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-semantic-error-bg border border-rose-300 text-xs text-semantic-error font-semibold"
-              >
-                {formError}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveRecord} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-border">
-                <div>
-                  <label className="block font-bold text-text-primary mb-1.5">
-                    Assessment Cycle *
-                  </label>
-                  <select
-                    required
-                    disabled={formMode === "edit"}
-                    value={formCycleId}
-                    onChange={(e) => setFormCycleId(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface text-text-primary disabled:bg-canvas"
-                  >
-                    <option value="">Select assessment cycle</option>
-                    {cycles.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {activeCategory.scope !== "institutional" && (
-                  <div>
-                    <label className="block font-bold text-text-primary mb-1.5">
-                      Owning Department *
-                    </label>
-                    <select
-                      required
-                      disabled={Boolean(member?.department_id) || formMode === "edit"}
-                      value={formDeptId}
-                      onChange={(e) => setFormDeptId(e.target.value)}
-                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface text-text-primary disabled:bg-canvas"
-                    >
-                      <option value="">Select department</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.code} — {d.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {activeCategory.fields.map((f) => {
-                  const fullSpan = /title|remarks|evidence/i.test(f.label);
-                  return (
-                    <div key={f.key} className={fullSpan ? "sm:col-span-2" : ""}>
-                      <label className="block font-bold text-text-primary mb-1.5">
-                        {f.label}
-                        <span className="font-mono text-text-muted font-normal ml-1">
-                          ({f.key})
-                        </span>
-                      </label>
-                      {f.computed ? (
-                        <input
-                          type="text"
-                          readOnly
-                          value="Calculated · Read-Only"
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-canvas text-text-muted italic"
-                        />
-                      ) : f.options.length > 0 ? (
-                        <select
-                          value={String(formValues[f.key] ?? "")}
-                          onChange={(e) =>
-                            setFormValues({ ...formValues, [f.key]: e.target.value })
-                          }
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface text-text-primary"
-                        >
-                          <option value="">Not recorded</option>
-                          {f.options.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      ) : /remarks|evidence/i.test(f.label) ? (
-                        <textarea
-                          rows={2}
-                          maxLength={4000}
-                          value={String(formValues[f.key] ?? "")}
-                          onChange={(e) =>
-                            setFormValues({ ...formValues, [f.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl border border-border bg-surface text-text-primary"
-                        />
-                      ) : (
-                        <input
-                          type={
-                            f.type === "number"
-                              ? "number"
-                              : f.type === "date"
-                              ? "date"
-                              : "text"
-                          }
-                          min={f.type === "number" ? 0 : undefined}
-                          step={f.type === "number" ? "any" : undefined}
-                          maxLength={4000}
-                          value={formValues[f.key] ?? ""}
-                          onChange={(e) => {
-                            const val =
-                              f.type === "number"
-                                ? e.target.value === ""
-                                  ? ""
-                                  : Number(e.target.value)
-                                : e.target.value;
-                            setFormValues({ ...formValues, [f.key]: val });
-                          }}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface text-text-primary"
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-4 border-t border-border flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setFormMode(null)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl border border-border text-xs font-bold text-text-secondary hover:bg-canvas"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={formBusy}
-                  className="min-h-[40px] px-5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold text-xs shadow-sm disabled:opacity-50"
-                >
-                  {formBusy ? "Validating & Saving..." : "Save & Commit Record"}
-                </button>
-              </div>
-            </form>
+      {/* ADD / EDIT FORM MODAL */}
+      <NirfModal
+        open={Boolean(formMode)}
+        onClose={() => setFormMode(null)}
+        title={`${formMode === "add" ? "Add Record" : "Edit Record"} — ${activeCategory.name}`}
+        subtitle="All original source fields preserved. Validated and persisted directly to PostgreSQL."
+        maxWidthClass="max-w-3xl"
+      >
+        {formError && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-[var(--r-sm)] bg-semantic-error-bg border border-semantic-error-border text-xs text-semantic-error font-semibold"
+          >
+            {formError}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* STAGED EXCEL IMPORT WIZARD MODAL */}
-      {importOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Import Excel data"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-xl bg-surface rounded-3xl p-6 sm:p-8 shadow-2xl border border-border space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-4 border-b border-border">
-              <div>
-                <h3 className="text-base font-extrabold text-text-primary">
-                  {importScope === "workbook"
-                    ? `Multi-Sheet Workbook Import — ${moduleCode}`
-                    : `Staged XLSX Import — ${activeCategory.name}`}
-                </h3>
-                <p className="text-xs text-text-muted mt-0.5">
-                  {importScope === "workbook"
-                    ? `Validates and imports all authorized, writable worksheets in this ${moduleCode} .xlsx workbook in one step.`
-                    : "Upload original-format .xlsx workbook for schema and department validation before transactional commit."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setImportOpen(false)}
-                aria-label="Close import wizard"
-                className="p-2 rounded-full hover:bg-canvas text-text-muted"
+        <form onSubmit={handleSaveRecord} className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-3 border-b border-border">
+            <div>
+              <label className="block font-bold text-text-primary mb-1.5">
+                Assessment Cycle *
+              </label>
+              <select
+                required
+                disabled={formMode === "edit"}
+                value={formCycleId}
+                onChange={(e) => setFormCycleId(e.target.value)}
+                className="nirf-input"
               >
-                <X className="h-5 w-5" />
-              </button>
+                <option value="">Select assessment cycle</option>
+                {cycles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {importError && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-semantic-error-bg text-semantic-error text-xs font-semibold"
-              >
-                {importError}
-              </div>
-            )}
-
-            <div className="space-y-4 text-xs">
-              {userCanWriteCategory && (
-                <div>
-                  <label className="block font-bold text-text-primary mb-1.5">
-                    Import Scope
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImportScope("workbook");
-                        setImportPreview(null);
-                        setImportError(null);
-                      }}
-                      className={`min-h-[38px] px-3 py-2 rounded-xl font-bold border transition-colors ${
-                        importScope === "workbook"
-                          ? "bg-forest-800 text-white border-forest-800"
-                          : "bg-surface text-text-secondary border-border hover:bg-canvas"
-                      }`}
-                    >
-                      All Writable Sheets ({moduleCode})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImportScope("category");
-                        setImportPreview(null);
-                        setImportError(null);
-                      }}
-                      className={`min-h-[38px] px-3 py-2 rounded-xl font-bold border transition-colors ${
-                        importScope === "category"
-                          ? "bg-forest-800 text-white border-forest-800"
-                          : "bg-surface text-text-secondary border-border hover:bg-canvas"
-                      }`}
-                    >
-                      Active Sheet Only ({activeCategory.name})
-                    </button>
-                  </div>
-                </div>
-              )}
-
+            {activeCategory.scope !== "institutional" && (
               <div>
                 <label className="block font-bold text-text-primary mb-1.5">
-                  Target Assessment Cycle
+                  Owning Department *
                 </label>
                 <select
-                  value={formCycleId || activeCycleId || cycles[0]?.id || ""}
-                  onChange={(e) => setFormCycleId(e.target.value)}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-border bg-surface text-text-primary"
+                  required
+                  disabled={Boolean(member?.department_id) || formMode === "edit"}
+                  value={formDeptId}
+                  onChange={(e) => setFormDeptId(e.target.value)}
+                  className="nirf-input"
                 >
-                  <option value="">Select cycle</option>
-                  {cycles.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+                  <option value="">Select department</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
                     </option>
                   ))}
                 </select>
               </div>
+            )}
+          </div>
 
-              <label className="block border-2 border-dashed border-border hover:border-forest-600 rounded-2xl p-6 text-center cursor-pointer bg-canvas/40 transition-colors">
-                <Upload className="h-7 w-7 text-forest-800 mx-auto mb-2" />
-                <p className="font-bold text-text-primary">
-                  {importFile ? importFile.name : "Choose original-format .xlsx file"}
-                </p>
-                <p className="text-text-muted mt-1">Max 10 MiB • Exact worksheet &amp; column headers verified</p>
-                <input
-                  type="file"
-                  accept=".xlsx"
-                  className="sr-only"
-                  onChange={(e) => {
-                    setImportFile(e.target.files?.[0] || null);
-                    setImportPreview(null);
-                  }}
-                />
-              </label>
-
-              {importPreview && (
-                <div className="rounded-2xl border border-border bg-canvas/60 p-4 space-y-2.5">
-                  <div className="flex flex-wrap gap-3 font-bold tabular-nums">
-                    <span className="text-semantic-success">
-                      {importPreview.added} Valid Additions
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {activeCategory.fields.map((f) => {
+              const fullSpan = /title|remarks|evidence/i.test(f.label);
+              return (
+                <div key={f.key} className={fullSpan ? "sm:col-span-2" : ""}>
+                  <label className="block font-bold text-text-primary mb-1.5">
+                    {f.label}
+                    <span className="font-mono text-text-muted font-normal ml-1">
+                      ({f.key})
                     </span>
-                    <span className="text-semantic-error">
-                      {importPreview.rejected} Rejected Rows
-                    </span>
-                  </div>
-                  {importPreview.sheets && importPreview.sheets.length > 0 && (
-                    <div className="space-y-1.5 pt-1 border-t border-border/60">
-                      {importPreview.sheets.map((s) => (
-                        <div
-                          key={s.categoryId}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <span className="font-semibold text-text-primary truncate">
-                            {s.sheetName}
-                          </span>
-                          <span
-                            className={`shrink-0 font-bold ${
-                              s.status === "valid"
-                                ? "text-semantic-success"
-                                : s.status === "error"
-                                ? "text-semantic-error"
-                                : "text-text-muted"
-                            }`}
-                          >
-                            {s.status === "valid"
-                              ? `${s.addedCount} rows ready`
-                              : s.status === "error"
-                              ? `${s.rejectedCount} rejected`
-                              : s.note || s.status}
-                          </span>
-                        </div>
+                  </label>
+                  {f.computed ? (
+                    <input
+                      type="text"
+                      readOnly
+                      value="Calculated · Read-Only"
+                      className="nirf-input italic text-text-muted"
+                    />
+                  ) : f.options.length > 0 ? (
+                    <select
+                      value={String(formValues[f.key] ?? "")}
+                      onChange={(e) =>
+                        setFormValues({ ...formValues, [f.key]: e.target.value })
+                      }
+                      className="nirf-input"
+                    >
+                      <option value="">Not recorded</option>
+                      {f.options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
                       ))}
-                    </div>
+                    </select>
+                  ) : /remarks|evidence/i.test(f.label) ? (
+                    <textarea
+                      rows={2}
+                      maxLength={4000}
+                      value={String(formValues[f.key] ?? "")}
+                      onChange={(e) =>
+                        setFormValues({ ...formValues, [f.key]: e.target.value })
+                      }
+                      className="nirf-input"
+                    />
+                  ) : (
+                    <input
+                      type={
+                        f.type === "number"
+                          ? "number"
+                          : f.type === "date"
+                          ? "date"
+                          : "text"
+                      }
+                      min={f.type === "number" ? 0 : undefined}
+                      step={f.type === "number" ? "any" : undefined}
+                      maxLength={4000}
+                      value={formValues[f.key] ?? ""}
+                      onChange={(e) => {
+                        const val =
+                          f.type === "number"
+                            ? e.target.value === ""
+                              ? ""
+                              : Number(e.target.value)
+                            : e.target.value;
+                        setFormValues({ ...formValues, [f.key]: val });
+                      }}
+                      className="nirf-input"
+                    />
                   )}
-                  {importPreview.errors.slice(0, 8).map((err, i) => (
-                    <p key={i} className="text-semantic-error">
-                      {err}
-                    </p>
-                  ))}
                 </div>
-              )}
+              );
+            })}
+          </div>
 
-              <div className="pt-3 border-t border-border flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-border flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setFormMode(null)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={formBusy}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              {formBusy ? "Validating & Saving..." : "Save & Commit Record"}
+            </button>
+          </div>
+        </form>
+      </NirfModal>
+
+      {/* STAGED EXCEL IMPORT WIZARD MODAL */}
+      <NirfModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title={
+          importScope === "workbook"
+            ? `Multi-Sheet Workbook Import — ${moduleCode}`
+            : `Staged XLSX Import — ${activeCategory.name}`
+        }
+        subtitle={
+          importScope === "workbook"
+            ? `Validates and imports all authorized, writable worksheets in this ${moduleCode} .xlsx workbook.`
+            : "Upload original-format .xlsx workbook for schema and department validation before commit."
+        }
+        maxWidthClass="max-w-xl"
+      >
+        {importError && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg text-semantic-error text-xs font-semibold"
+          >
+            {importError}
+          </div>
+        )}
+
+        <div className="space-y-4 text-xs">
+          {userCanWriteCategory && (
+            <div>
+              <label className="block font-bold text-text-primary mb-1.5">
+                Import Scope
+              </label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setImportOpen(false)}
-                  className="min-h-[40px] px-4 py-2 rounded-xl border border-border font-bold text-text-secondary"
+                  onClick={() => {
+                    setImportScope("workbook");
+                    setImportPreview(null);
+                    setImportError(null);
+                  }}
+                  className={`min-h-[40px] px-3 py-2 rounded-[var(--r-sm)] font-bold border transition-colors ${
+                    importScope === "workbook"
+                      ? "bg-badge-bg text-badge-fg border-border-strong"
+                      : "bg-panel-2 text-text-muted border-border hover:border-border-strong"
+                  }`}
                 >
-                  Cancel
+                  All Writable Sheets ({moduleCode})
                 </button>
                 <button
                   type="button"
-                  disabled={
-                    importBusy ||
-                    !importFile ||
-                    (importPreview !== null && !importPreview.isValid)
-                  }
-                  onClick={() => void handlePreviewOrCommitImport(Boolean(importPreview))}
-                  className="min-h-[40px] px-5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white font-bold disabled:opacity-50"
+                  onClick={() => {
+                    setImportScope("category");
+                    setImportPreview(null);
+                    setImportError(null);
+                  }}
+                  className={`min-h-[40px] px-3 py-2 rounded-[var(--r-sm)] font-bold border transition-colors ${
+                    importScope === "category"
+                      ? "bg-badge-bg text-badge-fg border-border-strong"
+                      : "bg-panel-2 text-text-muted border-border hover:border-border-strong"
+                  }`}
                 >
-                  {importBusy
-                    ? "Validating..."
-                    : importPreview
-                    ? "Confirm Transactional Import"
-                    : "Validate & Preview"}
+                  Active Sheet Only ({activeCategory.name})
                 </button>
               </div>
             </div>
+          )}
+
+          <div>
+            <label className="block font-bold text-text-primary mb-1.5">
+              Target Assessment Cycle
+            </label>
+            <select
+              value={formCycleId || activeCycleId || cycles[0]?.id || ""}
+              onChange={(e) => setFormCycleId(e.target.value)}
+              className="nirf-input"
+            >
+              <option value="">Select cycle</option>
+              {cycles.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="block border-2 border-dashed border-border-strong hover:border-accent rounded-[var(--r-md)] p-6 text-center cursor-pointer bg-panel-2 transition-colors">
+            <span className="text-2xl text-accent-display inline-flex mb-2">
+              <PortalIcon name="xl" />
+            </span>
+            <p className="font-bold text-text-primary">
+              {importFile ? importFile.name : "Choose original-format .xlsx file"}
+            </p>
+            <p className="text-text-muted mt-1">
+              Max 10 MiB · Exact worksheet &amp; column headers verified
+            </p>
+            <input
+              type="file"
+              accept=".xlsx"
+              className="sr-only"
+              onChange={(e) => {
+                setImportFile(e.target.files?.[0] || null);
+                setImportPreview(null);
+              }}
+            />
+          </label>
+
+          {importPreview && (
+            <div className="rounded-[var(--r-sm)] border border-border bg-panel-2 p-4 space-y-2.5">
+              <div className="flex flex-wrap gap-3 font-bold tabular-nums">
+                <span className="text-semantic-success inline-flex items-center gap-1">
+                  <PortalIcon name="check" />
+                  <span>{importPreview.added} Valid Additions</span>
+                </span>
+                <span className="text-semantic-error inline-flex items-center gap-1">
+                  <PortalIcon name="shield" />
+                  <span>{importPreview.rejected} Rejected Rows</span>
+                </span>
+              </div>
+              {importPreview.sheets && importPreview.sheets.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-border">
+                  {importPreview.sheets.map((s) => (
+                    <div
+                      key={s.categoryId}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-text-primary truncate">
+                        {s.sheetName}
+                      </span>
+                      <span
+                        className={`shrink-0 font-bold ${
+                          s.status === "valid"
+                            ? "text-semantic-success"
+                            : s.status === "error"
+                            ? "text-semantic-error"
+                            : "text-text-muted"
+                        }`}
+                      >
+                        {s.status === "valid"
+                          ? `${s.addedCount} rows ready`
+                          : s.status === "error"
+                          ? `${s.rejectedCount} rejected`
+                          : s.note || s.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {importPreview.errors.slice(0, 8).map((err, i) => (
+                <p key={i} className="text-semantic-error">
+                  {err}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-border flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setImportOpen(false)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={
+                importBusy ||
+                !importFile ||
+                (importPreview !== null && !importPreview.isValid)
+              }
+              onClick={() => void handlePreviewOrCommitImport(Boolean(importPreview))}
+              className="nirf-btn nirf-btn-primary text-xs"
+            >
+              {importBusy
+                ? "Validating..."
+                : importPreview
+                ? "Confirm Transactional Import"
+                : "Validate & Preview"}
+            </button>
           </div>
         </div>
-      )}
+      </NirfModal>
     </div>
   );
 }
