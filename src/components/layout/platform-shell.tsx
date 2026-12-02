@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { usePlatform } from "@/context/platform-context";
-import { MAX_EXCEL_MODULES, roleNames } from "@/features/portal/model";
+import { MAX_EXCEL_MODULES, roleNames, rolePaths } from "@/features/portal/model";
 import {
   usePortalTheme,
   PortalIcon,
@@ -83,7 +83,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
   const navPortals = (
     [
-      { name: "Overview Gateway", href: "/", icon: "grid", visible: true },
       {
         name: "Super Admin Hub",
         href: "/super-admin",
@@ -376,7 +375,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               <PortalIcon name="lock" />
             </span>
           </div>
-          <p className="font-display text-sm font-semibold text-text-primary truncate">
+          <p className="font-display text-sm font-semibold text-text-primary leading-snug">
             {branding.institutionName}
           </p>
           <p className="text-xs text-text-muted">
@@ -414,9 +413,9 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-text-primary">
       {/* Top Enterprise Header */}
-      <header className="no-print sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-panel px-4 sm:px-6 gap-3">
+      <header className="no-print sticky top-0 z-40 flex min-h-16 items-center justify-between border-b border-border bg-panel px-4 sm:px-6 py-2 gap-3">
         {/* Left: Sidebar Toggle, Mobile Drawer Button, Branding & Breadcrumb */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3 min-w-0 lg:shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -432,7 +431,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <PortalIcon name={mobileDrawerOpen ? "arrow" : "menu"} />
           </button>
 
-          <Link href="/" className="flex items-center gap-2.5 min-w-0">
+          <Link href={role ? rolePaths[role] : "/"} className="flex items-center gap-2.5 min-w-0">
             <span className="h-9 w-9 rounded-full border border-border-strong overflow-hidden shrink-0 bg-panel-2 flex items-center justify-center">
               <Image
                 src="/images/mit-logo.png"
@@ -441,16 +440,16 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 height={36}
               />
             </span>
-            <div className="min-w-0 hidden sm:block">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-display text-sm font-semibold uppercase tracking-[0.04em] text-text-primary truncate max-w-[230px]">
+                <span className="font-display text-xs sm:text-[13px] font-semibold tracking-[0.01em] text-text-primary leading-tight lg:whitespace-nowrap">
                   {branding.institutionName}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 text-xs text-text-muted">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-text-muted">
                 <span>Engineering Portal</span>
                 <span aria-hidden="true">›</span>
-                <span className="font-semibold text-accent-text truncate">
+                <span className="font-semibold text-accent-text truncate max-w-[180px]">
                   {getBreadcrumb()}
                 </span>
               </div>
@@ -459,7 +458,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Center: Global Category Search */}
-        <div className="hidden md:block relative w-full max-w-sm lg:max-w-md">
+        <div className="hidden md:block relative flex-1 min-w-[170px] max-w-[230px] xl:max-w-[260px]">
           <div className="relative">
             <input
               ref={searchInputRef}
@@ -533,7 +532,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 aria-label="Active Assessment Cycle"
                 value={activeCycleId}
                 onChange={(e) => setActiveCycleId(e.target.value)}
-                className="nirf-input min-h-[40px] w-auto text-xs font-semibold py-1"
+                className="nirf-input min-h-[40px] w-auto max-w-[130px] text-xs font-semibold py-1"
               >
                 <option value="">All Cycles</option>
                 {cycles.map((c) => (
@@ -548,7 +547,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                   aria-label="Department Filter"
                   value={activeDepartmentId}
                   onChange={(e) => setActiveDepartmentId(e.target.value)}
-                  className="nirf-input min-h-[40px] w-auto max-w-[160px] text-xs font-semibold py-1"
+                  className="nirf-input min-h-[40px] w-auto max-w-[140px] text-xs font-semibold py-1"
                 >
                   <option value="">All Departments</option>
                   {departments.map((d) => (
