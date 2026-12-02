@@ -41,6 +41,88 @@ export type PortalModule = {
   uploadedBy?:string;
   isCustom?:boolean;
 };
+export const MAX_EXCEL_MODULES = 100;
+const GENERIC_EXCEL_TOKENS = new Set([
+  "NIRF",
+  "ENGINEERING",
+  "DATA",
+  "COLLECTION",
+  "WORKBOOK",
+  "TEMPLATE",
+  "SHEET",
+  "XLSX",
+]);
+const KNOWN_NIRF_WEIGHTS: Record<string, string> = {
+  TLR: "30",
+  RP: "30",
+  GO: "20",
+  OI: "10",
+  PR: "10",
+};
+
+/** Normalize any candidate module code to 1-16 uppercase ASCII characters. */
+export function normalizeModuleCode(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "")
+    .slice(0, 16);
+}
+
+/** Pick a unique module code <= 16 chars that never collides with usedCodes. */
+export function deduplicateModuleCode(
+  candidate: string,
+  usedCodes: Iterable<string>
+): string {
+  const taken = new Set(Array.from(usedCodes, (c) => c.toUpperCase()));
+  const base = normalizeModuleCode(candidate) || "MOD";
+  if (!taken.has(base)) return base;
+
+  for (let n = 2; n <= MAX_EXCEL_MODULES + 50; n++) {
+    const suffix = `_${n}`;
+    const trimmed = base.slice(0, Math.max(1, 16 - suffix.length));
+    const next = `${trimmed}${suffix}`;
+    if (!taken.has(next)) return next;
+  }
+  return `${base.slice(0, 10)}_${Date.now().toString(36).slice(-5).toUpperCase()}`.slice(0, 16);
+}
+
+/** Suggest clean module metadata from an Excel filename while avoiding code collisions. */
+export function deriveExcelModuleMeta(
+  fileName: string,
+  usedCodes: Iterable<string> = []
+): { code: string; name: string; weight: string } {
+  const stem = fileName.replace(/\.xlsx$/i, "").trim();
+  const displayClean = stem.replace(/^[\d.\s_-]+/, "").trim() || stem;
+  const allTokens = stem
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean);
+
+  const knownToken = allTokens.find((t) => t in KNOWN_NIRF_WEIGHTS);
+  let baseCode = "";
+
+  if (knownToken) {
+    baseCode = knownToken;
+  } else {
+    const meaningful = allTokens.filter((t) => !GENERIC_EXCEL_TOKENS.has(t));
+    const sourceTokens = meaningful.length > 0 ? meaningful : allTokens;
+    const last = sourceTokens[sourceTokens.length - 1] || "";
+    const preserveTail = /^\d+$/.test(last) && sourceTokens.length > 1 ? last : "";
+    const joined = sourceTokens.join("");
+    if (preserveTail && joined.length > 16) {
+      const head = sourceTokens.slice(0, -1).join("");
+      baseCode = `${head.slice(0, Math.max(1, 16 - preserveTail.length))}${preserveTail}`;
+    } else {
+      baseCode = joined.slice(0, 16);
+    }
+  }
+
+  const code = deduplicateModuleCode(baseCode || "MOD1", usedCodes);
+  const name = displayClean.replace(/[_-]+/g, " ").trim() || stem || code;
+  const weight = knownToken ? KNOWN_NIRF_WEIGHTS[knownToken] || "0" : "0";
+  return { code, name, weight };
+}
+
 export const modules: PortalModule[] = source.modules;
 export const categories: Category[] = source.categories;
 export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};

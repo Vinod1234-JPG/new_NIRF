@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import ExcelJS from "exceljs";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
-import { recordSchema } from "@/features/portal/model";
+import {
+  MAX_EXCEL_MODULES,
+  deduplicateModuleCode,
+  deriveExcelModuleMeta,
+  recordSchema,
+} from "@/features/portal/model";
 
 describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
   it("parses merged-banner and row-1 Excel sheets, validates rows, enforces department isolation, and round-trips export", async () => {
@@ -119,5 +124,40 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     await reRead.xlsx.load(exportedBuf);
     expect(reRead.getWorksheet("Placement Summary")!.getRow(5).getCell(3).value).toBe("B.E. AI");
     expect(reRead.getWorksheet("Grants List")!.getRow(2).getCell(1).value).toBe("Cloud Sandbox");
+  });
+
+  it("supports up to 100 Excel modules without filename/underscore prefix collisions", () => {
+    expect(MAX_EXCEL_MODULES).toBe(100);
+
+    const usedCodes: string[] = [];
+    const nirfFiles = [
+      "1. NIRF_Engineering_TLR_Teaching_Learning.xlsx",
+      "2. NIRF_Engineering_RP_Research.xlsx",
+      "3. NIRF_Engineering_GO_Graduation_Outcome_Data_Collection.xlsx",
+      "4. NIRF_Engineering_OI_Outreach.xlsx",
+      "5. NIRF_Engineering_PR_Perception.xlsx",
+    ];
+    const resolvedNirf = nirfFiles.map((f) => {
+      const meta = deriveExcelModuleMeta(f, usedCodes);
+      usedCodes.push(meta.code);
+      return meta.code;
+    });
+    expect(resolvedNirf).toEqual(["TLR", "RP", "GO", "OI", "PR"]);
+
+    const hundredCodes = new Set<string>();
+    const allCodes: string[] = [];
+    for (let i = 1; i <= MAX_EXCEL_MODULES; i++) {
+      const fileName = `${i}. NIRF_Engineering_Department_Workbook_2026.xlsx`;
+      const meta = deriveExcelModuleMeta(fileName, allCodes);
+      expect(meta.code.length).toBeGreaterThan(0);
+      expect(meta.code.length).toBeLessThanOrEqual(16);
+      expect(hundredCodes.has(meta.code)).toBe(false);
+      hundredCodes.add(meta.code);
+      allCodes.push(meta.code);
+    }
+    expect(hundredCodes.size).toBe(100);
+    expect(deduplicateModuleCode("NIRF_CUSTOM_LONG_CODE", ["NIRF_CUSTOM_LONG"])).not.toBe(
+      "NIRF_CUSTOM_LONG"
+    );
   });
 });

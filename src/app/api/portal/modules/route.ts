@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
-import { recordSchema } from "@/features/portal/model";
+import {
+  MAX_EXCEL_MODULES,
+  deduplicateModuleCode,
+  deriveExcelModuleMeta,
+  normalizeModuleCode,
+  recordSchema,
+} from "@/features/portal/model";
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
@@ -20,7 +26,10 @@ export async function GET() {
       return NextResponse.json({ modules: [], categories: [] });
     }
     const snapshot = await loadCustomModulesSnapshot(client);
-    return NextResponse.json(snapshot, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { ...snapshot, limit: MAX_EXCEL_MODULES },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch {
     return NextResponse.json({ modules: [], categories: [] });
   }
@@ -138,19 +147,37 @@ export async function POST(request: Request) {
         ? "institutional"
         : "verified-department-and-category-assignment";
     const importRows = String(form.get("importRows") || "false") === "true";
+    const replaceExisting = String(form.get("replaceExisting") || "false") === "true";
     const cycleId = String(form.get("cycleId") || "").trim();
     const departmentId = String(form.get("departmentId") || "").trim();
 
-    const fallbackCode = file.name
-      .replace(/\.xlsx$/i, "")
-      .replace(/[^a-zA-Z0-9]+/g, "")
-      .toUpperCase()
-      .slice(0, 10);
+    const current = await loadCustomModulesSnapshot(adminClient);
+    const existingCodes = current.modules.map((m) => m.code);
+    const requestedCode = rawCode
+      ? normalizeModuleCode(rawCode)
+      : deriveExcelModuleMeta(file.name, existingCodes).code;
 
-    const moduleCode = (rawCode || fallbackCode || "XLSX")
-      .toUpperCase()
-      .replace(/[^A-Z0-9_-]/g, "")
-      .slice(0, 16);
+    const existingWithCode = current.modules.find((m) => m.code === requestedCode);
+    const isIntentionalReplace = Boolean(
+      existingWithCode &&
+        (replaceExisting ||
+          existingWithCode.filename.toLowerCase() === file.name.toLowerCase())
+    );
+
+    const moduleCode =
+      existingWithCode && !isIntentionalReplace
+        ? deduplicateModuleCode(requestedCode, existingCodes)
+        : requestedCode || deduplicateModuleCode("MOD", existingCodes);
+
+    if (!isIntentionalReplace && current.modules.length >= MAX_EXCEL_MODULES) {
+      return NextResponse.json(
+        {
+          error: `Excel module limit reached (${MAX_EXCEL_MODULES} of ${MAX_EXCEL_MODULES} modules active). Remove an existing module before adding more.`,
+          limit: MAX_EXCEL_MODULES,
+        },
+        { status: 400 }
+      );
+    }
 
     const moduleName =
       rawName || file.name.replace(/\.xlsx$/i, "").replace(/[_-]+/g, " ").trim();
@@ -223,13 +250,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const current = await loadCustomModulesSnapshot(adminClient);
+    const latestSnapshot = await loadCustomModulesSnapshot(adminClient);
     const nextModules = [
-      ...current.modules.filter((m) => m.code !== parsed.module.code),
+      ...latestSnapshot.modules.filter((m) => m.code !== parsed.module.code),
       parsed.module,
     ];
     const nextCategories = [
-      ...current.categories.filter((c) => c.module !== parsed.module.code),
+      ...latestSnapshot.categories.filter((c) => c.module !== parsed.module.code),
       ...parsed.categories,
     ];
 

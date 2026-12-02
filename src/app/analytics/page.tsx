@@ -12,6 +12,9 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import {
+  MAX_EXCEL_MODULES,
+} from "@/features/portal/model";
+import {
   usePlatform,
 } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -68,7 +71,7 @@ export default function AnalyticsPage() {
             Institutional Coverage &amp; Parameter Analytics
           </h1>
           <p className="text-sm text-text-muted max-w-2xl">
-            Live authorized database counts and calculation statuses across TLR, RP, GO, OI, and PR.
+            Live authorized database counts and calculation statuses across all {modules.length} / {MAX_EXCEL_MODULES} uploaded Excel modules.
           </p>
         </div>
 
@@ -205,14 +208,25 @@ export default function AnalyticsPage() {
             </table>
           </div>
         ) : (
-          <div className="h-72 w-full">
-            <LazyBarChart
-              data={moduleBreakdown}
-              xKey="module"
-              yKey="records"
-              seriesName="Committed Records"
-              tokens={chart}
-            />
+          <div className="space-y-2">
+            {moduleBreakdown.length > 20 && (
+              <p className="text-xs text-text-muted">
+                Showing top 20 modules by records in bar chart (switch to Accessible Table for all {moduleBreakdown.length} modules).
+              </p>
+            )}
+            <div className="h-72 w-full">
+              <LazyBarChart
+                data={
+                  moduleBreakdown.length > 20
+                    ? [...moduleBreakdown].sort((a, b) => b.records - a.records).slice(0, 20)
+                    : moduleBreakdown
+                }
+                xKey="module"
+                yKey="records"
+                seriesName="Committed Records"
+                tokens={chart}
+              />
+            </div>
           </div>
         )}
       </div>

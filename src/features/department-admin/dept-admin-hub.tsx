@@ -33,6 +33,7 @@ export function DepartmentAdminHub() {
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [assignMemberId, setAssignMemberId] = useState<string | null>(null);
+  const [catSearch, setCatSearch] = useState("");
   const [assignCatId, setAssignCatId] = useState(deptCategories[0]?.id || "");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
@@ -407,17 +408,34 @@ export function DepartmentAdminHub() {
 
       {/* Department Categories Grid */}
       <div className="nirf-card p-6 space-y-4">
-        <div>
-          <h2 className="font-display text-lg font-semibold text-text-primary">
-            Departmental Source Categories ({deptCategories.length})
-          </h2>
-          <p className="text-xs text-text-muted">
-            Click any category to import XLSX, view department records, or add/edit rows via structured forms
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-text-primary">
+              Departmental Source Categories ({deptCategories.length})
+            </h2>
+            <p className="text-xs text-text-muted">
+              Click any category to import XLSX, view department records, or add/edit rows via structured forms
+            </p>
+          </div>
+          {deptCategories.length > 6 && (
+            <input
+              type="search"
+              value={catSearch}
+              onChange={(e) => setCatSearch(e.target.value)}
+              placeholder={`Filter ${deptCategories.length} categories...`}
+              aria-label="Filter department categories"
+              className="nirf-input min-h-[36px] text-xs sm:w-64"
+            />
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {deptCategories.map((cat) => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[640px] overflow-y-auto pr-1">
+          {deptCategories
+            .filter((cat) => {
+              const q = catSearch.trim().toLowerCase();
+              return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
+            })
+            .map((cat) => {
             const count = overview
               .filter((o) => o.category_id === cat.id)
               .reduce((s, o) => s + Number(o.records || 0), 0);

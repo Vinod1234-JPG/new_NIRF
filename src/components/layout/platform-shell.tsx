@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { usePlatform } from "@/context/platform-context";
-import { roleNames } from "@/features/portal/model";
+import { MAX_EXCEL_MODULES, roleNames } from "@/features/portal/model";
 import {
   usePortalTheme,
   PortalIcon,
@@ -44,6 +44,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sidebarModuleQuery, setSidebarModuleQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -159,6 +160,15 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     }>
   ).filter((g) => g.visible);
 
+  const filteredWorkbooks =
+    sidebarModuleQuery.trim().length > 0
+      ? navWorkbooks.filter((item) =>
+          `${item.code} ${item.name}`
+            .toLowerCase()
+            .includes(sidebarModuleQuery.trim().toLowerCase())
+        )
+      : navWorkbooks;
+
   const searchResults =
     searchQuery.trim().length > 0
       ? categories
@@ -233,8 +243,11 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <p className="text-xs font-bold text-text-muted uppercase tracking-wider">
               Excel Modules
             </p>
-            <span className="text-xs font-bold text-badge-fg bg-badge-bg px-2 py-0.5 rounded-full tabular-nums">
-              {categories.length}
+            <span
+              title={`${modules.length} of ${MAX_EXCEL_MODULES} Excel modules (${categories.length} worksheets)`}
+              className="text-xs font-bold text-badge-fg bg-badge-bg px-2 py-0.5 rounded-full tabular-nums"
+            >
+              {modules.length}/{MAX_EXCEL_MODULES}
             </span>
           </div>
           {navWorkbooks.length === 0 ? (
@@ -252,44 +265,61 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
           ) : (
-            <nav aria-label="Excel modules" className="space-y-1">
-              {navWorkbooks.map((item) => {
-                const isActive = pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.code}
-                    href={item.href}
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => setMobileDrawerOpen(false)}
-                    className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
-                      isActive
-                        ? "bg-row-selected text-accent-text border-l-2 border-accent"
-                        : "text-text-primary hover:bg-row-hover hover:text-accent-text"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
-                          isActive
-                            ? "bg-badge-bg text-badge-fg"
-                            : "bg-panel-2 border border-border text-accent-text"
-                        }`}
-                      >
-                        {item.code}
-                      </span>
-                      <span className="truncate">{item.name}</span>
-                    </div>
-                    <span
-                      className={`text-xs font-bold tabular-nums shrink-0 ${
-                        isActive ? "text-accent-text" : "text-text-muted"
+            <div className="space-y-2">
+              {navWorkbooks.length > 6 && (
+                <div className="px-1">
+                  <input
+                    type="search"
+                    value={sidebarModuleQuery}
+                    onChange={(e) => setSidebarModuleQuery(e.target.value)}
+                    placeholder={`Filter ${navWorkbooks.length} modules...`}
+                    aria-label="Filter sidebar Excel modules"
+                    className="nirf-input min-h-[34px] py-1 px-2.5 text-xs"
+                  />
+                </div>
+              )}
+              <nav
+                aria-label="Excel modules"
+                className="space-y-1 max-h-[38vh] overflow-y-auto pr-1"
+              >
+                {filteredWorkbooks.map((item) => {
+                  const isActive = pathname.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.code}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      onClick={() => setMobileDrawerOpen(false)}
+                      className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
+                        isActive
+                          ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                          : "text-text-primary hover:bg-row-hover hover:text-accent-text"
                       }`}
                     >
-                      {item.weight}
-                    </span>
-                  </Link>
-                );
-              })}
-            </nav>
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
+                            isActive
+                              ? "bg-badge-bg text-badge-fg"
+                              : "bg-panel-2 border border-border text-accent-text"
+                          }`}
+                        >
+                          {item.code}
+                        </span>
+                        <span className="truncate">{item.name}</span>
+                      </div>
+                      <span
+                        className={`text-xs font-bold tabular-nums shrink-0 ${
+                          isActive ? "text-accent-text" : "text-text-muted"
+                        }`}
+                      >
+                        {item.weight}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
           )}
         </div>
 

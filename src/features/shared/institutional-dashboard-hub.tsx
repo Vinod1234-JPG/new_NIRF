@@ -4,7 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
-import { roleNames } from "@/features/portal/model";
+import {
+  MAX_EXCEL_MODULES,
+  deriveExcelModuleMeta,
+  roleNames,
+} from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
@@ -74,11 +78,13 @@ export function InstitutionalDashboardHub({
     "verified-department-and-category-assignment" | "institutional"
   >("verified-department-and-category-assignment");
   const [excelImportRows, setExcelImportRows] = useState(false);
+  const [excelReplaceExisting, setExcelReplaceExisting] = useState(false);
   const [excelCycleId, setExcelCycleId] = useState("");
   const [excelDeptId, setExcelDeptId] = useState("");
   const [excelError, setExcelError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
+  const [moduleFilter, setModuleFilter] = useState("");
   const singleFileInputRef = React.useRef<HTMLInputElement>(null);
   const folderInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -291,25 +297,16 @@ export function InstitutionalDashboardHub({
     }
   };
 
-  const suggestModuleMeta = (fileName: string) => {
-    const clean = fileName.replace(/\.xlsx$/i, "").replace(/^[\d.\s_-]+/, "").trim();
-    const knownMatch = clean.match(/\b(TLR|RP|GO|OI|PR)\b/i);
-    const knownWeightMap: Record<string, string> = {
-      TLR: "30",
-      RP: "30",
-      GO: "20",
-      OI: "10",
-      PR: "10",
-    };
-    const code = knownMatch
-      ? knownMatch[1].toUpperCase()
-      : clean
-          .replace(/[^a-zA-Z0-9]+/g, "")
-          .toUpperCase()
-          .slice(0, 8) || "MOD1";
-    const name = clean.replace(/[_-]+/g, " ").trim() || fileName.replace(/\.xlsx$/i, "");
-    const weight = knownMatch ? knownWeightMap[knownMatch[1].toUpperCase()] || "0" : "0";
-    return { code, name, weight };
+  const getFileSelectionKey = (file: File) =>
+    `${(file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name}::${file.size}`;
+
+  const computeBatchMeta = (files: File[]) => {
+    const used = new Set(modules.map((m) => m.code.toUpperCase()));
+    return files.map((file) => {
+      const meta = deriveExcelModuleMeta(file.name, used);
+      used.add(meta.code.toUpperCase());
+      return meta;
+    });
   };
 
   const addSelectedFiles = (list: FileList | File[] | null) => {
@@ -321,18 +318,42 @@ export function InstitutionalDashboardHub({
       setExcelError("No valid .xlsx workbooks found in that selection or folder.");
       return;
     }
-    setExcelError(null);
-    setExcelFiles((prev) => {
-      const existingNames = new Set(prev.map((p) => p.name));
-      const merged = [...prev, ...picked.filter((f) => !existingNames.has(f.name))];
-      if (merged.length === 1) {
-        const meta = suggestModuleMeta(merged[0].name);
-        setExcelCode(meta.code);
-        setExcelName(meta.name);
-        setExcelWeight(meta.weight);
-      }
-      return merged;
-    });
+    const existingKeys = new Set(excelFiles.map(getFileSelectionKey));
+    const uniqueNew = picked.filter((f) => !existingKeys.has(getFileSelectionKey(f)));
+    const remainingSlots = Math.max(0, MAX_EXCEL_MODULES - modules.length);
+    if (remainingSlots === 0 && !excelReplaceExisting) {
+      setExcelError(
+        `Excel module limit reached (${modules.length} / ${MAX_EXCEL_MODULES}). Remove an unused module or enable replace mode.`
+      );
+      return;
+    }
+
+    let warning: string | null = null;
+    const maxQueueAllowed = Math.max(remainingSlots, 1);
+    let combined = [...excelFiles, ...uniqueNew];
+    if (combined.length > maxQueueAllowed && remainingSlots > 0) {
+      combined = combined.slice(0, remainingSlots);
+      warning = `Excel module limit is ${MAX_EXCEL_MODULES}. Queued ${combined.length} file(s) to match remaining capacity (${remainingSlots} slots left).`;
+    }
+
+    setExcelError(warning);
+    setExcelFiles(combined);
+    if (combined.length === 1) {
+      const onlyFile = combined[0];
+      const existingSameName = modules.find(
+        (m) => m.filename.toLowerCase() === onlyFile.name.toLowerCase()
+      );
+      const usedCodes = modules
+        .filter((m) => m.code !== existingSameName?.code)
+        .map((m) => m.code);
+      const meta = deriveExcelModuleMeta(onlyFile.name, usedCodes);
+      setExcelCode(existingSameName ? existingSameName.code : meta.code);
+      setExcelName(existingSameName ? existingSameName.name : meta.name);
+      setExcelWeight(existingSameName ? String(existingSameName.weight || 0) : meta.weight);
+      setExcelReplaceExisting(Boolean(existingSameName));
+    } else {
+      setExcelReplaceExisting(false);
+    }
   };
 
   const handleUploadExcelModule = async (e: React.FormEvent) => {
@@ -351,17 +372,19 @@ export function InstitutionalDashboardHub({
       let totalImported = 0;
       const addedCodes: string[] = [];
       let lastWarning: string | null = null;
+      const batchMetas = computeBatchMeta(excelFiles);
 
       for (let idx = 0; idx < excelFiles.length; idx++) {
         const file = excelFiles[idx];
-        const autoMeta = suggestModuleMeta(file.name);
+        const autoMeta = batchMetas[idx];
         const useCustomFields = excelFiles.length === 1;
         const code = (useCustomFields ? excelCode.trim() : autoMeta.code).toUpperCase();
         const name = useCustomFields ? excelName.trim() : autoMeta.name;
         const weight = useCustomFields ? excelWeight || "0" : autoMeta.weight;
+        const pct = Math.round(((idx + 1) / excelFiles.length) * 100);
 
         setUploadProgress(
-          `Uploading ${idx + 1} of ${excelFiles.length}: ${file.name}...`
+          `Uploading ${idx + 1} of ${excelFiles.length} (${pct}%): ${file.name}...`
         );
 
         const form = new FormData();
@@ -371,13 +394,14 @@ export function InstitutionalDashboardHub({
         form.set("weight", weight);
         form.set("scope", excelScope);
         form.set("importRows", String(excelImportRows));
+        form.set("replaceExisting", String(useCustomFields && excelReplaceExisting));
         form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
         form.set("departmentId", excelDeptId);
 
         const res = await fetch("/api/portal/modules", {
           method: "POST",
           body: form,
-          signal: AbortSignal.timeout(45000),
+          signal: AbortSignal.timeout(60000),
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -397,12 +421,17 @@ export function InstitutionalDashboardHub({
       setExcelName("");
       setExcelWeight("0");
       setExcelImportRows(false);
+      setExcelReplaceExisting(false);
       setUploadProgress(null);
+      const previewCodes =
+        addedCodes.length > 6
+          ? `${addedCodes.slice(0, 6).join(", ")} +${addedCodes.length - 6} more`
+          : addedCodes.join(", ");
       setBanner({
         tone: lastWarning ? "error" : "success",
         text: lastWarning
-          ? `Added module(s) ${addedCodes.join(", ")} (${totalSheets} worksheets). ${lastWarning}`
-          : `Added ${addedCodes.length} Excel module(s) (${addedCodes.join(", ")}, ${totalSheets} worksheets${
+          ? `Added module(s) ${previewCodes} (${totalSheets} worksheets). ${lastWarning}`
+          : `Added ${addedCodes.length} Excel module(s) (${previewCodes}, ${totalSheets} worksheets${
               totalImported ? `, ${totalImported} rows imported` : ""
             }). Now live on all dashboards.`,
       });
@@ -672,7 +701,7 @@ export function InstitutionalDashboardHub({
               : "—"}
           </div>
           <p className="text-xs text-text-muted">
-            Out of 36 original worksheets
+            Out of {totalInputCategoriesCount} input worksheet(s) · {modules.length} / {MAX_EXCEL_MODULES} Excel modules
           </p>
         </div>
 
@@ -793,14 +822,25 @@ export function InstitutionalDashboardHub({
               </table>
             </div>
           ) : (
-            <div className="h-64 w-full">
-              <LazyBarChart
-                data={moduleStats}
-                xKey="code"
-                yKey="records"
-                seriesName="Committed Records"
-                tokens={chartTokens}
-              />
+            <div className="space-y-2">
+              {moduleStats.length > 20 && (
+                <p className="text-xs text-text-muted">
+                  Showing top 20 active modules in bar chart (switch to Data Table for all {moduleStats.length} modules).
+                </p>
+              )}
+              <div className="h-64 w-full">
+                <LazyBarChart
+                  data={
+                    moduleStats.length > 20
+                      ? [...moduleStats].sort((a, b) => b.records - a.records).slice(0, 20)
+                      : moduleStats
+                  }
+                  xKey="code"
+                  yKey="records"
+                  seriesName="Committed Records"
+                  tokens={chartTokens}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -808,7 +848,7 @@ export function InstitutionalDashboardHub({
         <div className="lg:col-span-5 nirf-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold text-text-primary">
-              Uploaded Excel Dashboards ({moduleStats.length})
+              Uploaded Excel Dashboards ({moduleStats.length} / {MAX_EXCEL_MODULES})
             </h2>
             <Link
               href="/analytics"
@@ -818,6 +858,17 @@ export function InstitutionalDashboardHub({
               <PortalIcon name="arrow" />
             </Link>
           </div>
+
+          {moduleStats.length > 5 && (
+            <input
+              type="search"
+              value={moduleFilter}
+              onChange={(e) => setModuleFilter(e.target.value)}
+              placeholder={`Filter ${moduleStats.length} uploaded Excel modules...`}
+              aria-label="Filter uploaded Excel modules"
+              className="nirf-input min-h-[36px] text-xs"
+            />
+          )}
 
           {moduleStats.length === 0 ? (
             <div className="p-6 rounded-[var(--r-md)] border border-border bg-bg-2 text-center space-y-3">
@@ -839,8 +890,14 @@ export function InstitutionalDashboardHub({
               )}
             </div>
           ) : (
-            <div className="space-y-3">
-              {moduleStats.map((m) => (
+            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+              {moduleStats
+                .filter((m) => {
+                  const q = moduleFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${m.code} ${m.name} ${m.filename}`.toLowerCase().includes(q);
+                })
+                .map((m) => (
                 <div
                   key={m.code}
                   className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong transition-all space-y-2"
@@ -1451,7 +1508,7 @@ export function InstitutionalDashboardHub({
       <NirfModal
         open={excelModalOpen}
         title="Add Excel File(s) or Folder (.xlsx)"
-        subtitle="Creates dynamic dashboards and worksheets across Super Admin, Dean, HOD, and Coordinator views"
+        subtitle={`Active: ${modules.length} / ${MAX_EXCEL_MODULES} Excel modules · Up to ${MAX_EXCEL_MODULES} Excel dashboards supported across all roles`}
         onClose={() => {
           setExcelModalOpen(false);
           setExcelError(null);
@@ -1535,72 +1592,110 @@ export function InstitutionalDashboardHub({
             </div>
           </div>
 
-          {excelFiles.length > 0 && (
-            <div className="max-h-28 overflow-y-auto rounded-[var(--r-sm)] border border-border bg-panel-2 divide-y divide-border">
-              {excelFiles.map((f) => {
-                const meta = suggestModuleMeta(f.name);
-                return (
-                  <div
-                    key={f.name}
-                    className="px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
-                        {excelFiles.length === 1 ? excelCode || meta.code : meta.code}
-                      </span>
-                      <span className="truncate font-semibold text-text-primary">
-                        {f.name}
-                      </span>
-                      <span className="text-text-muted shrink-0 tabular-nums">
-                        ({Math.max(1, Math.round(f.size / 1024))} KB)
-                      </span>
-                    </div>
+          {excelFiles.length > 0 && (() => {
+            const batchMetas = computeBatchMeta(excelFiles);
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-text-primary">
+                    Queued Excel Files ({excelFiles.length})
+                  </span>
+                  {excelFiles.length > 1 && (
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        setExcelFiles((prev) => prev.filter((item) => item.name !== f.name))
-                      }
-                      aria-label={`Remove ${f.name}`}
-                      className="text-semantic-error font-bold px-2 py-1 hover:underline shrink-0"
+                      onClick={() => setExcelFiles([])}
+                      className="font-bold text-semantic-error hover:underline"
                     >
-                      Remove
+                      Clear all
                     </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  )}
+                </div>
+                <div className="max-h-40 overflow-y-auto rounded-[var(--r-sm)] border border-border bg-panel-2 divide-y divide-border">
+                  {excelFiles.map((f, idx) => {
+                    const meta = batchMetas[idx];
+                    return (
+                      <div
+                        key={getFileSelectionKey(f)}
+                        className="px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
+                            {excelFiles.length === 1 ? excelCode || meta.code : meta.code}
+                          </span>
+                          <span className="truncate font-semibold text-text-primary">
+                            {f.name}
+                          </span>
+                          <span className="text-text-muted shrink-0 tabular-nums">
+                            ({Math.max(1, Math.round(f.size / 1024))} KB)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            setExcelFiles((prev) =>
+                              prev.filter((item) => getFileSelectionKey(item) !== getFileSelectionKey(f))
+                            )
+                          }
+                          aria-label={`Remove ${f.name}`}
+                          className="text-semantic-error font-bold px-2 py-1 hover:underline shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {excelFiles.length <= 1 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-bold mb-1 text-text-primary">
-                  Module Code
-                </label>
-                <input
-                  type="text"
-                  required={excelFiles.length <= 1}
-                  maxLength={16}
-                  value={excelCode}
-                  onChange={(e) => setExcelCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. GO"
-                  className="nirf-input font-mono uppercase min-h-[38px]"
-                />
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold mb-1 text-text-primary">
+                    Module Code
+                  </label>
+                  <input
+                    type="text"
+                    required={excelFiles.length <= 1}
+                    maxLength={16}
+                    value={excelCode}
+                    onChange={(e) => setExcelCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. GO"
+                    className="nirf-input font-mono uppercase min-h-[38px]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-bold mb-1 text-text-primary">
+                    Dashboard Module Name
+                  </label>
+                  <input
+                    type="text"
+                    required={excelFiles.length <= 1}
+                    value={excelName}
+                    onChange={(e) => setExcelName(e.target.value)}
+                    placeholder="e.g. Graduation Outcomes"
+                    className="nirf-input min-h-[38px]"
+                  />
+                </div>
               </div>
-              <div className="sm:col-span-2">
-                <label className="block font-bold mb-1 text-text-primary">
-                  Dashboard Module Name
-                </label>
-                <input
-                  type="text"
-                  required={excelFiles.length <= 1}
-                  value={excelName}
-                  onChange={(e) => setExcelName(e.target.value)}
-                  placeholder="e.g. Graduation Outcomes"
-                  className="nirf-input min-h-[38px]"
-                />
-              </div>
+              {excelCode.trim() &&
+                modules.some((m) => m.code === excelCode.trim().toUpperCase()) && (
+                  <label className="flex items-center gap-2 text-xs text-semantic-warning font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={excelReplaceExisting}
+                      onChange={(e) => setExcelReplaceExisting(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[var(--accent)]"
+                    />
+                    <span>
+                      Replace existing module {excelCode.trim().toUpperCase()} (uncheck to auto-assign a new unique code)
+                    </span>
+                  </label>
+                )}
             </div>
           )}
 

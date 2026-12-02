@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -28,6 +28,7 @@ export function CoordinatorWorkspace() {
     .filter((a) => a.user_id === member?.user_id)
     .map((a) => a.category_id);
 
+  const [catSearch, setCatSearch] = useState("");
   const visibleCategories =
     member?.role === "department_admin"
       ? categories.filter(
@@ -148,13 +149,25 @@ export function CoordinatorWorkspace() {
 
       {/* Assigned Categories Grid */}
       <div className="nirf-card p-6 space-y-4">
-        <div>
-          <h2 className="font-display text-lg font-semibold text-text-primary">
-            Your Assigned Source Categories
-          </h2>
-          <p className="text-xs text-text-muted">
-            Open any category to inspect existing records, import XLSX data, or add/edit via structured forms
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-text-primary">
+              Your Assigned Source Categories ({visibleCategories.length})
+            </h2>
+            <p className="text-xs text-text-muted">
+              Open any category to inspect existing records, import XLSX data, or add/edit via structured forms
+            </p>
+          </div>
+          {visibleCategories.length > 6 && (
+            <input
+              type="search"
+              value={catSearch}
+              onChange={(e) => setCatSearch(e.target.value)}
+              placeholder={`Filter ${visibleCategories.length} categories...`}
+              aria-label="Filter assigned categories"
+              className="nirf-input min-h-[36px] text-xs sm:w-64"
+            />
+          )}
         </div>
 
         {!isAuthorizedCoord ? (
@@ -166,8 +179,13 @@ export function CoordinatorWorkspace() {
             No categories have been assigned to your coordinator account yet. Contact your Department HOD to assign categories.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {visibleCategories.map((cat) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[640px] overflow-y-auto pr-1">
+            {visibleCategories
+              .filter((cat) => {
+                const q = catSearch.trim().toLowerCase();
+                return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
+              })
+              .map((cat) => {
               const count = overview
                 .filter((o) => o.category_id === cat.id)
                 .reduce((s, o) => s + Number(o.records || 0), 0);
