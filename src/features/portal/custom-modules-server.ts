@@ -525,3 +525,84 @@ export async function hydrateMissingFormulaSpecs(
   );
   return { modules: snapshot.modules, categories: nextCategories };
 }
+
+/**
+ * Fetches all matching rows across PostgREST 1,000-row page limits using deterministic range paging.
+ */
+export async function fetchAllRecordsPaginated<T = Record<string, unknown>>(
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>,
+  maxTotal = 20000
+): Promise<{ data: T[]; error: string | null }> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  for (let offset = 0; offset < maxTotal; offset += pageSize) {
+    const to = Math.min(maxTotal - 1, offset + pageSize - 1);
+    const res = await buildQuery(offset, to);
+    if (res.error) {
+      return { data: all, error: res.error.message || "Failed to load records" };
+    }
+    const batch = res.data || [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return { data: all, error: null };
+}
+
+/**
+ * Bulk-inserts validated rows in exact Excel sheet order with monotonically increasing created_at
+ * timestamps so tables without a Sl. No. column always preserve original workbook sequence.
+ */
+export async function bulkInsertPortalRecordsOrdered(params: {
+  adminClient: SupabaseClient;
+  userId: string;
+  actorRole: string;
+  category: Category;
+  cycleId: string;
+  items: Array<{ departmentId: string | null; values: Record<string, unknown> }>;
+}): Promise<{ inserted: number; error: string | null }> {
+  const { adminClient, userId, actorRole, category, cycleId, items } = params;
+  if (items.length === 0) return { inserted: 0, error: null };
+
+  const baseMs = Date.now();
+  const chunkSize = 100;
+  let inserted = 0;
+
+  for (let offset = 0; offset < items.length; offset += chunkSize) {
+    const slice = items.slice(offset, offset + chunkSize);
+    const rows = slice.map((item, idx) => {
+      const ts = new Date(baseMs + (offset + idx) * 5).toISOString();
+      return {
+        category_id: category.id,
+        cycle_id: cycleId,
+        department_id: category.scope === "institutional" ? null : item.departmentId,
+        values: item.values,
+        created_by: userId,
+        updated_by: userId,
+        created_at: ts,
+        updated_at: ts,
+      };
+    });
+
+    const { error } = await adminClient.from("nirf_records").insert(rows);
+    if (error) {
+      return { inserted, error: error.message };
+    }
+    inserted += slice.length;
+  }
+
+  await adminClient
+    .from("nirf_audit")
+    .insert({
+      actor_id: userId,
+      actor_role: actorRole,
+      department_id: items[0]?.departmentId || null,
+      category_id: category.id,
+      action: "workbook.imported",
+    })
+    .then(
+      () => undefined,
+      () => undefined
+    );
+
+  return { inserted, error: null };
+}

@@ -10,9 +10,10 @@ import {
   sortRecordsSequentially,
 } from "@/features/portal/model";
 import {
+  bulkInsertPortalRecordsOrdered,
+  fetchAllRecordsPaginated,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
-  savePortalRecordServer,
 } from "@/features/portal/custom-modules-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
@@ -132,27 +133,35 @@ export async function POST(request: Request) {
         Array<{ values: Record<string, string | number>; updated_at?: string }>
       > = {};
       if (!isCoordinatorTemplateOnly && moduleCategoryIds.length > 0) {
-        let recordsQuery = client
-          .from("nirf_records")
-          .select("id,category_id,values,source_row,created_at,updated_at")
-          .in("category_id", moduleCategoryIds)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: true });
+        const recordsRes = await fetchAllRecordsPaginated(
+          (from, to) => {
+            let recordsQuery = client
+              .from("nirf_records")
+              .select("id,category_id,values,source_row,created_at,updated_at")
+              .in("category_id", moduleCategoryIds)
+              .is("deleted_at", null)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to);
 
-        if (cycleId) {
-          recordsQuery = recordsQuery.eq("cycle_id", cycleId);
-        }
-        if (effectiveDeptId) {
-          recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
-        }
-
-        const recordsRes = await recordsQuery;
+            if (cycleId) {
+              recordsQuery = recordsQuery.eq("cycle_id", cycleId);
+            }
+            if (effectiveDeptId) {
+              recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
+            }
+            return recordsQuery;
+          },
+          20000
+        );
         for (const row of recordsRes.data || []) {
-          if (!rawRowsByCategory[row.category_id]) {
-            rawRowsByCategory[row.category_id] = [];
+          const cid = String((row as { category_id?: string }).category_id || "");
+          if (!rawRowsByCategory[cid]) {
+            rawRowsByCategory[cid] = [];
           }
-          if (row.values && typeof row.values === "object") {
-            rawRowsByCategory[row.category_id].push(
+          const vals = (row as { values?: unknown }).values;
+          if (vals && typeof vals === "object") {
+            rawRowsByCategory[cid].push(
               row as { values: Record<string, string | number>; updated_at?: string }
             );
           }
@@ -338,7 +347,6 @@ export async function POST(request: Request) {
 
         let committed = 0;
         const sheetBreakdown: Array<{ sheetName: string; committed: number }> = [];
-        const BATCH_SIZE = 20;
 
         for (const sheetRes of wbValidation.sheetResults) {
           if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
@@ -363,9 +371,11 @@ export async function POST(request: Request) {
           }
 
           const targetDept = sheetCat.scope === "institutional" ? null : effectiveDeptId;
-          const deanAdmin =
-            membership.role === "dean" ? getAdminSupabaseClient() : null;
-          if (membership.role === "dean" && !deanAdmin) {
+          const bulkAdmin =
+            ["super_admin", "dean"].includes(membership.role)
+              ? getAdminSupabaseClient()
+              : null;
+          if (membership.role === "dean" && !bulkAdmin) {
             return NextResponse.json(
               { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
               { status: 503 }
@@ -373,41 +383,41 @@ export async function POST(request: Request) {
           }
 
           let sheetCommitted = 0;
-          for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
-            const batch = payloads.slice(i, i + BATCH_SIZE);
-            const results = await Promise.all(
-              batch.map((item) =>
-                deanAdmin
-                  ? savePortalRecordServer({
-                      adminClient: deanAdmin,
-                      userId: membership.user_id,
-                      actorRole: membership.role,
-                      category: sheetCat,
-                      cycleId,
-                      departmentId: targetDept,
-                      values: item.data,
-                    })
-                  : client.rpc("nirf_save_record", {
-                      p_category: sheetCat.id,
-                      p_cycle: cycleId,
-                      p_department: targetDept,
-                      p_values: item.data,
-                      p_id: null,
-                      p_revision: null,
-                      p_delete: false,
-                    })
-              )
-            );
-            for (let j = 0; j < results.length; j++) {
-              if (results[j].error) {
-                const errText =
-                  typeof results[j].error === "string"
-                    ? results[j].error
-                    : (results[j].error as { message?: string })?.message;
+          if (bulkAdmin) {
+            const bulk = await bulkInsertPortalRecordsOrdered({
+              adminClient: bulkAdmin,
+              userId: membership.user_id,
+              actorRole: membership.role,
+              category: sheetCat,
+              cycleId,
+              items: payloads.map((p) => ({
+                departmentId: targetDept || null,
+                values: p.data,
+              })),
+            });
+            if (bulk.error) {
+              return NextResponse.json(
+                { error: `${sheetRes.sheetName}: ${bulk.error}` },
+                { status: 409 }
+              );
+            }
+            sheetCommitted = bulk.inserted;
+            committed += bulk.inserted;
+          } else {
+            for (const item of payloads) {
+              const saveRes = await client.rpc("nirf_save_record", {
+                p_category: sheetCat.id,
+                p_cycle: cycleId,
+                p_department: targetDept,
+                p_values: item.data,
+                p_id: null,
+                p_revision: null,
+                p_delete: false,
+              });
+              if (saveRes.error) {
+                const errText = saveRes.error.message || "Failed to save record";
                 return NextResponse.json(
-                  {
-                    error: `${sheetRes.sheetName} Row ${batch[j].rowIndex}: ${errText}`,
-                  },
+                  { error: `${sheetRes.sheetName} Row ${item.rowIndex}: ${errText}` },
                   { status: 409 }
                 );
               }
@@ -479,51 +489,49 @@ export async function POST(request: Request) {
       }
 
       let committed = 0;
-      const BATCH_SIZE = 20;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
-      const deanAdminSingle =
-        membership.role === "dean" ? getAdminSupabaseClient() : null;
-      if (membership.role === "dean" && !deanAdminSingle) {
+      const bulkAdminSingle =
+        ["super_admin", "dean"].includes(membership.role)
+          ? getAdminSupabaseClient()
+          : null;
+      if (membership.role === "dean" && !bulkAdminSingle) {
         return NextResponse.json(
           { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
           { status: 503 }
         );
       }
 
-      for (let i = 0; i < validPayloads.length; i += BATCH_SIZE) {
-        const batch = validPayloads.slice(i, i + BATCH_SIZE);
-        const results = await Promise.all(
-          batch.map((item) =>
-            deanAdminSingle
-              ? savePortalRecordServer({
-                  adminClient: deanAdminSingle,
-                  userId: membership.user_id,
-                  actorRole: membership.role,
-                  category,
-                  cycleId,
-                  departmentId: targetDept,
-                  values: item.data,
-                })
-              : client.rpc("nirf_save_record", {
-                  p_category: category.id,
-                  p_cycle: cycleId,
-                  p_department: targetDept,
-                  p_values: item.data,
-                  p_id: null,
-                  p_revision: null,
-                  p_delete: false,
-                })
-          )
-        );
-        for (let j = 0; j < results.length; j++) {
-          const saveRes = results[j];
+      if (bulkAdminSingle) {
+        const bulk = await bulkInsertPortalRecordsOrdered({
+          adminClient: bulkAdminSingle,
+          userId: membership.user_id,
+          actorRole: membership.role,
+          category,
+          cycleId,
+          items: validPayloads.map((p) => ({
+            departmentId: targetDept || null,
+            values: p.data,
+          })),
+        });
+        if (bulk.error) {
+          return NextResponse.json({ error: bulk.error }, { status: 409 });
+        }
+        committed = bulk.inserted;
+      } else {
+        for (const item of validPayloads) {
+          const saveRes = await client.rpc("nirf_save_record", {
+            p_category: category.id,
+            p_cycle: cycleId,
+            p_department: targetDept,
+            p_values: item.data,
+            p_id: null,
+            p_revision: null,
+            p_delete: false,
+          });
           if (saveRes.error) {
-            const errText =
-              typeof saveRes.error === "string"
-                ? saveRes.error
-                : (saveRes.error as { message?: string })?.message;
+            const errText = saveRes.error.message || "Failed to save record";
             return NextResponse.json(
-              { error: `Commit aborted at row ${batch[j].rowIndex}: ${errText}` },
+              { error: `Commit aborted at row ${item.rowIndex}: ${errText}` },
               { status: 409 }
             );
           }

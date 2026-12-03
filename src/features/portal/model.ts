@@ -219,7 +219,7 @@ export function sortRecordsSequentially<
     return (a.id || "").localeCompare(b.id || "");
   });
 }
-export const MAX_EXCEL_MODULES = 100;
+export const MAX_EXCEL_MODULES = 200;
 const GENERIC_EXCEL_TOKENS = new Set([
   "NIRF",
   "ENGINEERING",
@@ -336,6 +336,36 @@ export function deduplicateModuleCode(
     if (!taken.has(next)) return next;
   }
   return `${base.slice(0, 10)}_${Date.now().toString(36).slice(-5).toUpperCase()}`.slice(0, 16);
+}
+
+/** Matches a workbook's relative folder path (e.g. "NIRF Master Data/AIML/1.xlsx") to an existing department. */
+export function inferDepartmentFromRelativePath<
+  T extends { id: string; code: string; name: string }
+>(relativePath: string | undefined, departments: T[]): T | null {
+  if (!relativePath) return null;
+  const segments = relativePath
+    .split(/[\\/]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (segments.length < 2) return null;
+  const folderCandidates = segments.slice(0, -1).reverse();
+  for (const folder of folderCandidates) {
+    const cleaned = folder
+      .replace(/_/g, " ")
+      .replace(/\b(done|completed|final|nirf\s*\d{4})\b/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) continue;
+    const hit =
+      departments.find(
+        (d) =>
+          d.code.toLowerCase() === cleaned.toLowerCase() ||
+          d.name.toLowerCase() === cleaned.toLowerCase()
+      ) ||
+      departments.find((d) => matchesAuthorizedDepartment(cleaned, d.code, d.name));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** Suggest clean module metadata from an Excel filename while avoiding code collisions and cryptic suffixes. */

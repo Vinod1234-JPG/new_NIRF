@@ -90,6 +90,7 @@ export function CategoryModuleWorkspace({
   const [records, setRecords] = useState<RecordData[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(100);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -249,6 +250,7 @@ export function CategoryModuleWorkspace({
         action: "records",
         category: activeCategory.id,
         page: String(page),
+        pageSize: String(pageSize),
         search: debouncedSearch,
         archived: String(showArchived),
       });
@@ -321,6 +323,7 @@ export function CategoryModuleWorkspace({
     sessionStatus,
     userCanAccessRecords,
     page,
+    pageSize,
     debouncedSearch,
     showArchived,
     activeCycleId,
@@ -1434,10 +1437,32 @@ export function CategoryModuleWorkspace({
             )}
 
             {sessionStatus === "authenticated" && userCanAccessRecords && (
-              <div className="flex items-center justify-between text-xs text-text-muted pt-2">
-                <span className="tabular-nums">
-                  Page {page + 1} of {Math.max(1, Math.ceil(totalRecords / 20))} ({totalRecords} total)
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-text-muted pt-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="tabular-nums">
+                    Showing {records.length} of {totalRecords} records · Page {page + 1} of{" "}
+                    {Math.max(1, Math.ceil(totalRecords / pageSize))}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 font-semibold text-text-primary">
+                    <span>Rows:</span>
+                    <select
+                      aria-label="Rows per page"
+                      value={String(pageSize)}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value) || 100);
+                        setPage(0);
+                      }}
+                      className="nirf-input min-h-[32px] py-1 px-2 text-xs w-auto"
+                    >
+                      <option value="20">20</option>
+                      <option value="50">50</option>
+                      <option value="100">100</option>
+                      <option value="250">250</option>
+                      <option value="500">500</option>
+                      <option value="2000">All (up to 2000)</option>
+                    </select>
+                  </label>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1449,7 +1474,7 @@ export function CategoryModuleWorkspace({
                   </button>
                   <button
                     type="button"
-                    disabled={(page + 1) * 20 >= totalRecords}
+                    disabled={(page + 1) * pageSize >= totalRecords}
                     onClick={() => setPage((p) => p + 1)}
                     className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs"
                   >

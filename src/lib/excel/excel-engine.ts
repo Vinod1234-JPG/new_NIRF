@@ -78,7 +78,10 @@ function extractTextFromValue(raw: unknown): string {
   if (raw === null || raw === undefined) return "";
   if (typeof raw === "string") return raw.trim();
   if (typeof raw === "number" || typeof raw === "boolean") return String(raw).trim();
-  if (raw instanceof Date) return raw.toISOString();
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    const adjusted = new Date(raw.getTime() + 12 * 3600 * 1000);
+    return adjusted.toISOString().slice(0, 10);
+  }
   if (typeof raw === "object") {
     if ("result" in raw && (raw as { result?: unknown }).result !== undefined) {
       return extractTextFromValue((raw as { result?: unknown }).result);
@@ -162,6 +165,53 @@ function isFooterOrNoteRow(row: ExcelJS.Row): boolean {
   );
 }
 
+const DATE_STATUS_PLACEHOLDER_RE =
+  /^(pending|not\s*available|not\s*applicable.*|relieved|retiered|retired|resigned|working|in\s*service|ongoing|in\s*progress|awaiting|awaited|under\s*review|under\s*process|to\s*be\s*updated|tbd|yet\s*to.*)$/i;
+
+function isOle2CompoundBinary(buf: Buffer): boolean {
+  return (
+    buf.length >= 8 &&
+    buf[0] === 0xd0 &&
+    buf[1] === 0xcf &&
+    buf[2] === 0x11 &&
+    buf[3] === 0xe0 &&
+    buf[4] === 0xa1 &&
+    buf[5] === 0xb1 &&
+    buf[6] === 0x1a &&
+    buf[7] === 0xe1
+  );
+}
+
+function resolveCellFormulaExpr(ws: ExcelJS.Worksheet, rawVal: unknown): string {
+  if (!rawVal || typeof rawVal !== "object") return "";
+  if ("formula" in rawVal && typeof (rawVal as { formula?: unknown }).formula === "string") {
+    return (rawVal as { formula: string }).formula.trim();
+  }
+  if (
+    "sharedFormula" in rawVal &&
+    typeof (rawVal as { sharedFormula?: unknown }).sharedFormula === "string"
+  ) {
+    const masterVal = ws.getCell((rawVal as { sharedFormula: string }).sharedFormula).value;
+    if (masterVal && typeof masterVal === "object" && "formula" in masterVal && typeof masterVal.formula === "string") {
+      return masterVal.formula.trim();
+    }
+  }
+  return "";
+}
+
+function isPureCrossSheetCellRef(expr: string): boolean {
+  const clean = expr.trim().replace(/^=/, "");
+  return /^(?:'[^']+'|[A-Za-z0-9_]+)!\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/i.test(clean);
+}
+
+function assertSupportedXlsxBuffer(buf: Buffer): void {
+  if (isOle2CompoundBinary(buf)) {
+    throw new Error(
+      "This workbook is password-protected / DRM-encrypted or saved in legacy Excel 97-2003 (.xls) binary format. Open it in Excel, remove protection or Save As an unencrypted Excel Workbook (.xlsx), and upload again."
+    );
+  }
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -229,7 +279,11 @@ function normalizeDateCell(
   }
 
   const raw = extractRawCellText(cellVal);
-  if (!raw || EMPTY_PLACEHOLDERS.has(raw.toLowerCase())) {
+  if (
+    !raw ||
+    EMPTY_PLACEHOLDERS.has(raw.toLowerCase()) ||
+    DATE_STATUS_PLACEHOLDER_RE.test(raw)
+  ) {
     return { ok: true, value: "", raw };
   }
 
@@ -553,6 +607,195 @@ function validateWorksheetRows(
   return { addedCount, rejectedCount, errors, previewRows };
 }
 
+const HEADER_KEYWORD_RE =
+  /\b(sl\.?\s*no|sr\.?\s*no|s\.?\s*no|usn|student|faculty|scholar|department|dept|programme|program|level|name|designation|appointment|academic\s*year|year|semester|gender|origin|state|country|date|employer|salary|ctc|intake|enrolled|placed|higher\s*studies|publication|patent|title|doi|author|citation|funding|consultancy|facility|stakeholder|contact|verified|verification|remarks|evidence|reference|document|component|indicator|subject|total|avg|result|ia|ext|tuition|reimbursement)\b/i;
+
+const DATA_VALUE_PENALTY_RE =
+  /^(?:\d[A-Z]{2}\d{2}[A-Z]{2}\d{2,3}|man|woman|male|female|indian|foreign|regular|contract|yes|no|pending|relieved|available|ug|pg)$/i;
+
+const NON_NUMERIC_HEADER_RE =
+  /\b(id|code|usn|year|ay|period|programme|program|name|title|doi|url|link|email|phone|mobile|contact|basis|source|reference|ref|document|evidence|proof|remark|remarks|status|level|type|mode|category|designation|qualification|discipline|employer|organisation|organization|agency|client|location|address|state|country|gender|origin|band|role|verifier|verified|compiler|authority|university|jurisdiction|aadhaar|aadhar|pan)\b/i;
+
+const EXPLICIT_NUMERIC_HEADER_RE =
+  /^(count|total|approved\s*intake|total\s*enrolled|annual\s*salary|ctc|amount|expenditure|capital|operational|years\s*of\s*experience|marks|score|weightage)\b/i;
+
+const ENTITY_OR_META_COLUMN_RE =
+  /^(sl\.?\s*no\.?|sr\.?\s*no\.?|s\.?\s*no\.?|usn|student\s*name|faculty\s*name|scholar\s*name|name|department|programme|program)$/i;
+
+function detectWorksheetHeaderStructure(ws: ExcelJS.Worksheet): {
+  headerRow: number;
+  columnLabels: Map<number, string>;
+  maxCol: number;
+} {
+  let bestHeaderRow = 1;
+  let bestScore = -1000;
+  const maxScanRow = Math.min(12, Math.max(1, ws.rowCount));
+
+  for (let r = 1; r <= maxScanRow; r++) {
+    const row = ws.getRow(r);
+    const seenLabels = new Set<string>();
+    let distinctTextCols = 0;
+    let keywordBonus = 0;
+    let styleBonus = 0;
+    let dataPenalty = 0;
+    const maxC = Math.min(50, Math.max(row.cellCount, ws.columnCount || 0));
+
+    for (let c = 1; c <= maxC; c++) {
+      const cell = row.getCell(c);
+      if (cell.isMerged && cell.master && cell.master.address !== cell.address) {
+        continue;
+      }
+      const val = cell.value;
+      const text = extractRawCellText(cell);
+      if (!text) continue;
+      if (DATA_VALUE_PENALTY_RE.test(text)) {
+        dataPenalty += 20;
+      } else if (c === 1 && /^\d+$/.test(text) && Number(text) <= 50) {
+        dataPenalty += 25;
+      }
+      if (HEADER_KEYWORD_RE.test(text)) {
+        keywordBonus += 8;
+      }
+      if (cell.font?.bold) {
+        styleBonus += 1;
+      }
+      const norm = text.toLowerCase();
+      if (seenLabels.has(norm)) continue;
+      seenLabels.add(norm);
+      if (typeof val === "string" || (val && typeof val === "object" && "richText" in val)) {
+        if (text.length <= 80) distinctTextCols++;
+      }
+    }
+
+    const distinctCols = seenLabels.size;
+    const baseScore = distinctCols >= 2 ? distinctTextCols * 3 + distinctCols : distinctCols;
+    const score = baseScore + keywordBonus + styleBonus - dataPenalty;
+    if (distinctCols > 0 && score > bestScore) {
+      bestScore = score;
+      bestHeaderRow = r;
+    }
+  }
+
+  let topHeaderRow = bestHeaderRow;
+  let effectiveHeaderRow = bestHeaderRow;
+  const maxCol = Math.min(
+    50,
+    Math.max(1, ws.getRow(bestHeaderRow).cellCount, ws.columnCount || 1)
+  );
+  const columnLabels = new Map<number, string>();
+
+  const isSubHeaderPair = (parentIdx: number, subIdx: number): boolean => {
+    if (parentIdx < 1 || subIdx > ws.rowCount) return false;
+    const pRow = ws.getRow(parentIdx);
+    const sRow = ws.getRow(subIdx);
+    let hasUsnOrSerialData = false;
+    let subTokenCount = 0;
+    let totalSubNonEmpty = 0;
+    let duplicateTopHeaders = 0;
+    const topRawCounts = new Map<string, number>();
+
+    for (let c = 1; c <= maxCol; c++) {
+      const topTxt = extractRawCellText(pRow.getCell(c));
+      if (topTxt) {
+        const k = topTxt.toLowerCase();
+        topRawCounts.set(k, (topRawCounts.get(k) || 0) + 1);
+      }
+    }
+    for (const cnt of topRawCounts.values()) {
+      if (cnt >= 2) duplicateTopHeaders++;
+    }
+
+    for (let c = 1; c <= maxCol; c++) {
+      const txt = extractRawCellText(sRow.getCell(c));
+      if (!txt) continue;
+      totalSubNonEmpty++;
+      if (/^\d[A-Z]{2}\d{2}[A-Z]{2}\d{2,3}$/i.test(txt) || (c === 1 && /^\d+$/.test(txt))) {
+        hasUsnOrSerialData = true;
+      }
+      if (txt.length <= 16 && /^[A-Za-z0-9./# -]+$/.test(txt) && !/^\d+$/.test(txt)) {
+        subTokenCount++;
+      }
+    }
+
+    return (
+      !hasUsnOrSerialData &&
+      duplicateTopHeaders >= 1 &&
+      totalSubNonEmpty >= 3 &&
+      subTokenCount >= Math.ceil(totalSubNonEmpty * 0.7)
+    );
+  };
+
+  if (bestHeaderRow > 1 && isSubHeaderPair(bestHeaderRow - 1, bestHeaderRow)) {
+    topHeaderRow = bestHeaderRow - 1;
+    effectiveHeaderRow = bestHeaderRow;
+  } else if (bestHeaderRow < ws.rowCount && isSubHeaderPair(bestHeaderRow, bestHeaderRow + 1)) {
+    topHeaderRow = bestHeaderRow;
+    effectiveHeaderRow = bestHeaderRow + 1;
+  }
+
+  const headerRowObj = ws.getRow(topHeaderRow);
+  for (let c = 1; c <= maxCol; c++) {
+    const topLabel = extractRawCellText(headerRowObj.getCell(c));
+    if (effectiveHeaderRow > topHeaderRow) {
+      const subLabel = extractRawCellText(ws.getRow(effectiveHeaderRow).getCell(c));
+      if (topLabel && subLabel && topLabel.toLowerCase() !== subLabel.toLowerCase()) {
+        columnLabels.set(c, `${topLabel} (${subLabel})`);
+      } else {
+        columnLabels.set(c, subLabel || topLabel);
+      }
+    } else {
+      columnLabels.set(c, topLabel);
+    }
+  }
+
+  return { headerRow: effectiveHeaderRow, columnLabels, maxCol };
+}
+
+function isFloatingRightSidebarBlock(
+  ws: ExcelJS.Worksheet,
+  startCol: number,
+  maxCol: number,
+  headerRow: number,
+  columnLabels: Map<number, string>,
+  mainTableDataRows: number
+): boolean {
+  let populatedCols = 0;
+  let calcOrBlankHeaders = 0;
+  let hasFormulaInRight = false;
+  let maxRightRows = 0;
+  const scanEnd = Math.min(ws.rowCount, headerRow + 300);
+
+  for (let c = startCol; c <= maxCol; c++) {
+    const lbl = (columnLabels.get(c) || "").trim();
+    let colNonEmpty = 0;
+    for (let r = headerRow + 1; r <= scanEnd; r++) {
+      const cell = ws.getRow(r).getCell(c);
+      const sv = cell.value;
+      if (sv && typeof sv === "object" && ("formula" in sv || "sharedFormula" in sv)) {
+        hasFormulaInRight = true;
+      }
+      if (extractRawCellText(cell)) colNonEmpty++;
+    }
+    if (lbl || colNonEmpty > 0) {
+      populatedCols++;
+      maxRightRows = Math.max(maxRightRows, colNonEmpty);
+      if (!lbl || /calculation|calculations|summary|legend|status/i.test(lbl)) {
+        calcOrBlankHeaders++;
+      }
+    }
+  }
+
+  if (populatedCols === 0) return false;
+  if (calcOrBlankHeaders === populatedCols && (hasFormulaInRight || mainTableDataRows > maxRightRows + 5)) {
+    return true;
+  }
+  const firstLabel = (columnLabels.get(startCol) || "").trim();
+  if (/calculations?|summary|legend/i.test(firstLabel) && hasFormulaInRight) {
+    return true;
+  }
+  return false;
+}
+
 export class ExcelEngine {
   /**
    * Staged validation of uploaded Excel file against exact source category schema from catalog.json
@@ -565,14 +808,15 @@ export class ExcelEngine {
     authorizedDepartmentName?: string | null,
     customCategories?: Category[]
   ): Promise<ImportValidationResult> {
-    const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
-    if (bufBytes > 10 * 1024 * 1024) {
+    const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : Buffer.from(buffer);
+    if (buf.length > 10 * 1024 * 1024) {
       throw new Error("Uploaded workbook exceeds maximum 10 MiB boundary.");
     }
+    assertSupportedXlsxBuffer(buf);
 
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buffer);
+    await workbook.xlsx.load(buf);
 
     const sheetCount = workbook.worksheets.length;
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
@@ -661,14 +905,15 @@ export class ExcelEngine {
     assignedCategoryIds: string[] = [],
     customCategories?: Category[]
   ): Promise<FullWorkbookValidationResult> {
-    const bufBytes = buffer instanceof ArrayBuffer ? buffer.byteLength : buffer.length;
-    if (bufBytes > 10 * 1024 * 1024) {
+    const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : Buffer.from(buffer);
+    if (buf.length > 10 * 1024 * 1024) {
       throw new Error("Uploaded workbook exceeds maximum 10 MiB boundary.");
     }
+    assertSupportedXlsxBuffer(buf);
 
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buffer);
+    await workbook.xlsx.load(buf);
 
     const sheetResults: SheetImportSummary[] = [];
     const allErrors: Array<{ sheet: string; coordinate: string; message: string }> = [];
@@ -1029,6 +1274,7 @@ export class ExcelEngine {
     if (buf.length > 10 * 1024 * 1024) {
       throw new Error("Uploaded Excel file exceeds maximum 10 MiB limit.");
     }
+    assertSupportedXlsxBuffer(buf);
 
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
@@ -1071,58 +1317,44 @@ export class ExcelEngine {
       }
       usedIds.add(catId);
 
-      // Detect best header row in rows 1..10 (ignoring merged title banners & picking most distinct short headers)
-      let bestHeaderRow = 1;
-      let bestScore = -1;
-      const maxScanRow = Math.min(10, Math.max(1, ws.rowCount));
-      for (let r = 1; r <= maxScanRow; r++) {
-        const row = ws.getRow(r);
-        const seenLabels = new Set<string>();
-        let distinctTextCols = 0;
-        const maxC = Math.min(50, Math.max(row.cellCount, ws.columnCount || 0));
-        for (let c = 1; c <= maxC; c++) {
-          const cell = row.getCell(c);
-          if (cell.isMerged && cell.master && cell.master.address !== cell.address) {
-            continue;
-          }
-          const val = cell.value;
-          const text = extractRawCellText(cell);
-          if (!text) continue;
-          const norm = text.toLowerCase();
-          if (seenLabels.has(norm)) continue;
-          seenLabels.add(norm);
-          if (typeof val === "string" || (val && typeof val === "object" && "richText" in val)) {
-            if (text.length <= 80) distinctTextCols++;
-          }
-        }
-        const distinctCols = seenLabels.size;
-        const score = distinctCols >= 2 ? distinctTextCols * 3 + distinctCols : distinctCols;
-        if (score > bestScore && distinctCols > 0) {
-          bestScore = score;
-          bestHeaderRow = r;
+      const { headerRow: bestHeaderRow, columnLabels, maxCol } =
+        detectWorksheetHeaderStructure(ws);
+      const headerRowObj = ws.getRow(bestHeaderRow);
+      const fields: Field[] = [];
+      const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 500);
+
+      let mainTableDataRows = 0;
+      for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
+        const r = ws.getRow(sr);
+        if (
+          extractRawCellText(r.getCell(1)) ||
+          extractRawCellText(r.getCell(2)) ||
+          extractRawCellText(r.getCell(3))
+        ) {
+          mainTableDataRows++;
         }
       }
 
-      const headerRowObj = ws.getRow(bestHeaderRow);
-      const maxCol = Math.min(50, Math.max(1, headerRowObj.cellCount, ws.columnCount || 1));
-      const fields: Field[] = [];
-
       for (let c = 1; c <= maxCol; c++) {
-        const rawLabel = extractRawCellText(headerRowObj.getCell(c));
-        // Inspect sample values below header row
+        const rawLabel = (columnLabels.get(c) || "").trim();
         let hasColumnValues = false;
         let numHits = 0;
         let dateHits = 0;
+        let nonDateTextHits = 0;
         let totalSamples = 0;
         let hasFormula = false;
+        let nonCrossSheetFormulaCount = 0;
         let isPercentCol = false;
 
-        const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 20);
         for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
           const sCell = ws.getRow(sr).getCell(c);
           const sv = sCell.value;
           if (sv && typeof sv === "object" && ("formula" in sv || "sharedFormula" in sv)) {
             hasFormula = true;
+            const expr = resolveCellFormulaExpr(ws, sv);
+            if (expr && !isPureCrossSheetCellRef(expr)) {
+              nonCrossSheetFormulaCount++;
+            }
           }
           if (typeof sCell.numFmt === "string" && sCell.numFmt.includes("%")) {
             isPercentCol = true;
@@ -1135,34 +1367,50 @@ export class ExcelEngine {
             dateHits++;
           } else if (typeof sv === "number" && Number.isFinite(sv) && sv >= 0) {
             numHits++;
+          } else if (
+            !EMPTY_PLACEHOLDERS.has(stext.toLowerCase()) &&
+            (DATE_STATUS_PLACEHOLDER_RE.test(stext) || !normalizeDateCell(sCell, false).ok)
+          ) {
+            nonDateTextHits++;
           }
         }
 
-        if (!rawLabel && !hasColumnValues) continue;
+        if (!rawLabel && !hasColumnValues) {
+          if (
+            fields.length >= 3 &&
+            c < maxCol &&
+            isFloatingRightSidebarBlock(
+              ws,
+              c + 1,
+              maxCol,
+              bestHeaderRow,
+              columnLabels,
+              mainTableDataRows
+            )
+          ) {
+            break;
+          }
+          continue;
+        }
         const colKey = indexToColumnLetters(c);
         const label = (rawLabel || `Column ${colKey}`).slice(0, 140);
         if (/%|percentage/i.test(label)) {
           isPercentCol = true;
         }
 
-        const isNonNumericLabel =
-          /\b(id|code|usn|year|ay|period|programme|program|name|title|doi|url|link|email|phone|remark|remarks|status|level|type|mode)\b/i.test(
-            label
-          );
+        const isNonNumericLabel = NON_NUMERIC_HEADER_RE.test(label);
+        const isDateLabel = /\b(date|dob|joining|relieving|verification date)\b/i.test(label);
 
         let type: "text" | "number" | "date" | "select" = "text";
-        if (
-          dateHits > 0 ||
-          /\b(date|dob|joining|relieving|verification date)\b/i.test(label)
-        ) {
+        if (nonDateTextHits > 0 && isDateLabel) {
+          // Keep mixed date + text/status columns (e.g. "Pending", "Relieved", typos) as text so every row matches Excel verbatim
+          type = "text";
+        } else if (dateHits > 0 || isDateLabel) {
           type = "date";
         } else if (
           !isNonNumericLabel &&
           ((totalSamples > 0 && numHits === totalSamples) ||
-            (/^(count|total|intake|enrolled|students|faculty|salary|ctc|amount|expenditure|years|experience|marks|score|weightage)\b/i.test(
-              label
-            ) &&
-              totalSamples === 0))
+            (EXPLICIT_NUMERIC_HEADER_RE.test(label) && totalSamples === 0))
         ) {
           type = "number";
         }
@@ -1182,12 +1430,20 @@ export class ExcelEngine {
           isPrimaryDeptHeader &&
           !isVerificationOrMetaDeptHeader;
 
+        const isEntityOrConsolidatedCol =
+          ENTITY_OR_META_COLUMN_RE.test(label.trim()) ||
+          /\b(id|consolidated)\b/i.test(label);
+        const isComputedCol =
+          hasFormula &&
+          !isEntityOrConsolidatedCol &&
+          nonCrossSheetFormulaCount > 0;
+
         fields.push({
           key: colKey,
           label,
           type,
           options: [],
-          computed: hasFormula && !rawLabel.toLowerCase().includes("id"),
+          computed: isComputedCol,
           department: isDeptCol,
           ...(isPercentCol ? { isPercent: true } : {}),
         });

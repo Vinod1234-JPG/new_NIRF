@@ -10,12 +10,12 @@ import {
   recordSchema,
 } from "@/features/portal/model";
 import {
+  bulkInsertPortalRecordsOrdered,
   filterSnapshotForMembership,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   resolveDepartmentTargetsForRow,
   saveCustomModulesSnapshot,
-  savePortalRecordServer,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
 
@@ -630,7 +630,11 @@ export async function POST(request: Request) {
       );
 
       for (const sheetRes of validation.sheetResults) {
-        if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
+        if (sheetRes.errors.length > 0 && !importWarning) {
+          const e0 = sheetRes.errors[0];
+          importWarning = `${sheetRes.sheetName} (${e0.coordinate}): ${e0.message}`;
+        }
+        if (sheetRes.addedCount === 0) continue;
         const sheetCat = parsed.categories.find((c) => c.id === sheetRes.categoryId);
         if (!sheetCat) continue;
         const schema = recordSchema(sheetCat);
@@ -664,35 +668,31 @@ export async function POST(request: Request) {
           }
         }
 
-        for (let i = 0; i < saveItems.length; i += 20) {
-          const chunk = saveItems.slice(i, i + 20);
-          const saves = await Promise.all(
-            chunk.map((item) =>
-              membership.role === "dean"
-                ? savePortalRecordServer({
-                    adminClient,
-                    userId: membership.user_id,
-                    actorRole: membership.role,
-                    category: sheetCat,
-                    cycleId,
-                    departmentId: item.departmentId,
-                    values: item.values,
-                  })
-                : client.rpc("nirf_save_record", {
-                    p_category: sheetCat.id,
-                    p_cycle: cycleId,
-                    p_department: item.departmentId,
-                    p_values: item.values,
-                    p_id: null,
-                    p_revision: null,
-                    p_delete: false,
-                  })
-            )
-          );
-          for (const s of saves) {
+        if (["super_admin", "dean"].includes(membership.role)) {
+          const bulk = await bulkInsertPortalRecordsOrdered({
+            adminClient,
+            userId: membership.user_id,
+            actorRole: membership.role,
+            category: sheetCat,
+            cycleId,
+            items: saveItems,
+          });
+          importedCount += bulk.inserted;
+          if (bulk.error && !importWarning) importWarning = bulk.error;
+        } else {
+          for (const item of saveItems) {
+            const s = await client.rpc("nirf_save_record", {
+              p_category: sheetCat.id,
+              p_cycle: cycleId,
+              p_department: item.departmentId,
+              p_values: item.values,
+              p_id: null,
+              p_revision: null,
+              p_delete: false,
+            });
             if (!s.error) importedCount++;
             else if (!importWarning) {
-              importWarning = typeof s.error === "string" ? s.error : s.error.message;
+              importWarning = s.error.message || "Failed to save record";
             }
           }
         }

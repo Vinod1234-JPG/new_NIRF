@@ -10,6 +10,7 @@ import {
 import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   extractCustomModulesFromConfigRows,
+  fetchAllRecordsPaginated,
   filterSnapshotForMembership,
   getAdminSupabaseClient,
   hydrateMissingFormulaSpecs,
@@ -221,24 +222,32 @@ export async function GET(request: Request) {
 
       const recordsByCat: Record<string, Array<Record<string, string | number>>> = {};
       if (targetCatIds.length > 0) {
-        let recQuery = client
-          .from("nirf_records")
-          .select("id,category_id,values,source_row,created_at")
-          .in("category_id", targetCatIds)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: true })
-          .limit(2000);
-        if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
-        if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
-        const recRes = await recQuery;
+        const recRes = await fetchAllRecordsPaginated(
+          (from, to) => {
+            let recQuery = client
+              .from("nirf_records")
+              .select("id,category_id,values,source_row,created_at")
+              .in("category_id", targetCatIds)
+              .is("deleted_at", null)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to);
+            if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
+            if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
+            return recQuery;
+          },
+          20000
+        );
         const grouped: Record<
           string,
           Array<{ id: string; values: Record<string, string | number>; source_row: number | null; created_at?: string }>
         > = {};
         for (const r of recRes.data || []) {
-          if (!grouped[r.category_id]) grouped[r.category_id] = [];
-          if (r.values && typeof r.values === "object") {
-            grouped[r.category_id].push(
+          const catKey = String((r as { category_id?: string }).category_id || "");
+          if (!grouped[catKey]) grouped[catKey] = [];
+          const vals = (r as { values?: unknown }).values;
+          if (vals && typeof vals === "object") {
+            grouped[catKey].push(
               r as {
                 id: string;
                 values: Record<string, string | number>;
@@ -285,26 +294,35 @@ export async function GET(request: Request) {
         0,
         Math.min(10000, Number(url.searchParams.get("page")) || 0)
       );
-      let query = client
-        .from("nirf_records")
-        .select("*", { count: "exact" })
-        .eq("category_id", category);
-      query =
-        url.searchParams.get("archived") === "true"
-          ? query.not("deleted_at", "is", null)
-          : query.is("deleted_at", null);
-      if (cycle) query = query.eq("cycle_id", cycle);
-      if (department) query = query.eq("department_id", department);
+      const rawPageSize = Number(url.searchParams.get("pageSize")) || 100;
+      const pageSize = Math.max(20, Math.min(2000, rawPageSize));
       const search = (url.searchParams.get("search") || "").slice(0, 120);
-      if (search)
-        query = query.ilike(
-          "values::text",
-          "%" + search.replace(/[%_]/g, "") + "%"
-        );
-      const result = await query
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true })
-        .limit(2000);
+      const isArchived = url.searchParams.get("archived") === "true";
+
+      const result = await fetchAllRecordsPaginated(
+        (from, to) => {
+          let query = client
+            .from("nirf_records")
+            .select("*")
+            .eq("category_id", category);
+          query = isArchived
+            ? query.not("deleted_at", "is", null)
+            : query.is("deleted_at", null);
+          if (cycle) query = query.eq("cycle_id", cycle);
+          if (department) query = query.eq("department_id", department);
+          if (search) {
+            query = query.ilike(
+              "values::text",
+              "%" + search.replace(/[%_]/g, "") + "%"
+            );
+          }
+          return query
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to);
+        },
+        10000
+      );
       if (result.error) {
         return fail("Records could not be loaded.", 503);
       }
@@ -320,10 +338,11 @@ export async function GET(request: Request) {
         created_at?: string;
       }>;
       const sortedRows = sortRecordsSequentially(rawRows, resolvedCategory.fields);
-      const pageRows = sortedRows.slice(page * 20, page * 20 + 20);
+      const pageRows = sortedRows.slice(page * pageSize, page * pageSize + pageSize);
       return NextResponse.json({
         data: pageRows,
-        total: Math.max(result.count || 0, sortedRows.length),
+        total: sortedRows.length,
+        pageSize,
       });
     }
 

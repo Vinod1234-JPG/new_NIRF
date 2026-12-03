@@ -9,6 +9,7 @@ import {
   filterModulesAndCategoriesForDepartment,
   filterOverviewByVisibleCategories,
   formatModuleDisplayName,
+  inferDepartmentFromRelativePath,
   isModuleVisibleToDepartment,
   recordSchema,
   sortCategoriesOrderWise,
@@ -143,8 +144,8 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(reRead.getWorksheet("Grants List")!.getRow(2).getCell(1).value).toBe("Cloud Sandbox");
   });
 
-  it("supports up to 100 Excel modules without filename/underscore prefix collisions", () => {
-    expect(MAX_EXCEL_MODULES).toBe(100);
+  it("supports up to 200 Excel modules without filename/underscore prefix collisions", () => {
+    expect(MAX_EXCEL_MODULES).toBe(200);
 
     const usedCodes: string[] = [];
     const nirfFiles = [
@@ -172,7 +173,7 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
       hundredCodes.add(meta.code);
       allCodes.push(meta.code);
     }
-    expect(hundredCodes.size).toBe(100);
+    expect(hundredCodes.size).toBe(200);
     expect(deduplicateModuleCode("NIRF_CUSTOM_LONG_CODE", ["NIRF_CUSTOM_LONG"])).not.toBe(
       "NIRF_CUSTOM_LONG"
     );
@@ -610,5 +611,124 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     const nhsRaw = SafeExcelEvaluator.evaluateRowFormula("I5/F5*100", ordered[0].values, 5);
     expect(formatFormulaDisplayValue(npRaw, { isPercent: true, expression: "G5/F5", label: "Placement % (Np)" })).toBe("42.86%");
     expect(formatFormulaDisplayValue(nhsRaw, { isPercent: true, expression: "I5/F5*100", label: "Higher Studies % (Nhs)" })).toBe("7.39%");
+  });
+
+  it("handles Master Data workbooks verbatim: mixed date statuses, spaced doc refs, Row 4 vs Row 5 headers, floating sidebars, 2-row subheaders, folder dept mapping, and OLE2 guard", async () => {
+    const wb = new ExcelJS.Workbook();
+
+    // 1) Mixed dates & status words ("Pending", "Relieved") + spaced IDs beyond row 20
+    const facWs = wb.addWorksheet("Faculty Master");
+    facWs.getRow(4).values = [
+      "Sl. No.",
+      "Department",
+      "Faculty Name",
+      "Document Reference",
+      "Date of Joining",
+      "Date of Relieving",
+    ];
+    for (let i = 1; i <= 25; i++) {
+      facWs.getRow(4 + i).values = [
+        i,
+        "CV",
+        `Prof ${i}`,
+        i <= 21 ? 675757414100 + i : "6049 0238 4678",
+        new Date("2020-07-15T00:00:00Z"),
+        i === 24 ? "Relieved" : i === 25 ? "Pending" : null,
+      ];
+    }
+
+    // 2) Student sheet with USN row 5 + floating right-hand calculation box separated by empty col
+    const oiWs = wb.addWorksheet("RD Student Origin");
+    oiWs.getRow(4).values = [
+      "USN",
+      "Programme",
+      "Origin category (Indian/Foreign)",
+      "Document Reference",
+      null,
+      "RD calculations",
+      null,
+    ];
+    for (let i = 1; i <= 35; i++) {
+      oiWs.getRow(4 + i).values = [
+        `4MH25BA${String(i).padStart(3, "0")}`,
+        "MBA",
+        "Indian",
+        "Available",
+        null,
+        i === 1 ? "Total enrolled students" : undefined,
+        i === 1 ? { formula: "COUNTA(A5:A500)", result: 35 } : undefined,
+      ];
+    }
+
+    // 3) 2-row grouped header Report sheet referencing Data Entry
+    const repWs = wb.addWorksheet("Report");
+    repWs.getRow(5).values = ["SL.NO", "USN", "STUDENT NAME", "22MCA41", "22MCA41", "22MCA41"];
+    repWs.getRow(6).values = ["SL.NO", "USN", "STUDENT NAME", "I", "E", "T"];
+    repWs.getRow(7).values = [
+      1,
+      { formula: "'Data Entry'!B7", result: "4MH22MC001" },
+      { formula: "'Data Entry'!C7", result: "ABHISHEK K C" },
+      { formula: "'Data Entry'!D7", result: 40 },
+      { formula: "'Data Entry'!E7", result: 35 },
+      { formula: "D7+E7", result: 75 },
+    ];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "MASTER",
+      moduleName: "Master Check",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "1. Master.xlsx",
+    });
+
+    const facCat = parsed.categories.find((c) => c.name === "Faculty Master")!;
+    expect(facCat.fields.find((f) => f.key === "D")?.type).toBe("text");
+    expect(facCat.fields.find((f) => f.key === "F")?.type).toBe("text");
+
+    const oiCat = parsed.categories.find((c) => c.name === "RD Student Origin")!;
+    expect(oiCat.headerRow).toBe(4);
+    expect(oiCat.fields.map((f) => f.key)).toEqual(["A", "B", "C", "D"]);
+    expect(oiCat.formulaSpecs?.some((s) => s.label === "Total enrolled students")).toBe(true);
+
+    const repCat = parsed.categories.find((c) => c.name === "Report")!;
+    expect(repCat.headerRow).toBe(6);
+    expect(repCat.fields.find((f) => f.key === "B")?.computed).toBe(false);
+    expect(repCat.fields.find((f) => f.key === "D")?.label).toBe("22MCA41 (I)");
+
+    const fullVal = await ExcelEngine.validateFullWorkbook(
+      buf,
+      "MASTER",
+      "super_admin",
+      null,
+      null,
+      [],
+      parsed.categories
+    );
+    expect(fullVal.isValid).toBe(true);
+    expect(fullVal.sheetResults.find((s) => s.sheetName === "Faculty Master")?.addedCount).toBe(25);
+    expect(fullVal.sheetResults.find((s) => s.sheetName === "RD Student Origin")?.addedCount).toBe(35);
+    expect(fullVal.sheetResults.find((s) => s.sheetName === "Report")?.addedCount).toBe(1);
+
+    // Folder matching & capacity check
+    expect(MAX_EXCEL_MODULES).toBeGreaterThanOrEqual(200);
+    const depts = [
+      { id: "d-ai", code: "AI", name: "Artificial Intelligence" },
+      { id: "d-ds", code: "DS", name: "Data Science" },
+      { id: "d-me", code: "ME", name: "Mechanical Engineering" },
+    ];
+    expect(inferDepartmentFromRelativePath("NIRF Master Data/Data Science/2.xlsx", depts)?.code).toBe("DS");
+    expect(inferDepartmentFromRelativePath("NIRF Master Data/AI_ Done/Criteria 1.xlsx", depts)?.code).toBe("AI");
+    expect(inferDepartmentFromRelativePath("NIRF Master Data/Mechanical/1.xlsx", depts)?.code).toBe("ME");
+
+    // OLE2 encrypted/legacy signature detection
+    const fakeOle2 = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+    await expect(
+      ExcelEngine.parseUploadedExcelModule(fakeOle2, {
+        moduleCode: "MATH",
+        moduleName: "Math",
+        filename: "1. NIRF_Faculty master.xlsx",
+      })
+    ).rejects.toThrow(/password-protected/i);
   });
 });

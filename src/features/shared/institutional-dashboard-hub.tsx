@@ -8,6 +8,7 @@ import {
   MAX_EXCEL_MODULES,
   deriveExcelModuleMeta,
   formatModuleDisplayName,
+  inferDepartmentFromRelativePath,
   roleNames,
 } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -520,10 +521,34 @@ export function InstitutionalDashboardHub({
     return null;
   };
 
-  const computeBatchMeta = (files: File[]) => {
+  const resolveFolderDeptMap = (files: File[]) => {
+    if (excelScope === "institutional" || excelDeptId !== "__ALL__" || files.length <= 5) {
+      return new Map<number, { id: string; code: string }>();
+    }
+    const hits = files.map((f) =>
+      inferDepartmentFromRelativePath(
+        (f as File & { webkitRelativePath?: string }).webkitRelativePath,
+        departments
+      )
+    );
+    const distinctDeptIds = new Set(hits.filter(Boolean).map((d) => d!.id));
+    const map = new Map<number, { id: string; code: string }>();
+    if (distinctDeptIds.size >= 2) {
+      hits.forEach((d, idx) => {
+        if (d) map.set(idx, { id: d.id, code: d.code });
+      });
+    }
+    return map;
+  };
+
+  const computeBatchMeta = (
+    files: File[],
+    folderDeptMap: Map<number, { id: string; code: string }>
+  ) => {
     const used = new Set(modules.map((m) => m.code.toUpperCase()));
-    const deptHint = getSingleDeptCodeHint();
-    return files.map((file) => {
+    const defaultDeptHint = getSingleDeptCodeHint();
+    return files.map((file, idx) => {
+      const deptHint = folderDeptMap.get(idx)?.code || defaultDeptHint;
       const meta = deriveExcelModuleMeta(file.name, used, deptHint);
       used.add(meta.code.toUpperCase());
       return meta;
@@ -592,8 +617,10 @@ export function InstitutionalDashboardHub({
       let totalSheets = 0;
       let totalImported = 0;
       const addedCodes: string[] = [];
-      let lastWarning: string | null = null;
-      const batchMetas = computeBatchMeta(excelFiles);
+      const warnings: string[] = [];
+      const failedFiles: string[] = [];
+      const folderDeptMap = resolveFolderDeptMap(excelFiles);
+      const batchMetas = computeBatchMeta(excelFiles, folderDeptMap);
 
       for (let idx = 0; idx < excelFiles.length; idx++) {
         const file = excelFiles[idx];
@@ -608,6 +635,7 @@ export function InstitutionalDashboardHub({
           `Uploading ${idx + 1} of ${excelFiles.length} (${pct}%): ${file.name}...`
         );
 
+        const inferredFolderDept = folderDeptMap.get(idx);
         const resolvedDeptIds =
           excelScope === "institutional"
             ? []
@@ -615,6 +643,8 @@ export function InstitutionalDashboardHub({
             ? excelMultiDeptIds
             : excelDeptId && excelDeptId !== "__ALL__"
             ? [excelDeptId]
+            : inferredFolderDept
+            ? [inferredFolderDept.id]
             : [];
 
         const form = new FormData();
@@ -628,7 +658,9 @@ export function InstitutionalDashboardHub({
         form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
         form.set(
           "departmentId",
-          excelDeptId === "__MULTI__" ? "__ALL__" : excelDeptId || "__ALL__"
+          excelDeptId === "__MULTI__"
+            ? "__ALL__"
+            : inferredFolderDept?.id || excelDeptId || "__ALL__"
         );
         form.set("departmentIds", JSON.stringify(resolvedDeptIds));
 
@@ -639,14 +671,21 @@ export function InstitutionalDashboardHub({
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(
-            `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`
-          );
+          const errMsg = `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`;
+          if (excelFiles.length === 1) {
+            throw new Error(errMsg);
+          }
+          failedFiles.push(errMsg);
+          continue;
         }
         addedCodes.push(json.module.code);
         totalSheets += Array.isArray(json.categories) ? json.categories.length : 0;
         totalImported += Number(json.importedCount || 0);
-        if (json.importWarning) lastWarning = json.importWarning;
+        if (json.importWarning) warnings.push(`${file.name}: ${json.importWarning}`);
+      }
+
+      if (addedCodes.length === 0 && failedFiles.length > 0) {
+        throw new Error(failedFiles[0]);
       }
 
       setExcelModalOpen(false);
@@ -661,13 +700,17 @@ export function InstitutionalDashboardHub({
         addedCodes.length > 6
           ? `${addedCodes.slice(0, 6).join(", ")} +${addedCodes.length - 6} more`
           : addedCodes.join(", ");
+      const summaryIssues = [...failedFiles, ...warnings];
       setBanner({
-        tone: lastWarning ? "error" : "success",
-        text: lastWarning
-          ? `Added module(s) ${previewCodes} (${totalSheets} worksheets). ${lastWarning}`
-          : `Added ${addedCodes.length} Excel module(s) (${previewCodes}, ${totalSheets} worksheets${
-              totalImported ? `, ${totalImported} rows imported` : ""
-            }). Now live on all dashboards.`,
+        tone: summaryIssues.length > 0 ? "error" : "success",
+        text:
+          summaryIssues.length > 0
+            ? `Added ${addedCodes.length} module(s) (${previewCodes}, ${totalSheets} worksheets${
+                totalImported ? `, ${totalImported} rows imported` : ""
+              }). Notice (${summaryIssues.length}): ${summaryIssues.slice(0, 2).join(" | ")}`
+            : `Added ${addedCodes.length} Excel module(s) (${previewCodes}, ${totalSheets} worksheets${
+                totalImported ? `, ${totalImported} rows imported` : ""
+              }). Now live on all dashboards.`,
       });
       await refreshWorkspace();
     } catch (err) {
@@ -2165,7 +2208,10 @@ export function InstitutionalDashboardHub({
           </div>
 
           {excelFiles.length > 0 && (() => {
-            const batchMetas = computeBatchMeta(excelFiles);
+            const batchMetas = computeBatchMeta(
+              excelFiles,
+              resolveFolderDeptMap(excelFiles)
+            );
             return (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
