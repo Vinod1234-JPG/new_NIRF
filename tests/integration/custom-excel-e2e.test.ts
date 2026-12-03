@@ -286,4 +286,54 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     const cleared = filterOverviewByVisibleCategories(rawOverview, []);
     expect(cleared).toEqual([]);
   });
+
+  it("does not misclassify 'Verified by Department' as the primary department key and normalizes aliased departments", async () => {
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet("Publications PU");
+    sheet.getRow(1).values = [
+      "Sl. No.",
+      "Department",
+      "Publication Title",
+      "Verified by Department",
+    ];
+    sheet.getRow(2).values = ["1", "Mechanical Engineering", "Smart Materials Study", "Yes"];
+    sheet.getRow(3).values = ["2", "Computer Science and Engineering", "AI System", "HOD Verified"];
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "RP",
+      moduleName: "NIRF Engineering RP",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "RP.xlsx",
+    });
+
+    const cat = parsed.categories[0]!;
+    const deptFields = cat.fields.filter((f) => f.department);
+    expect(deptFields.map((f) => f.label)).toEqual(["Department"]);
+    expect(cat.fields.find((f) => f.label === "Verified by Department")?.department).toBe(false);
+
+    const departments = [
+      { id: "d-me", code: "ME", name: "Mechanical Engineering" },
+      { id: "d-cse", code: "CSE", name: "Computer Science and Engineering" },
+    ];
+    const resolvedAll = resolveDepartmentTargetsForRow(
+      { A: "1", B: "Mechanical", C: "Smart Materials Study", D: "Yes" },
+      "B",
+      departments
+    );
+    expect(resolvedAll).toEqual([
+      {
+        departmentId: "d-me",
+        values: { A: "1", B: "ME", C: "Smart Materials Study", D: "Yes" },
+      },
+    ]);
+
+    const resolvedSingle = resolveDepartmentTargetsForRow(
+      { A: "2", B: "CSE", C: "AI System", D: "HOD Verified" },
+      "B",
+      [departments[0]]
+    );
+    expect(resolvedSingle).toEqual([]);
+  });
 });

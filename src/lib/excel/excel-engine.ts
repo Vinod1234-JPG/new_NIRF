@@ -5,6 +5,7 @@ import {
   categoryById,
   Category,
   Field,
+  matchesAuthorizedDepartment,
   modules,
   PortalModule,
 } from "@/features/portal/model";
@@ -70,47 +71,6 @@ function indexToColumnLetters(index: number): string {
     num = Math.floor((num - 1) / 26);
   }
   return letters || "A";
-}
-
-function normalizeDeptLabel(value: string): string {
-  return value
-    .replace(/&/g, " and ")
-    .replace(/\bengg\.?\b/gi, "engineering")
-    .replace(/\bdept\.?\b/gi, "department")
-    .replace(/\bof\b/gi, " ")
-    .replace(/\bdepartment\b/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-
-function matchesAuthorizedDepartment(
-  rawDept: string,
-  authCode: string,
-  authName?: string | null
-): boolean {
-  const normRaw = normalizeDeptLabel(rawDept);
-  const normCode = normalizeDeptLabel(authCode);
-  if (!normRaw) return true;
-  if (normRaw === normCode) return true;
-  if (normRaw === `${normCode} research centre` || normRaw === `${normCode} research center`) {
-    return true;
-  }
-  if (authName) {
-    const normAuthName = normalizeDeptLabel(authName);
-    if (normRaw === normAuthName) return true;
-    if (
-      normRaw === `${normAuthName} research centre` ||
-      normRaw === `${normAuthName} research center`
-    ) {
-      return true;
-    }
-  }
-  const compactRaw = normRaw.replace(/\band\b|\s+/g, "");
-  const compactCode = normCode.replace(/\s+/g, "");
-  if (compactRaw === compactCode) return true;
-  if (normRaw.startsWith(`${normCode} `)) return true;
-  return false;
 }
 
 function extractRawCellText(cellVal: ExcelJS.Cell): string {
@@ -1132,9 +1092,20 @@ export class ExcelEngine {
           type = "number";
         }
 
+        const isVerificationOrMetaDeptHeader =
+          /\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source)\b/i.test(
+            label
+          );
+        const isPrimaryDeptHeader =
+          /^(department|dept)(\s*(\/|&|-|:)\s*.*|\s*(code|name|centre|center|\(.*\)))?$/i.test(
+            label.trim()
+          ) || /\b(owning|parent|academic)\s+(department|dept)\b/i.test(label);
+        const alreadyHasDeptField = fields.some((f) => f.department);
         const isDeptCol =
           scope === "verified-department-and-category-assignment" &&
-          /\b(department|dept)\b/i.test(label);
+          !alreadyHasDeptField &&
+          isPrimaryDeptHeader &&
+          !isVerificationOrMetaDeptHeader;
 
         fields.push({
           key: colKey,

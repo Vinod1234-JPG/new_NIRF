@@ -510,18 +510,25 @@ export async function POST(request: Request) {
     if (importRows && uuid.safeParse(cycleId).success) {
       const isAllDepartments =
         departmentId === "__ALL__" || allocatedDepartmentIds.length !== 1;
-      let targetDepartmentsList: SimpleDepartmentRef[] = [];
-      if (isAllDepartments) {
-        const { data: deptRows } = await adminClient
-          .from("nirf_departments")
-          .select("id,code,name")
-          .order("code");
-        const allDepts = (deptRows || []) as SimpleDepartmentRef[];
-        targetDepartmentsList =
-          allocatedDepartmentIds.length > 0
-            ? allDepts.filter((d) => allocatedDepartmentIds.includes(d.id))
-            : allDepts;
-      }
+      const singleTargetDept =
+        allocatedDepartmentIds.length === 1
+          ? allocatedDepartmentIds[0]
+          : uuid.safeParse(departmentId).success
+          ? departmentId
+          : null;
+
+      const { data: deptRows } = await adminClient
+        .from("nirf_departments")
+        .select("id,code,name")
+        .order("code");
+      const allDepts = (deptRows || []) as SimpleDepartmentRef[];
+      const targetDepartmentsList = isAllDepartments
+        ? allocatedDepartmentIds.length > 0
+          ? allDepts.filter((d) => allocatedDepartmentIds.includes(d.id))
+          : allDepts
+        : singleTargetDept
+        ? allDepts.filter((d) => d.id === singleTargetDept)
+        : [];
 
       const validation = await ExcelEngine.validateFullWorkbook(
         buffer,
@@ -539,21 +546,11 @@ export async function POST(request: Request) {
         if (!sheetCat) continue;
         const schema = recordSchema(sheetCat);
         const isInstitutional = sheetCat.scope === "institutional";
-        const singleTargetDept =
-          allocatedDepartmentIds.length === 1
-            ? allocatedDepartmentIds[0]
-            : uuid.safeParse(departmentId).success
-            ? departmentId
-            : null;
 
-        if (!isInstitutional && !isAllDepartments && !singleTargetDept) {
-          importWarning =
-            "Workbook registered, but row auto-import requires choosing an owning department (or All Departments) for department-scoped workbooks.";
-          continue;
-        }
-        if (!isInstitutional && isAllDepartments && targetDepartmentsList.length === 0) {
-          importWarning =
-            "Workbook registered, but no departments exist yet to import rows into.";
+        if (!isInstitutional && targetDepartmentsList.length === 0) {
+          importWarning = !isAllDepartments && !singleTargetDept
+            ? "Workbook registered, but row auto-import requires choosing an owning department (or All Departments) for department-scoped workbooks."
+            : "Workbook registered, but no matching departments exist to import rows into.";
           continue;
         }
 
@@ -566,7 +563,7 @@ export async function POST(request: Request) {
 
           if (isInstitutional) {
             saveItems.push({ departmentId: null, values: ok.data });
-          } else if (isAllDepartments) {
+          } else {
             const targets = resolveDepartmentTargetsForRow(
               ok.data,
               deptFieldKey,
@@ -575,8 +572,6 @@ export async function POST(request: Request) {
             for (const t of targets) {
               saveItems.push(t);
             }
-          } else {
-            saveItems.push({ departmentId: singleTargetDept, values: ok.data });
           }
         }
 

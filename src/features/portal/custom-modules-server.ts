@@ -6,6 +6,7 @@ import {
   filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
   isModuleVisibleToDepartment,
+  matchesAuthorizedDepartment,
 } from "./model";
 
 export interface CustomModulesSnapshot {
@@ -200,11 +201,15 @@ export function resolveDepartmentTargetsForRow(
     const rawDept = String(rowValues[departmentFieldKey] ?? "").trim();
     if (rawDept) {
       const normalized = rawDept.toLowerCase();
-      const matched = departments.find(
-        (d) =>
-          d.code.toLowerCase() === normalized ||
-          d.name.toLowerCase() === normalized
-      );
+      const matched =
+        departments.find(
+          (d) =>
+            d.code.toLowerCase() === normalized ||
+            d.name.toLowerCase() === normalized
+        ) ||
+        departments.find((d) =>
+          matchesAuthorizedDepartment(rawDept, d.code, d.name)
+        );
       if (matched) {
         return [
           {
@@ -263,19 +268,32 @@ export async function savePortalRecordServer(params: {
   }
 
   let deptCode: string | null = null;
+  let deptName: string | null = null;
   if (departmentId) {
     const { data: deptRow } = await adminClient
       .from("nirf_departments")
-      .select("code")
+      .select("code,name")
       .eq("id", departmentId)
       .maybeSingle();
     if (!deptRow) return { error: "Department not found" };
     deptCode = deptRow.code;
+    deptName = deptRow.name;
   }
 
   for (const field of category.fields) {
-    if (field.department && deptCode && values[field.key]) {
-      if (String(values[field.key]) !== deptCode) {
+    if (
+      field.department &&
+      !/\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source)\b/i.test(
+        field.label
+      ) &&
+      deptCode &&
+      values[field.key]
+    ) {
+      const rawDept = String(values[field.key]);
+      if (
+        rawDept !== deptCode &&
+        !matchesAuthorizedDepartment(rawDept, deptCode, deptName)
+      ) {
         return { error: "Department value does not match authorized scope" };
       }
     }

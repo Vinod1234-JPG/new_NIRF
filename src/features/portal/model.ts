@@ -43,6 +43,56 @@ export type PortalModule = {
   departmentIds?:string[];
 };
 
+/** Normalizes a department label for resilient matching across Excel workbooks and DB departments. */
+export function normalizeDepartmentLabel(value: string): string {
+  return value
+    .replace(/&/g, " and ")
+    .replace(/\bengg\.?\b/gi, "engineering")
+    .replace(/\bdept\.?\b/gi, "department")
+    .replace(/\bof\b/gi, " ")
+    .replace(/\bdepartment\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Returns true if a worksheet cell's department value matches the authorized department code or name. */
+export function matchesAuthorizedDepartment(
+  rawDept: string,
+  authCode: string,
+  authName?: string | null
+): boolean {
+  const normRaw = normalizeDepartmentLabel(rawDept);
+  const normCode = normalizeDepartmentLabel(authCode);
+  if (!normRaw) return true;
+  if (normRaw === normCode) return true;
+  if (normRaw === `${normCode} research centre` || normRaw === `${normCode} research center`) {
+    return true;
+  }
+  if (authName) {
+    const normAuthName = normalizeDepartmentLabel(authName);
+    if (normRaw === normAuthName) return true;
+    if (
+      normRaw === `${normAuthName} research centre` ||
+      normRaw === `${normAuthName} research center`
+    ) {
+      return true;
+    }
+    const normAuthCore = normAuthName
+      .replace(/\b(engineering|research centre|research center)\b/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (normAuthCore.length >= 4 && normRaw === normAuthCore) {
+      return true;
+    }
+  }
+  const compactRaw = normRaw.replace(/\band\b|\s+/g, "");
+  const compactCode = normCode.replace(/\s+/g, "");
+  if (compactRaw === compactCode) return true;
+  if (normRaw.startsWith(`${normCode} `)) return true;
+  return false;
+}
+
 /** Returns true if an Excel module is visible to a specific department (empty departmentIds = All Departments). */
 export function isModuleVisibleToDepartment(
   mod: Pick<PortalModule, "departmentIds">,
