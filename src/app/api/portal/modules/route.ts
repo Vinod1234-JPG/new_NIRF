@@ -668,34 +668,16 @@ export async function POST(request: Request) {
           }
         }
 
-        if (["super_admin", "dean"].includes(membership.role)) {
-          const bulk = await bulkInsertPortalRecordsOrdered({
-            adminClient,
-            userId: membership.user_id,
-            actorRole: membership.role,
-            category: sheetCat,
-            cycleId,
-            items: saveItems,
-          });
-          importedCount += bulk.inserted;
-          if (bulk.error && !importWarning) importWarning = bulk.error;
-        } else {
-          for (const item of saveItems) {
-            const s = await client.rpc("nirf_save_record", {
-              p_category: sheetCat.id,
-              p_cycle: cycleId,
-              p_department: item.departmentId,
-              p_values: item.values,
-              p_id: null,
-              p_revision: null,
-              p_delete: false,
-            });
-            if (!s.error) importedCount++;
-            else if (!importWarning) {
-              importWarning = s.error.message || "Failed to save record";
-            }
-          }
-        }
+        const bulk = await bulkInsertPortalRecordsOrdered({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.role,
+          category: sheetCat,
+          cycleId,
+          items: saveItems,
+        });
+        importedCount += bulk.inserted;
+        if (bulk.error && !importWarning) importWarning = bulk.error;
       }
     }
 

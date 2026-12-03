@@ -731,4 +731,51 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
       })
     ).rejects.toThrow(/password-protected/i);
   });
+
+  it("allows HOD/Coordinator import on department-allocated sheets without a Department column (e.g. 874-row ESCS) and keeps OI Summary at headerRow 4", async () => {
+    const wb = new ExcelJS.Workbook();
+    const escs = wb.addWorksheet("ESCS Fee Reimbursement");
+    escs.getRow(4).values = [
+      "Student ID (masked)",
+      "Programme",
+      "Academic year",
+      "UG year of Study",
+      "Annual tuition fee (₹)",
+      "Institution tuition reimbursement (₹)",
+    ];
+    for (let i = 1; i <= 50; i++) {
+      escs.getRow(4 + i).values = [`23240020${i}`, "B.E. CSE", "2023-24", "SECOND", 0, 20000];
+    }
+
+    const oiSum = wb.addWorksheet("OI Summary");
+    oiSum.getRow(4).values = ["Component / indicator", "Raw value / ratio", "Score (marks)", "Method / validation note"];
+    oiSum.getRow(5).values = ["RD fraction", { formula: "'RD Student Origin'!M8", result: 1 }, null, "Notes"];
+    oiSum.getRow(11).values = ["WD student component", { formula: "'WD Student Gender'!J8", result: 30 }, null, "15*(NWS/50)"];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "OI_CSE",
+      moduleName: "OI CSE",
+      weight: 10,
+      scope: "verified-department-and-category-assignment",
+      filename: "4. OI.xlsx",
+    });
+
+    const escsCat = parsed.categories.find((c) => c.name === "ESCS Fee Reimbursement")!;
+    const sumCat = parsed.categories.find((c) => c.name === "OI Summary")!;
+    expect(sumCat.headerRow).toBe(4);
+
+    // Must not falsely reject "B.E. CSE" in Programme (col B) as wrong department for CSE HOD
+    const hodImport = await ExcelEngine.validateImport(
+      buf,
+      "OI_CSE",
+      "CSE",
+      escsCat.id,
+      "Computer Science and Engineering",
+      parsed.categories
+    );
+    expect(hodImport.isValid).toBe(true);
+    expect(hodImport.addedCount).toBe(50);
+    expect(hodImport.rejectedCount).toBe(0);
+  });
 });

@@ -276,9 +276,20 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Only .xlsx workbooks are accepted" }, { status: 400 });
       }
 
+      const isDeptScopedRole =
+        membership.role === "department_admin" || membership.role === "coordinator";
+      if (isDeptScopedRole && !membership.department_id) {
+        return NextResponse.json(
+          { error: "Your account is missing an owning department assignment." },
+          { status: 403 }
+        );
+      }
+
       let authDeptCode: string | null = null;
       let authDeptName: string | null = null;
-      const effectiveDeptId = membership.department_id || requestedDeptId || null;
+      const effectiveDeptId = isDeptScopedRole
+        ? membership.department_id
+        : requestedDeptId || null;
 
       if (effectiveDeptId) {
         const deptQuery = await client
@@ -371,10 +382,7 @@ export async function POST(request: Request) {
           }
 
           const targetDept = sheetCat.scope === "institutional" ? null : effectiveDeptId;
-          const bulkAdmin =
-            ["super_admin", "dean"].includes(membership.role)
-              ? getAdminSupabaseClient()
-              : null;
+          const bulkAdmin = getAdminSupabaseClient();
           if (membership.role === "dean" && !bulkAdmin) {
             return NextResponse.json(
               { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
@@ -438,6 +446,18 @@ export async function POST(request: Request) {
       if (category.view === "guidance" || category.view === "analytics") {
         return NextResponse.json({ error: "Target category is read-only." }, { status: 400 });
       }
+      if (isDeptScopedRole && category.scope !== "verified-department-and-category-assignment") {
+        return NextResponse.json(
+          { error: "Institutional scope categories are editable by Super Admin or Dean only." },
+          { status: 403 }
+        );
+      }
+      if (category.scope === "verified-department-and-category-assignment" && !effectiveDeptId) {
+        return NextResponse.json(
+          { error: "Select the owning department before importing." },
+          { status: 400 }
+        );
+      }
 
       const validation = await ExcelEngine.validateImport(
         buffer,
@@ -490,10 +510,7 @@ export async function POST(request: Request) {
 
       let committed = 0;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
-      const bulkAdminSingle =
-        ["super_admin", "dean"].includes(membership.role)
-          ? getAdminSupabaseClient()
-          : null;
+      const bulkAdminSingle = getAdminSupabaseClient();
       if (membership.role === "dean" && !bulkAdminSingle) {
         return NextResponse.json(
           { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },

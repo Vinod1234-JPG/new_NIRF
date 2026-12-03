@@ -544,8 +544,11 @@ function validateWorksheetRows(
     }
 
     const deptField = category?.fields.find((f) => f.department);
-    const deptColIndex = deptField ? columnLettersToIndex(deptField.key) : 2;
-    const rawRowDept = extractRawCellText(row.getCell(deptColIndex));
+    const rawRowDept = deptField
+      ? extractRawCellText(row.getCell(columnLettersToIndex(deptField.key)))
+      : !category
+      ? extractRawCellText(row.getCell(2))
+      : "";
     let rowDept = rawRowDept || authorizedDepartmentCode || "INSTITUTIONAL";
 
     let isAuthorizedMatch =
@@ -648,6 +651,9 @@ function detectWorksheetHeaderStructure(ws: ExcelJS.Worksheet): {
       const val = cell.value;
       const text = extractRawCellText(cell);
       if (!text) continue;
+      if (val && typeof val === "object" && ("formula" in val || "sharedFormula" in val)) {
+        dataPenalty += 15;
+      }
       if (DATA_VALUE_PENALTY_RE.test(text)) {
         dataPenalty += 20;
       } else if (c === 1 && /^\d+$/.test(text) && Number(text) <= 50) {

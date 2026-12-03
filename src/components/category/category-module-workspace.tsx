@@ -574,6 +574,9 @@ export function CategoryModuleWorkspace({
   };
 
   const displayedFields = allTableFields.filter((f) => visibleKeys.includes(f.key));
+  const hasExplicitSerialCol = displayedFields.some((f) =>
+    /^(sl|sr|s)\.?\s*no\.?$/i.test(f.label.trim())
+  );
 
   const renderCellDisplayValue = (
     field: Category["fields"][number],
@@ -1363,6 +1366,7 @@ export function CategoryModuleWorkspace({
                   <table className="nirf-table">
                     <thead>
                       <tr>
+                        {!hasExplicitSerialCol && <th>Sl. No.</th>}
                         {displayedFields.map((f) => (
                           <th key={f.key}>{f.label}</th>
                         ))}
@@ -1371,8 +1375,13 @@ export function CategoryModuleWorkspace({
                       </tr>
                     </thead>
                     <tbody>
-                      {records.map((rec) => (
+                      {records.map((rec, rowIdx) => (
                         <tr key={rec.id}>
+                          {!hasExplicitSerialCol && (
+                            <td className="font-mono font-bold text-text-muted tabular-nums whitespace-nowrap">
+                              {page * pageSize + rowIdx + 1}
+                            </td>
+                          )}
                           {displayedFields.map((f) => (
                             <td
                               key={f.key}
@@ -1404,11 +1413,19 @@ export function CategoryModuleWorkspace({
 
                 {/* Mobile Card Layout (<768px) */}
                 <div className="md:hidden space-y-3">
-                  {records.map((rec) => (
+                  {records.map((rec, rowIdx) => (
                     <div
                       key={rec.id}
                       className="rounded-[var(--r-sm)] border border-border bg-panel-2 p-4 space-y-2 text-xs"
                     >
+                      {!hasExplicitSerialCol && (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-text-muted">Sl. No.</span>
+                          <span className="font-mono font-bold text-accent-text tabular-nums">
+                            {page * pageSize + rowIdx + 1}
+                          </span>
+                        </div>
+                      )}
                       {displayedFields.slice(0, 4).map((f) => (
                         <div key={f.key} className="flex justify-between gap-3">
                           <span className="text-text-muted truncate">{f.label}</span>
