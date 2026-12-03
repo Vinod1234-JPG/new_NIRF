@@ -135,14 +135,21 @@ export function filterModulesAndCategoriesForCoordinator(
   return { modules: visibleModules, categories: visibleCategories };
 }
 
-/** Filters overview row counts strictly to categories present in the caller's active visible modules. */
-export function filterOverviewByVisibleCategories<T extends { category_id: string }>(
+/** Filters overview row counts strictly to categories present in the caller's active visible modules and optional department scope. */
+export function filterOverviewByVisibleCategories<
+  T extends { category_id: string; department_id?: string | null }
+>(
   overviewRows: T[],
-  visibleCategories: Pick<Category, "id">[]
+  visibleCategories: Pick<Category, "id">[],
+  departmentId?: string | null
 ): T[] {
   if (visibleCategories.length === 0) return [];
   const visibleIds = new Set(visibleCategories.map((c) => c.id));
-  return overviewRows.filter((item) => visibleIds.has(item.category_id));
+  return overviewRows.filter(
+    (item) =>
+      visibleIds.has(item.category_id) &&
+      (!departmentId || item.department_id === departmentId)
+  );
 }
 export const MAX_EXCEL_MODULES = 100;
 const GENERIC_EXCEL_TOKENS = new Set([

@@ -528,7 +528,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         {/* Right: Scoped Filters, Theme Toggle, Status & User Account */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {member && (
-            <div className="hidden xl:flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2">
               <select
                 aria-label="Active Assessment Cycle"
                 value={activeCycleId}

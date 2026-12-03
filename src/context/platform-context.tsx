@@ -353,6 +353,10 @@ export function PlatformProvider({
   const scopedModuleDeptId =
     member && (member.role === "department_admin" || member.role === "coordinator")
       ? member.department_id
+      : member &&
+        (member.role === "super_admin" || member.role === "dean") &&
+        activeDepartmentId
+      ? activeDepartmentId
       : null;
 
   const myAssignedIds =
@@ -376,7 +380,11 @@ export function PlatformProvider({
           scopedModuleDeptId
         );
 
-  const scopedOverview = filterOverviewByVisibleCategories(overview, visibleCategories);
+  const scopedOverview = filterOverviewByVisibleCategories(
+    overview,
+    visibleCategories,
+    scopedModuleDeptId
+  );
 
   const totalCommittedRecords = scopedOverview.reduce(
     (sum, item) => sum + Number(item.records || 0),

@@ -336,4 +336,32 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     );
     expect(resolvedSingle).toEqual([]);
   });
+
+  it("scopes Super Admin / Dean modules, worksheets, and overview counts to a selected department filter", () => {
+    const mods = [
+      { code: "TLR", name: "CSE TLR", description: "", weight: 30, filename: "tlr.xlsx", count: 1, departmentIds: ["dept-cse"] },
+      { code: "TLR_2", name: "AI TLR", description: "", weight: 30, filename: "ai-tlr.xlsx", count: 1, departmentIds: ["dept-ai"] },
+      { code: "RP_2", name: "AI RP", description: "", weight: 30, filename: "ai-rp.xlsx", count: 1, departmentIds: ["dept-ai"] },
+    ];
+    const cats = [
+      { id: "tlr-fac", module: "TLR", name: "Faculty", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+      { id: "tlr2-fac", module: "TLR_2", name: "AI Faculty", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+      { id: "rp2-pub", module: "RP_2", name: "AI Pubs", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+    ];
+    const rawOverview = [
+      { category_id: "tlr-fac", department_id: "dept-cse", records: 30 },
+      { category_id: "tlr2-fac", department_id: "dept-ai", records: 12 },
+      { category_id: "tlr2-fac", department_id: "dept-cv", records: 5 },
+    ];
+
+    const aiScope = filterModulesAndCategoriesForDepartment(mods, cats, "dept-ai");
+    expect(aiScope.modules.map((m) => m.code)).toEqual(["TLR_2", "RP_2"]);
+    expect(filterOverviewByVisibleCategories(rawOverview, aiScope.categories, "dept-ai")).toEqual([
+      { category_id: "tlr2-fac", department_id: "dept-ai", records: 12 },
+    ]);
+
+    const cvScope = filterModulesAndCategoriesForDepartment(mods, cats, "dept-cv");
+    expect(cvScope.modules).toEqual([]);
+    expect(filterOverviewByVisibleCategories(rawOverview, cvScope.categories, "dept-cv")).toEqual([]);
+  });
 });

@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { recordSchema } from "@/features/portal/model";
+import {
+  filterModulesAndCategoriesForDepartment,
+  filterOverviewByVisibleCategories,
+  recordSchema,
+} from "@/features/portal/model";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
@@ -133,10 +137,19 @@ export async function GET(request: Request) {
         membership,
         assignedIds
       );
-      const activeIds = new Set(scopedSnapshot.categories.map((c) => c.id));
+      const adminDeptScoped =
+        (membership.role === "super_admin" || membership.role === "dean") && department
+          ? filterModulesAndCategoriesForDepartment(
+              scopedSnapshot.modules,
+              scopedSnapshot.categories,
+              department
+            )
+          : scopedSnapshot;
       const rows = Array.isArray(result.data)
-        ? (result.data as Array<{ category_id: string }>).filter((row) =>
-            activeIds.has(row.category_id)
+        ? filterOverviewByVisibleCategories(
+            result.data as Array<{ category_id: string; department_id?: string | null }>,
+            adminDeptScoped.categories,
+            department
           )
         : [];
       return NextResponse.json({ data: rows });

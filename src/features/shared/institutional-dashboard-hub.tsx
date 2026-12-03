@@ -35,6 +35,8 @@ export function InstitutionalDashboardHub({
     departments,
     cycles,
     activeCycleId,
+    activeDepartmentId,
+    setActiveDepartmentId,
     overview,
     auditLogs,
     members,
@@ -55,6 +57,19 @@ export function InstitutionalDashboardHub({
   const isAuthorizedForView =
     sessionStatus === "authenticated" && member?.role === mode;
   const canMutate = isAuthorizedForView;
+
+  const selectedScopeDept = activeDepartmentId
+    ? departments.find((d) => d.id === activeDepartmentId) || null
+    : null;
+  const scopedDirectoryMembers = selectedScopeDept
+    ? members.filter((m) => m.department_id === selectedScopeDept.id)
+    : members;
+  const scopedDirectoryDepts = selectedScopeDept
+    ? departments.filter((d) => d.id === selectedScopeDept.id)
+    : departments;
+  const scopedAuditLogs = selectedScopeDept
+    ? auditLogs.filter((l) => l.department_id === selectedScopeDept.id)
+    : auditLogs;
 
   const scoreStatus = getScoreStatus();
 
@@ -745,10 +760,21 @@ export function InstitutionalDashboardHub({
               </span>
             </span>
             <span className="text-xs font-semibold text-accent-text">
-              {isSuperAdmin
+              {selectedScopeDept
+                ? `· Filtered to ${selectedScopeDept.code} (${selectedScopeDept.name})`
+                : isSuperAdmin
                 ? "· Full Institutional Administration"
                 : "· Unified All-Departments View, Edit & Upload"}
             </span>
+            {selectedScopeDept && (
+              <button
+                type="button"
+                onClick={() => setActiveDepartmentId("")}
+                className="text-xs font-bold px-2.5 py-0.5 rounded-full border border-border bg-panel-2 text-text-primary hover:border-border-strong"
+              >
+                Show All Departments ✕
+              </button>
+            )}
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
             {isSuperAdmin
@@ -756,7 +782,9 @@ export function InstitutionalDashboardHub({
               : "Dean Academic Quality & All-Departments Portal"}
           </h1>
           <p className="text-sm text-text-muted">
-            {isSuperAdmin
+            {selectedScopeDept
+              ? `Showing only Excel modules, analytics, staff, and records assigned to ${selectedScopeDept.code} — ${selectedScopeDept.name} (${modules.length} module(s), ${categories.length} worksheets).`
+              : isSuperAdmin
               ? `Centralized oversight across ${modules.length} uploaded Excel module(s), ${categories.length} worksheets, accounts, and template exports.`
               : `One institutional Dean portal connected to all ${departments.length} departments across ${modules.length} Excel module(s) with full view, edit, upload, and export access.`}
           </p>
@@ -883,7 +911,9 @@ export function InstitutionalDashboardHub({
         <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-bold text-accent-text">
-              Institutional Records
+              {selectedScopeDept
+                ? `${selectedScopeDept.code} Department Records`
+                : "Institutional Records"}
             </span>
             <span className="text-accent-display text-lg">
               <PortalIcon name="db" />
@@ -981,7 +1011,7 @@ export function InstitutionalDashboardHub({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
-                Records by NIRF Module (Actual Scope)
+                Records by NIRF Module (Actual Scope{selectedScopeDept ? ` · ${selectedScopeDept.code}` : ""})
               </h2>
               <p className="text-xs text-text-muted">
                 Counts of committed database rows per module — never fabricated scores
@@ -1012,7 +1042,9 @@ export function InstitutionalDashboardHub({
                 <PortalIcon name="chart" />
               </span>
               <p>
-                No records have been imported or added yet. Open any NIRF module to import XLSX data or add records.
+                {selectedScopeDept && moduleStats.length === 0
+                  ? `No Excel modules are assigned to ${selectedScopeDept.code} (${selectedScopeDept.name}) yet.`
+                  : "No records have been imported or added yet. Open any NIRF module to import XLSX data or add records."}
               </p>
             </div>
           ) : showChartTable ? (
@@ -1100,10 +1132,12 @@ export function InstitutionalDashboardHub({
         <div className="lg:col-span-5 nirf-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold text-text-primary">
-              Uploaded Excel Dashboards ({moduleStats.length} / {MAX_EXCEL_MODULES})
+              {selectedScopeDept
+                ? `${selectedScopeDept.code} Assigned Excel Dashboards (${moduleStats.length})`
+                : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
             </h2>
             <div className="flex items-center gap-3 shrink-0">
-              {canMutate && moduleStats.length > 0 && (
+              {!selectedScopeDept && canMutate && moduleStats.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setRemoveAllOpen(true)}
@@ -1136,7 +1170,9 @@ export function InstitutionalDashboardHub({
           {moduleStats.length === 0 ? (
             <div className="p-6 rounded-[var(--r-md)] border border-border bg-bg-2 text-center space-y-3">
               <p className="text-xs text-text-muted">
-                No Excel modules added yet. {canMutate ? "Upload an .xlsx workbook to create its module dashboard across all roles." : "Ask Super Admin to upload an Excel workbook."}
+                {selectedScopeDept
+                  ? `No Excel modules allocated to ${selectedScopeDept.code} (${selectedScopeDept.name}). Switch to All Departments or use Depts on a module to allocate it.`
+                  : `No Excel modules added yet. ${canMutate ? "Upload an .xlsx workbook to create its module dashboard across all roles." : "Ask Super Admin to upload an Excel workbook."}`}
               </p>
               {canMutate && (
                 <button
@@ -1234,10 +1270,14 @@ export function InstitutionalDashboardHub({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
-                Institutional Memberships ({members.length})
+                {selectedScopeDept
+                  ? `${selectedScopeDept.code} Assigned Memberships (${scopedDirectoryMembers.length})`
+                  : `Institutional Memberships (${scopedDirectoryMembers.length})`}
               </h2>
               <p className="text-xs text-text-muted">
-                Active Deans, HODs, and Coordinators provisioned via Supabase Auth
+                {selectedScopeDept
+                  ? `HODs and Coordinators provisioned for ${selectedScopeDept.code} — ${selectedScopeDept.name}`
+                  : "Active Deans, HODs, and Coordinators provisioned via Supabase Auth"}
               </p>
             </div>
             <button
@@ -1250,9 +1290,11 @@ export function InstitutionalDashboardHub({
             </button>
           </div>
 
-          {members.length === 0 ? (
+          {scopedDirectoryMembers.length === 0 ? (
             <p className="text-xs text-text-muted py-4">
-              No memberships returned yet.
+              {selectedScopeDept
+                ? `No HODs or Coordinators assigned to ${selectedScopeDept.code} yet.`
+                : "No memberships returned yet."}
             </p>
           ) : (
             <div className="table-scroll rounded-[var(--r-md)] border border-border">
@@ -1267,7 +1309,7 @@ export function InstitutionalDashboardHub({
                   </tr>
                 </thead>
                 <tbody>
-                  {members.map((m) => (
+                  {scopedDirectoryMembers.map((m) => (
                     <tr key={m.user_id}>
                       <td className="font-bold text-text-primary">
                         {m.full_name}
@@ -1345,14 +1387,18 @@ export function InstitutionalDashboardHub({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
-                Institutional Departments ({departments.length})
+                {selectedScopeDept
+                  ? `${selectedScopeDept.code} Department Details`
+                  : `Institutional Departments (${scopedDirectoryDepts.length})`}
               </h2>
               <p className="text-xs text-text-muted">
-                View, edit, or delete all institutional departments (both existing and newly created)
+                {selectedScopeDept
+                  ? `Showing details for ${selectedScopeDept.code} — ${selectedScopeDept.name}`
+                  : "View, edit, or delete all institutional departments (both existing and newly created)"}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start">
-              {departments.length > 5 && (
+              {!selectedScopeDept && departments.length > 5 && (
                 <input
                   type="search"
                   value={deptSearch}
@@ -1373,7 +1419,7 @@ export function InstitutionalDashboardHub({
             </div>
           </div>
 
-          {departments.length === 0 ? (
+          {scopedDirectoryDepts.length === 0 ? (
             <p className="text-xs text-text-muted py-4">
               No departments configured yet. Click Add Department to create one.
             </p>
@@ -1390,7 +1436,7 @@ export function InstitutionalDashboardHub({
                   </tr>
                 </thead>
                 <tbody>
-                  {departments
+                  {scopedDirectoryDepts
                     .filter((d) => {
                       const q = deptSearch.trim().toLowerCase();
                       return !q || `${d.code} ${d.name}`.toLowerCase().includes(q);
@@ -1477,7 +1523,7 @@ export function InstitutionalDashboardHub({
           </Link>
         </div>
 
-        {auditLogs.length === 0 ? (
+        {scopedAuditLogs.length === 0 ? (
           <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
             {isAuthorizedForView
               ? "No audit events recorded for the selected filters yet."
@@ -1495,7 +1541,7 @@ export function InstitutionalDashboardHub({
                 </tr>
               </thead>
               <tbody>
-                {auditLogs.slice(0, 8).map((log) => (
+                {scopedAuditLogs.slice(0, 8).map((log) => (
                   <tr key={log.id}>
                     <td className="font-mono text-text-muted">
                       {new Date(log.created_at).toLocaleString()}
