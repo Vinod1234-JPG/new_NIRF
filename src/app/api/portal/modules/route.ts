@@ -30,7 +30,15 @@ export async function GET() {
       return NextResponse.json({ modules: [], categories: [] });
     }
     const snapshot = await loadCustomModulesSnapshot(client);
-    const scoped = filterSnapshotForMembership(snapshot, membership);
+    let assignedIds: string[] | undefined;
+    if (membership.role === "coordinator") {
+      const assignRes = await client
+        .from("nirf_assignments")
+        .select("category_id")
+        .eq("user_id", membership.user_id);
+      assignedIds = (assignRes.data || []).map((a) => a.category_id);
+    }
+    const scoped = filterSnapshotForMembership(snapshot, membership, assignedIds);
     return NextResponse.json(
       { ...scoped, limit: MAX_EXCEL_MODULES },
       { headers: { "Cache-Control": "no-store" } }

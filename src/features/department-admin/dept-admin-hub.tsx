@@ -16,6 +16,7 @@ export function DepartmentAdminHub() {
     members,
     assignments,
     auditLogs,
+    modules,
     categories,
     categoryById,
     refreshWorkspace,
@@ -34,7 +35,8 @@ export function DepartmentAdminHub() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [assignMemberId, setAssignMemberId] = useState<string | null>(null);
   const [catSearch, setCatSearch] = useState("");
-  const [assignCatId, setAssignCatId] = useState(deptCategories[0]?.id || "");
+  const [assignCatIds, setAssignCatIds] = useState<string[]>([]);
+  const [assignSearch, setAssignSearch] = useState("");
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
   const [invPassword, setInvPassword] = useState("");
@@ -100,9 +102,18 @@ export function DepartmentAdminHub() {
     }
   };
 
+  const openAssignModalForCoordinator = (userId: string) => {
+    const existing = assignments
+      .filter((a) => a.user_id === userId)
+      .map((a) => a.category_id);
+    setAssignCatIds(existing);
+    setAssignSearch("");
+    setAssignMemberId(userId);
+  };
+
   const handleAssignCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignMemberId || !assignCatId) return;
+    if (!assignMemberId) return;
     setBusy(true);
     setBanner(null);
     try {
@@ -110,14 +121,17 @@ export function DepartmentAdminHub() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "assignment.set",
-          data: { user_id: assignMemberId, category_id: assignCatId },
+          action: "assignment.sync",
+          data: { user_id: assignMemberId, category_ids: assignCatIds },
         }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Assignment rejected.");
       setAssignMemberId(null);
-      setBanner({ tone: "success", text: "Category assigned to coordinator." });
+      setBanner({
+        tone: "success",
+        text: `Updated coordinator access (${assignCatIds.length} worksheet${assignCatIds.length === 1 ? "" : "s"} assigned).`,
+      });
       await refreshWorkspace();
     } catch (err) {
       setBanner({
@@ -380,11 +394,11 @@ export function DepartmentAdminHub() {
                       <td className="text-right whitespace-nowrap space-x-2">
                         <button
                           type="button"
-                          onClick={() => setAssignMemberId(c.user_id)}
+                          onClick={() => openAssignModalForCoordinator(c.user_id)}
                           className="text-accent-text font-bold hover:underline inline-flex items-center gap-1"
                         >
                           <PortalIcon name="grid" />
-                          <span>Assign Category</span>
+                          <span>Assign Categories</span>
                         </button>
                         {c.is_active && (
                           <button
@@ -642,47 +656,177 @@ export function DepartmentAdminHub() {
         )}
       </NirfModal>
 
-      {/* ASSIGN CATEGORY MODAL */}
+      {/* ASSIGN CATEGORIES MULTI-SELECT MODAL (All Options + Module-wise + Individual) */}
       <NirfModal
         open={Boolean(assignMemberId)}
         onClose={() => setAssignMemberId(null)}
-        title="Assign Departmental Category"
-        maxWidthClass="max-w-md"
+        title={`Assign Categories — ${
+          deptCoordinators.find((c) => c.user_id === assignMemberId)?.full_name || "Coordinator"
+        }`}
+        subtitle="Select All Options, choose Module-wise groups, or pick one or more individual sheets"
+        maxWidthClass="max-w-2xl"
       >
         <form onSubmit={handleAssignCategory} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-bold mb-1.5 text-text-primary">
-              Source Category
-            </label>
-            <select
-              required
-              value={assignCatId}
-              onChange={(e) => setAssignCatId(e.target.value)}
-              className="nirf-input"
-            >
-              {deptCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.module} · {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-3 border-t border-border">
-            <button
-              type="button"
-              onClick={() => setAssignMemberId(null)}
-              className="nirf-btn nirf-btn-ghost text-xs"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="nirf-btn nirf-btn-primary text-xs"
-            >
-              Save Assignment
-            </button>
-          </div>
+          {(() => {
+            const allDeptIds = deptCategories.map((c) => c.id);
+            const allSelected =
+              allDeptIds.length > 0 &&
+              allDeptIds.every((id) => assignCatIds.includes(id));
+
+            const toggleAllOptions = () => {
+              setAssignCatIds(allSelected ? [] : allDeptIds);
+            };
+
+            const q = assignSearch.trim().toLowerCase();
+            const groupedModules = modules
+              .map((m) => ({
+                module: m,
+                cats: deptCategories.filter(
+                  (c) =>
+                    c.module === m.code &&
+                    (!q || `${c.module} ${m.name} ${c.name}`.toLowerCase().includes(q))
+                ),
+              }))
+              .filter((g) => g.cats.length > 0);
+
+            return (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-[var(--r-sm)] border border-border-strong bg-bg-2">
+                  <label className="flex items-center gap-2 font-bold text-text-primary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAllOptions}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                    <span>All Options (Select All {allDeptIds.length} Sheets)</span>
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-badge-bg text-badge-fg font-bold tabular-nums">
+                      {assignCatIds.length} / {allDeptIds.length} selected
+                    </span>
+                    {assignCatIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAssignCatIds([])}
+                        className="font-bold text-semantic-error hover:underline"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {deptCategories.length > 6 && (
+                  <input
+                    type="search"
+                    value={assignSearch}
+                    onChange={(e) => setAssignSearch(e.target.value)}
+                    placeholder="Filter by module code or worksheet name..."
+                    aria-label="Filter assignable categories"
+                    className="nirf-input min-h-[36px] text-xs"
+                  />
+                )}
+
+                <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                  {groupedModules.length === 0 ? (
+                    <p className="text-center text-text-muted py-6">
+                      No matching worksheets found for your department.
+                    </p>
+                  ) : (
+                    groupedModules.map(({ module: mod, cats }) => {
+                      const modCatIds = cats.map((c) => c.id);
+                      const modSelectedCount = modCatIds.filter((id) =>
+                        assignCatIds.includes(id)
+                      ).length;
+                      const allModSelected = modSelectedCount === modCatIds.length;
+
+                      const toggleModule = () => {
+                        setAssignCatIds((prev) =>
+                          allModSelected
+                            ? prev.filter((id) => !modCatIds.includes(id))
+                            : Array.from(new Set([...prev, ...modCatIds]))
+                        );
+                      };
+
+                      return (
+                        <div
+                          key={mod.code}
+                          className="rounded-[var(--r-sm)] border border-border bg-panel-2 overflow-hidden"
+                        >
+                          <div className="px-3 py-2.5 bg-bg-2 border-b border-border flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 font-bold text-text-primary cursor-pointer min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={allModSelected}
+                                onChange={toggleModule}
+                                className="h-4 w-4 accent-[var(--accent)] shrink-0"
+                              />
+                              <span className="font-mono px-1.5 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
+                                {mod.code}
+                              </span>
+                              <span className="truncate">{mod.name} (Module-wise)</span>
+                            </label>
+                            <span className="text-[11px] font-bold text-text-muted tabular-nums shrink-0">
+                              {modSelectedCount}/{modCatIds.length}
+                            </span>
+                          </div>
+
+                          <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {cats.map((c) => {
+                              const checked = assignCatIds.includes(c.id);
+                              return (
+                                <label
+                                  key={c.id}
+                                  className={`flex items-center gap-2 px-2.5 py-2 rounded-[var(--r-sm)] border cursor-pointer transition-colors ${
+                                    checked
+                                      ? "border-border-strong bg-row-selected text-text-primary font-semibold"
+                                      : "border-border bg-panel hover:bg-row-hover text-text-muted"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      setAssignCatIds((prev) =>
+                                        e.target.checked
+                                          ? Array.from(new Set([...prev, c.id]))
+                                          : prev.filter((id) => id !== c.id)
+                                      );
+                                    }}
+                                    className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
+                                  />
+                                  <span className="truncate">{c.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => setAssignMemberId(null)}
+                    className="nirf-btn nirf-btn-ghost text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="nirf-btn nirf-btn-primary text-xs"
+                  >
+                    {busy ? "Saving..." : `Save Assignments (${assignCatIds.length})`}
+                  </button>
+                </div>
+              </>
+            );
+          })()}
         </form>
       </NirfModal>
     </div>

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   Category,
   PortalModule,
+  filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
   isModuleVisibleToDepartment,
 } from "./model";
@@ -94,12 +95,18 @@ export async function loadCustomModulesSnapshot(
 /** Filters custom modules & worksheets for department-scoped users (HOD / Coordinator). */
 export function filterSnapshotForMembership(
   snapshot: { modules: PortalModule[]; categories: Category[] },
-  membership: { role: string; department_id: string | null }
+  membership: { role: string; department_id: string | null },
+  assignedCategoryIds?: string[]
 ): { modules: PortalModule[]; categories: Category[] } {
-  if (
-    (membership.role === "department_admin" || membership.role === "coordinator") &&
-    membership.department_id
-  ) {
+  if (membership.role === "coordinator" && membership.department_id) {
+    return filterModulesAndCategoriesForCoordinator(
+      snapshot.modules,
+      snapshot.categories,
+      membership.department_id,
+      assignedCategoryIds || []
+    );
+  }
+  if (membership.role === "department_admin" && membership.department_id) {
     return filterModulesAndCategoriesForDepartment(
       snapshot.modules,
       snapshot.categories,
@@ -109,11 +116,11 @@ export function filterSnapshotForMembership(
   return snapshot;
 }
 
-/** Checks whether the membership is allowed to access a category's parent module. */
+/** Checks whether the membership is allowed to access a category's parent module (and assignment for coordinator). */
 export async function isCategoryAllocatedToMembership(
   client: SupabaseClient,
   category: Category,
-  membership: { role: string; department_id: string | null }
+  membership: { user_id?: string; role: string; department_id: string | null }
 ): Promise<boolean> {
   if (
     (membership.role !== "department_admin" && membership.role !== "coordinator") ||
@@ -123,8 +130,24 @@ export async function isCategoryAllocatedToMembership(
   }
   const snapshot = await loadCustomModulesSnapshot(client);
   const mod = snapshot.modules.find((m) => m.code === category.module);
-  if (!mod) return true;
-  return isModuleVisibleToDepartment(mod, membership.department_id);
+  if (mod && !isModuleVisibleToDepartment(mod, membership.department_id)) {
+    return false;
+  }
+  if (membership.role === "coordinator") {
+    if (category.scope !== "verified-department-and-category-assignment") {
+      return false;
+    }
+    if (membership.user_id) {
+      const { data } = await client
+        .from("nirf_assignments")
+        .select("category_id")
+        .eq("user_id", membership.user_id)
+        .eq("category_id", category.id)
+        .maybeSingle();
+      return Boolean(data);
+    }
+  }
+  return true;
 }
 
 export async function resolveCategoryMetadata(

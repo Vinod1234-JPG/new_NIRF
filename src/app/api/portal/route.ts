@@ -80,7 +80,18 @@ export async function GET(request: Request) {
         (config.data || []) as Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
       );
 
-      const scopedSnapshot = filterSnapshotForMembership(customSnapshot, membership);
+      const assignedIds =
+        membership.role === "coordinator"
+          ? ((assignments.data || []) as Array<{ user_id: string; category_id: string }>)
+              .filter((a) => a.user_id === membership.user_id)
+              .map((a) => a.category_id)
+          : undefined;
+
+      const scopedSnapshot = filterSnapshotForMembership(
+        customSnapshot,
+        membership,
+        assignedIds
+      );
 
       return NextResponse.json({
         departments: departments.data,
@@ -318,6 +329,90 @@ export async function POST(request: Request) {
         );
       }
       return NextResponse.json({ data: result.data });
+    }
+
+    if (body.action === "assignment.sync") {
+      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+        return fail("You are not permitted to manage coordinator assignments.", 403);
+      }
+      const adminClient = getAdminSupabaseClient();
+      if (!adminClient) {
+        return fail("SUPABASE_SERVICE_ROLE_KEY is required to sync assignments.", 503);
+      }
+      const targetUserId = String(body.data?.user_id || "").trim();
+      const rawCatIds = Array.isArray(body.data?.category_ids)
+        ? body.data.category_ids
+        : [];
+      if (!uuid.safeParse(targetUserId).success) {
+        return fail("Select a valid coordinator.");
+      }
+
+      const { data: targetMember } = await adminClient
+        .from("nirf_memberships")
+        .select("user_id,role,department_id")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      if (!targetMember || targetMember.role !== "coordinator") {
+        return fail("Target account is not a coordinator.", 404);
+      }
+      if (
+        membership.role === "department_admin" &&
+        targetMember.department_id !== membership.department_id
+      ) {
+        return fail("Cross-department assignment denied.", 403);
+      }
+
+      const snapshot = await loadCustomModulesSnapshot(adminClient);
+      const deptVisible = filterSnapshotForMembership(snapshot, {
+        role: "department_admin",
+        department_id: targetMember.department_id,
+      });
+      const allowedDeptCatIds = new Set(
+        deptVisible.categories
+          .filter((c) => c.scope === "verified-department-and-category-assignment")
+          .map((c) => c.id)
+      );
+
+      const cleanCatIds = Array.from(
+        new Set(
+          rawCatIds
+            .map((id: unknown) => String(id || "").trim())
+            .filter((id: string) => allowedDeptCatIds.has(id))
+        )
+      ) as string[];
+
+      const { error: delErr } = await adminClient
+        .from("nirf_assignments")
+        .delete()
+        .eq("user_id", targetUserId);
+      if (delErr) {
+        return fail(`Failed to clear old assignments: ${delErr.message}`, 500);
+      }
+
+      if (cleanCatIds.length > 0) {
+        const { error: insErr } = await adminClient
+          .from("nirf_assignments")
+          .insert(
+            cleanCatIds.map((catId) => ({
+              user_id: targetUserId,
+              category_id: catId,
+            }))
+          );
+        if (insErr) {
+          return fail(`Failed to save assignments: ${insErr.message}`, 500);
+        }
+      }
+
+      await adminClient.from("nirf_audit").insert({
+        actor_id: membership.user_id,
+        actor_role: membership.role,
+        department_id: targetMember.department_id,
+        action: "assignment.set",
+        after_values: { user_id: targetUserId, category_ids: cleanCatIds },
+      });
+
+      return NextResponse.json({ ok: true, assignedCount: cleanCatIds.length });
     }
 
     if (

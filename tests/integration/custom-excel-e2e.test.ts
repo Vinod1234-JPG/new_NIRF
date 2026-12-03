@@ -5,6 +5,7 @@ import {
   MAX_EXCEL_MODULES,
   deduplicateModuleCode,
   deriveExcelModuleMeta,
+  filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
   isModuleVisibleToDepartment,
   recordSchema,
@@ -225,5 +226,49 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     const strictMeView = filterModulesAndCategoriesForDepartment(strictMods, cats, "dept-me");
     expect(strictMeView.modules.map((m) => m.code)).toEqual(["RP"]);
     expect(strictMeView.categories.map((c) => c.id)).toEqual(["rp-pub"]);
+  });
+
+  it("restricts Coordinator visibility and template exports strictly to HOD-assigned worksheets", async () => {
+    const mods = [
+      { code: "PR", name: "Perception", description: "", weight: 10, filename: "pr.xlsx", count: 2, departmentIds: [] },
+      { code: "RP", name: "Research Practice", description: "", weight: 30, filename: "rp.xlsx", count: 2, departmentIds: [] },
+      { code: "TLR", name: "Teaching Learning", description: "", weight: 30, filename: "tlr.xlsx", count: 1, departmentIds: [] },
+    ];
+    const cats = [
+      { id: "pr-survey", module: "PR", name: "Survey Readiness Evidence", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [{ key: "A", label: "Evidence", type: "text", options: [], computed: false, department: false }], capacity: 500, headerRow: 1 },
+      { id: "pr-employer", module: "PR", name: "Employer Contacts", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+      { id: "rp-retract", module: "RP", name: "Retractions", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+      { id: "rp-pub", module: "RP", name: "Publications PU", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+      { id: "tlr-fac", module: "TLR", name: "Faculty Master", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+    ];
+
+    const coordView = filterModulesAndCategoriesForCoordinator(mods, cats, "dept-cse", [
+      "pr-survey",
+      "rp-retract",
+    ]);
+    expect(coordView.modules.map((m) => m.code)).toEqual(["PR", "RP"]);
+    expect(coordView.categories.map((c) => c.id)).toEqual(["pr-survey", "rp-retract"]);
+
+    // Template download for Coordinator must strip unassigned worksheets
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet("Survey Readiness Evidence").getRow(1).values = ["Evidence"];
+    wb.addWorksheet("Employer Contacts").getRow(1).values = ["Secret Contact"];
+    const tplBuf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const assignedCats = coordView.categories.filter((c) => c.module === "PR");
+    const exportedBuf = await ExcelEngine.exportFromOfficialTemplate(
+      tplBuf,
+      "PR",
+      { "pr-survey": [{ A: "Accreditation PDF" }] },
+      assignedCats,
+      { restrictToProvidedCategories: true }
+    );
+    const outWb = new ExcelJS.Workbook();
+    // @ts-expect-error - Buffer compatibility in ExcelJS
+    await outWb.xlsx.load(exportedBuf);
+    expect(outWb.worksheets.map((w) => w.name)).toEqual(["Survey Readiness Evidence"]);
+    expect(outWb.getWorksheet("Survey Readiness Evidence")!.getRow(2).getCell(1).value).toBe(
+      "Accreditation PDF"
+    );
   });
 });

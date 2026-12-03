@@ -65,6 +65,25 @@ export function filterModulesAndCategoriesForDepartment(
   const visibleCategories = cats.filter((c) => allowedCodes.has(c.module));
   return { modules: visibleModules, categories: visibleCategories };
 }
+
+/** Filters modules and categories strictly to worksheets assigned to a coordinator within their department. */
+export function filterModulesAndCategoriesForCoordinator(
+  mods: PortalModule[],
+  cats: Category[],
+  departmentId: string | null | undefined,
+  assignedCategoryIds: string[]
+): { modules: PortalModule[]; categories: Category[] } {
+  const deptScoped = filterModulesAndCategoriesForDepartment(mods, cats, departmentId);
+  const assignedSet = new Set(assignedCategoryIds);
+  const visibleCategories = deptScoped.categories.filter(
+    (c) =>
+      c.scope === "verified-department-and-category-assignment" &&
+      assignedSet.has(c.id)
+  );
+  const activeCodes = new Set(visibleCategories.map((c) => c.module));
+  const visibleModules = deptScoped.modules.filter((m) => activeCodes.has(m.code));
+  return { modules: visibleModules, categories: visibleCategories };
+}
 export const MAX_EXCEL_MODULES = 100;
 const GENERIC_EXCEL_TOKENS = new Set([
   "NIRF",

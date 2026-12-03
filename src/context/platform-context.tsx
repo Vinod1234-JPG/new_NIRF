@@ -15,6 +15,7 @@ import {
   Role,
   PortalModule,
   Category,
+  filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
 } from "@/features/portal/model";
 import {
@@ -353,12 +354,26 @@ export function PlatformProvider({
       ? member.department_id
       : null;
 
+  const myAssignedIds =
+    member?.role === "coordinator"
+      ? assignments
+          .filter((a) => a.user_id === member.user_id)
+          .map((a) => a.category_id)
+      : [];
+
   const { modules: visibleModules, categories: visibleCategories } =
-    filterModulesAndCategoriesForDepartment(
-      dynamicModules,
-      dynamicCategories,
-      scopedModuleDeptId
-    );
+    member?.role === "coordinator"
+      ? filterModulesAndCategoriesForCoordinator(
+          dynamicModules,
+          dynamicCategories,
+          scopedModuleDeptId,
+          myAssignedIds
+        )
+      : filterModulesAndCategoriesForDepartment(
+          dynamicModules,
+          dynamicCategories,
+          scopedModuleDeptId
+        );
 
   const visibleCategoryIds = new Set(visibleCategories.map((c) => c.id));
   const scopedOverview = scopedModuleDeptId

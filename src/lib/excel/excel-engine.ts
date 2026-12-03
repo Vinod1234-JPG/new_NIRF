@@ -837,7 +837,8 @@ export class ExcelEngine {
     templateBuffer: Buffer | ArrayBuffer,
     moduleCode: string,
     scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {},
-    customCategories?: Category[]
+    customCategories?: Category[],
+    options?: { restrictToProvidedCategories?: boolean }
   ): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
@@ -845,6 +846,18 @@ export class ExcelEngine {
 
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
     const modCategories = pool.filter((c) => c.module === moduleCode);
+
+    if (options?.restrictToProvidedCategories) {
+      const allowedNames = new Set(
+        modCategories.map((c) => c.name.trim().toLowerCase())
+      );
+      const toRemove = workbook.worksheets.filter(
+        (ws) => !allowedNames.has(ws.name.trim().toLowerCase())
+      );
+      for (const ws of toRemove) {
+        workbook.removeWorksheet(ws.id);
+      }
+    }
 
     for (const cat of modCategories) {
       if (cat.view === "guidance" || cat.view === "analytics") continue;

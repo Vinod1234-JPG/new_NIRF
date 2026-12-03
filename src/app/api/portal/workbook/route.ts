@@ -58,6 +58,39 @@ export async function POST(request: Request) {
       );
     }
 
+    let coordinatorAssignedIds: string[] = [];
+    if (membership.role === "coordinator") {
+      const assignRes = await client
+        .from("nirf_assignments")
+        .select("category_id")
+        .eq("user_id", membership.user_id);
+      coordinatorAssignedIds = (assignRes.data || []).map((a) => a.category_id);
+
+      const hasAssignedInModule = activeCategories.some(
+        (c) =>
+          c.module === mod.code &&
+          c.scope === "verified-department-and-category-assignment" &&
+          coordinatorAssignedIds.includes(c.id)
+      );
+      if (!hasAssignedInModule) {
+        return NextResponse.json(
+          { error: "No worksheets in this module are assigned to your coordinator account." },
+          { status: 403 }
+        );
+      }
+      if (category && !coordinatorAssignedIds.includes(category.id)) {
+        return NextResponse.json(
+          { error: "This worksheet template is not assigned to your coordinator account." },
+          { status: 403 }
+        );
+      }
+    }
+
+    const scopedActiveCategories =
+      membership.role === "coordinator"
+        ? activeCategories.filter((c) => coordinatorAssignedIds.includes(c.id))
+        : activeCategories;
+
     if (operation === "export") {
       if (membership.role === "developer") {
         return NextResponse.json(
@@ -81,7 +114,7 @@ export async function POST(request: Request) {
         authDeptCode = deptQuery.data?.code || null;
       }
 
-      const moduleCategoryIds = activeCategories
+      const moduleCategoryIds = scopedActiveCategories
         .filter((c) => c.module === mod.code)
         .map((c) => c.id);
 
@@ -147,14 +180,15 @@ export async function POST(request: Request) {
             templateBuffer,
             mod.code,
             scopedRecordsByCategory,
-            activeCategories
+            scopedActiveCategories,
+            { restrictToProvidedCategories: membership.role === "coordinator" }
           )
         : await ExcelEngine.generateCleanTemplateWorkbook(
             mod.code,
             scopedRecordsByCategory,
             authDeptCode,
             activeModules,
-            activeCategories
+            scopedActiveCategories
           );
 
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
