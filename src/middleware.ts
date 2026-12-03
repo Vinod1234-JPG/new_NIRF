@@ -17,7 +17,6 @@ export async function middleware(request: NextRequest) {
   }
 
   const roleRoutes: Array<{ prefix: string; login: string }> = [
-    { prefix: "/developer", login: "/developer/login" },
     { prefix: "/super-admin", login: "/super-admin/login" },
     { prefix: "/dean", login: "/dean/login" },
     { prefix: "/department-admin", login: "/department-admin/login" },

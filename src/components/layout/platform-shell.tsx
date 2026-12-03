@@ -71,15 +71,16 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (isAuthPage) {
+  const role = member?.role;
+  const isDeveloperLoginGate = pathname === "/developer" && role !== "developer";
+
+  if (isAuthPage || isDeveloperLoginGate) {
     return (
       <main id="main-content" className="min-h-screen bg-canvas text-text-primary">
         {children}
       </main>
     );
   }
-
-  const role = member?.role;
 
   const navPortals = (
     [
@@ -111,7 +112,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         name: "Developer Console",
         href: "/developer",
         icon: "code",
-        visible: !role || role === "developer",
+        visible: role === "developer",
       },
     ] satisfies Array<{
       name: string;

@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   ArrowRight,
   Building2,
-  Database,
   GraduationCap,
   ShieldCheck,
   Users,
@@ -54,14 +53,6 @@ const ROLES: Role[] = [
     href: "/coordinator/login",
     workspaceHref: "/coordinator",
   },
-  {
-    title: "Developer Console",
-    badge: "Configuration Role",
-    icon: Database,
-    desc: "36-category schema definitions, 2,282 formula registry, theme presets, and technical audit history.",
-    href: "/developer/login",
-    workspaceHref: "/developer",
-  },
 ];
 
 export function RolePortals() {
@@ -72,7 +63,7 @@ export function RolePortals() {
         index="02"
         eyebrow="Role portals"
         title="Choose your workspace"
-        lede="Five dedicated portals, each scoped to exactly what that role is permitted to see and change."
+        lede="Four dedicated portals, each scoped to exactly what that role is permitted to see and change."
         aside={
           <Link href="/auth/login" className={cn(styles.textLink, "text-sm inline-flex items-center gap-1")}>
             Role login selector <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

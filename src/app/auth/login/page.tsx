@@ -52,12 +52,6 @@ const ROLES: RoleOption[] = [
     icon: "cal",
     dashboardPath: "/coordinator",
   },
-  {
-    role: "developer",
-    label: "Developer",
-    icon: "code",
-    dashboardPath: "/developer",
-  },
 ];
 
 export default function InstitutionalAccessPage() {

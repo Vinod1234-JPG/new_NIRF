@@ -11,6 +11,7 @@ import {
 } from "./configuration-store";
 import { PortalIcon, type PortalIconName } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { RoleLoginCard } from "@/components/auth/role-login-card";
 
 interface FormulaRegistryRow {
   workbook: string;
@@ -217,6 +218,35 @@ export function DeveloperConsole() {
       setActiveTab(DEV_TABS[(idx + DEV_TABS.length - 1) % DEV_TABS.length].id);
     }
   };
+
+  if (sessionStatus === "loading") {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="w-full max-w-md space-y-4">
+          <NirfSkeleton className="h-10 w-3/4 mx-auto" />
+          <NirfSkeleton className="h-64 w-full rounded-[var(--r-lg)]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticatedDeveloper) {
+    return (
+      <RoleLoginCard
+        role="developer"
+        roleTitle="Developer Console Login"
+        roleBadge="Developer Portal"
+        roleDescription="Access system configuration, Excel module schema explorer, 2,282 formula registry, and theme presets."
+        dashboardPath="/developer"
+        features={[
+          "Dynamic Excel module schema, field & table explorer",
+          "2,282 formula registry & circular defect inspector",
+          "Theme presets, branding & configuration diff/rollback",
+          "Developer-scoped audit history (isolated from institutional logins)",
+        ]}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
