@@ -402,4 +402,57 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(validation.addedCount).toBe(1);
     expect(validation.sheetResults[0]?.previewRows[0]?.values.C).toBe("Offer Letter");
   });
+
+  it("strips unselected worksheets and pre-existing source data rows on blank Coordinator template download", async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet("Read Me").getRow(1).values = ["Instructions"];
+
+    const employer = wb.addWorksheet("Employer Professional Contacts");
+    employer.mergeCells("A1:D1");
+    employer.getCell("A1").value = "EMPLOYER & PROFESSIONAL CONTACTS";
+    employer.getRow(4).values = ["Contact ID", "Organisation", "Name", "Total"];
+    employer.getRow(5).values = ["vinay@tejaspro.com", "TejasPro", "Vinay", { formula: "COUNTA(A5:C5)" }];
+    employer.getRow(6).values = ["coo@ethnotech.in", "Ethnotech", "Harsha", 1];
+
+    const pub = wb.addWorksheet("Publications PU");
+    pub.getRow(4).values = ["Sl. No.", "Department", "Publication Title"];
+    pub.getRow(5).values = [1, "CSE", "Existing Confidential Paper"];
+
+    const tplBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(tplBuf, {
+      moduleCode: "PR",
+      moduleName: "Perception",
+      weight: 10,
+      scope: "verified-department-and-category-assignment",
+      filename: "PR.xlsx",
+    });
+
+    const pubOnly = parsed.categories.filter((c) => c.name === "Publications PU");
+    expect(pubOnly).toHaveLength(1);
+
+    const exportedBuf = await ExcelEngine.exportFromOfficialTemplate(
+      tplBuf,
+      "PR",
+      {},
+      pubOnly,
+      {
+        restrictToProvidedCategories: true,
+        clearExistingDataRows: true,
+      }
+    );
+
+    const outWb = new ExcelJS.Workbook();
+    // @ts-expect-error - Buffer compatibility in ExcelJS
+    await outWb.xlsx.load(exportedBuf);
+
+    // Strictly exports the single selected worksheet — no Read Me or Employer Contacts
+    expect(outWb.worksheets.map((w) => w.name)).toEqual(["Publications PU"]);
+    const outSheet = outWb.getWorksheet("Publications PU")!;
+    // Header row preserved
+    expect(outSheet.getRow(4).getCell(3).value).toBe("Publication Title");
+    // Pre-existing row data stripped clean (template only, zero pre-filled details)
+    expect(outSheet.getRow(5).getCell(1).value).toBeNull();
+    expect(outSheet.getRow(5).getCell(2).value).toBeNull();
+    expect(outSheet.getRow(5).getCell(3).value).toBeNull();
+  });
 });

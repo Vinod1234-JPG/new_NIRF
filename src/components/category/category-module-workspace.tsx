@@ -496,7 +496,11 @@ export function CategoryModuleWorkspace({
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error || "Export denied or unavailable.");
       }
-      const downloadFilename = moduleMeta?.filename || `${effectiveModuleCode}.xlsx`;
+      const safeSheetSlug = activeCategory.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
+      const deptPrefix = member.department_id
+        ? departments.find((d) => d.id === member.department_id)?.code
+        : "";
+      const downloadFilename = `${deptPrefix ? `${deptPrefix}_` : ""}${safeSheetSlug}_Template.xlsx`;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -506,7 +510,10 @@ export function CategoryModuleWorkspace({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setActionBanner({
         tone: "success",
-        text: `Generated authorized exact-template export (${downloadFilename}).`,
+        text:
+          member.role === "coordinator"
+            ? `Downloaded blank template for "${activeCategory.name}" (${downloadFilename}).`
+            : `Generated authorized exact-template export for "${activeCategory.name}" (${downloadFilename}).`,
       });
     } catch (err) {
       setActionBanner({
@@ -630,7 +637,13 @@ export function CategoryModuleWorkspace({
             className="nirf-btn nirf-btn-secondary text-xs"
           >
             <PortalIcon name="dl" />
-            <span>{exportBusy ? "Generating..." : "Export Original Template"}</span>
+            <span>
+              {exportBusy
+                ? "Generating..."
+                : member?.role === "coordinator"
+                ? "Download Sheet Template"
+                : "Export Original Template"}
+            </span>
           </button>
 
           {userCanWriteAnyInModule && (

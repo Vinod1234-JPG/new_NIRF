@@ -114,34 +114,39 @@ export async function POST(request: Request) {
         authDeptCode = deptQuery.data?.code || null;
       }
 
-      const moduleCategoryIds = scopedActiveCategories
-        .filter((c) => c.module === mod.code)
-        .map((c) => c.id);
+      const exportCategories = category
+        ? [category]
+        : scopedActiveCategories.filter((c) => c.module === mod.code);
+      const moduleCategoryIds = exportCategories.map((c) => c.id);
 
-      let recordsQuery = client
-        .from("nirf_records")
-        .select("category_id,values")
-        .in("category_id", moduleCategoryIds)
-        .is("deleted_at", null)
-        .order("updated_at", { ascending: true });
-
-      if (cycleId) {
-        recordsQuery = recordsQuery.eq("cycle_id", cycleId);
-      }
-      if (effectiveDeptId) {
-        recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
-      }
-
-      const recordsRes = await recordsQuery;
+      const isCoordinatorTemplateOnly = membership.role === "coordinator";
       const scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {};
-      for (const row of recordsRes.data || []) {
-        if (!scopedRecordsByCategory[row.category_id]) {
-          scopedRecordsByCategory[row.category_id] = [];
+
+      if (!isCoordinatorTemplateOnly && moduleCategoryIds.length > 0) {
+        let recordsQuery = client
+          .from("nirf_records")
+          .select("category_id,values")
+          .in("category_id", moduleCategoryIds)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: true });
+
+        if (cycleId) {
+          recordsQuery = recordsQuery.eq("cycle_id", cycleId);
         }
-        if (row.values && typeof row.values === "object") {
-          scopedRecordsByCategory[row.category_id].push(
-            row.values as Record<string, string | number>
-          );
+        if (effectiveDeptId) {
+          recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
+        }
+
+        const recordsRes = await recordsQuery;
+        for (const row of recordsRes.data || []) {
+          if (!scopedRecordsByCategory[row.category_id]) {
+            scopedRecordsByCategory[row.category_id] = [];
+          }
+          if (row.values && typeof row.values === "object") {
+            scopedRecordsByCategory[row.category_id].push(
+              row.values as Record<string, string | number>
+            );
+          }
         }
       }
 
@@ -180,15 +185,18 @@ export async function POST(request: Request) {
             templateBuffer,
             mod.code,
             scopedRecordsByCategory,
-            scopedActiveCategories,
-            { restrictToProvidedCategories: membership.role === "coordinator" }
+            exportCategories,
+            {
+              restrictToProvidedCategories: Boolean(category) || isCoordinatorTemplateOnly,
+              clearExistingDataRows: true,
+            }
           )
         : await ExcelEngine.generateCleanTemplateWorkbook(
             mod.code,
             scopedRecordsByCategory,
             authDeptCode,
             activeModules,
-            scopedActiveCategories
+            exportCategories
           );
 
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -208,7 +216,10 @@ export async function POST(request: Request) {
         }
       }
 
-      const downloadName = authDeptCode ? `${authDeptCode}_${mod.filename}` : mod.filename;
+      const safeCatSlug = category
+        ? `${category.name.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Template.xlsx`
+        : mod.filename;
+      const downloadName = authDeptCode ? `${authDeptCode}_${safeCatSlug}` : safeCatSlug;
 
       return new NextResponse(new Uint8Array(outputBuffer), {
         status: 200,

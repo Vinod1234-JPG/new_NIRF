@@ -822,7 +822,10 @@ export class ExcelEngine {
     moduleCode: string,
     scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {},
     customCategories?: Category[],
-    options?: { restrictToProvidedCategories?: boolean }
+    options?: {
+      restrictToProvidedCategories?: boolean;
+      clearExistingDataRows?: boolean;
+    }
   ): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
@@ -831,15 +834,47 @@ export class ExcelEngine {
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
     const modCategories = pool.filter((c) => c.module === moduleCode);
 
-    if (options?.restrictToProvidedCategories) {
-      const allowedNames = new Set(
-        modCategories.map((c) => c.name.trim().toLowerCase())
-      );
+    if (options?.restrictToProvidedCategories && modCategories.length > 0) {
+      const allowedNames = new Set<string>();
+      for (const c of modCategories) {
+        const lower = c.name.trim().toLowerCase();
+        allowedNames.add(lower);
+        allowedNames.add(lower.slice(0, 31));
+      }
       const toRemove = workbook.worksheets.filter(
         (ws) => !allowedNames.has(ws.name.trim().toLowerCase())
       );
-      for (const ws of toRemove) {
-        workbook.removeWorksheet(ws.id);
+      if (toRemove.length < workbook.worksheets.length) {
+        for (const ws of toRemove) {
+          workbook.removeWorksheet(ws.id);
+        }
+      }
+    }
+
+    if (options?.clearExistingDataRows) {
+      const catBySheetName = new Map<string, Category>();
+      for (const c of modCategories) {
+        const lower = c.name.trim().toLowerCase();
+        catBySheetName.set(lower, c);
+        catBySheetName.set(lower.slice(0, 31), c);
+      }
+      for (const ws of workbook.worksheets) {
+        const catMeta = catBySheetName.get(ws.name.trim().toLowerCase());
+        if (!catMeta || catMeta.view === "guidance" || catMeta.view === "analytics") continue;
+        const dataStartRow = (catMeta.headerRow ?? 4) + 1;
+        ws.eachRow((row, rowNumber) => {
+          if (rowNumber < dataStartRow) return;
+          row.eachCell((cell) => {
+            if (
+              cell.value &&
+              typeof cell.value === "object" &&
+              ("formula" in cell.value || "sharedFormula" in cell.value)
+            ) {
+              return;
+            }
+            cell.value = null;
+          });
+        });
       }
     }
 
@@ -848,9 +883,11 @@ export class ExcelEngine {
       const rows = scopedRecordsByCategory[cat.id] || [];
       if (rows.length === 0) continue;
 
-      const ws = workbook.worksheets.find(
-        (w) => w.name.trim().toLowerCase() === cat.name.trim().toLowerCase()
-      );
+      const catLower = cat.name.trim().toLowerCase();
+      const ws = workbook.worksheets.find((w) => {
+        const wsLower = w.name.trim().toLowerCase();
+        return wsLower === catLower || wsLower === catLower.slice(0, 31);
+      });
       if (!ws) continue;
 
       let rowIdx = (cat.headerRow ?? 4) + 1;
