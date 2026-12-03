@@ -1115,13 +1115,17 @@ export class ExcelEngine {
         let dateHits = 0;
         let totalSamples = 0;
         let hasFormula = false;
+        let isPercentCol = false;
 
         const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 20);
         for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
           const sCell = ws.getRow(sr).getCell(c);
           const sv = sCell.value;
-          if (sv && typeof sv === "object" && "formula" in sv) {
+          if (sv && typeof sv === "object" && ("formula" in sv || "sharedFormula" in sv)) {
             hasFormula = true;
+          }
+          if (typeof sCell.numFmt === "string" && sCell.numFmt.includes("%")) {
+            isPercentCol = true;
           }
           const stext = extractRawCellText(sCell);
           if (!stext) continue;
@@ -1137,6 +1141,14 @@ export class ExcelEngine {
         if (!rawLabel && !hasColumnValues) continue;
         const colKey = indexToColumnLetters(c);
         const label = (rawLabel || `Column ${colKey}`).slice(0, 140);
+        if (/%|percentage/i.test(label)) {
+          isPercentCol = true;
+        }
+
+        const isNonNumericLabel =
+          /\b(id|code|usn|year|ay|period|programme|program|name|title|doi|url|link|email|phone|remark|remarks|status|level|type|mode)\b/i.test(
+            label
+          );
 
         let type: "text" | "number" | "date" | "select" = "text";
         if (
@@ -1145,11 +1157,12 @@ export class ExcelEngine {
         ) {
           type = "date";
         } else if (
-          (totalSamples > 0 && numHits === totalSamples) ||
-          (/^(count|total|intake|enrolled|students|faculty|salary|ctc|amount|expenditure|years|experience|marks|score|weightage)\b/i.test(
-            label
-          ) &&
-            totalSamples === 0)
+          !isNonNumericLabel &&
+          ((totalSamples > 0 && numHits === totalSamples) ||
+            (/^(count|total|intake|enrolled|students|faculty|salary|ctc|amount|expenditure|years|experience|marks|score|weightage)\b/i.test(
+              label
+            ) &&
+              totalSamples === 0))
         ) {
           type = "number";
         }
@@ -1174,8 +1187,9 @@ export class ExcelEngine {
           label,
           type,
           options: [],
-          computed: hasFormula && totalSamples > 0 && !rawLabel.toLowerCase().includes("id"),
+          computed: hasFormula && !rawLabel.toLowerCase().includes("id"),
           department: isDeptCol,
+          ...(isPercentCol ? { isPercent: true } : {}),
         });
       }
 
@@ -1205,10 +1219,16 @@ export class ExcelEngine {
           const cv = cell.value;
           if (cv && typeof cv === "object" && ("formula" in cv || "sharedFormula" in cv)) {
             formulaCount++;
-            const rawExpr =
+            let rawExpr =
               "formula" in cv && typeof cv.formula === "string"
                 ? cv.formula.trim()
                 : "";
+            if (!rawExpr && "sharedFormula" in cv && typeof cv.sharedFormula === "string") {
+              const masterVal = ws.getCell(cv.sharedFormula).value;
+              if (masterVal && typeof masterVal === "object" && "formula" in masterVal && typeof masterVal.formula === "string") {
+                rawExpr = masterVal.formula.trim();
+              }
+            }
             if (!rawExpr || formulaSpecs.length >= 100) return;
 
             const colKey = indexToColumnLetters(colIdx);
@@ -1236,6 +1256,11 @@ export class ExcelEngine {
               (colA && !colA.startsWith("=") ? colA : "") ||
               headerLabel ||
               cell.address;
+            const isPercentCell = Boolean(
+              fieldMeta?.isPercent ||
+                (typeof cell.numFmt === "string" && cell.numFmt.includes("%")) ||
+                /%|percentage/i.test(label)
+            );
 
             formulaSpecs.push({
               cell: cell.address,
@@ -1243,7 +1268,12 @@ export class ExcelEngine {
               expression: rawExpr.startsWith("=") ? rawExpr.slice(1) : rawExpr,
               label: label.slice(0, 120),
               fieldKey: isDataRowComputed ? colKey : undefined,
-              rowIndex: isDataRowComputed ? rowIdx : undefined,
+              rowIndex: isDataRowComputed
+                ? ("sharedFormula" in cv && typeof cv.sharedFormula === "string"
+                    ? Number(ws.getCell(cv.sharedFormula).row) || rowIdx
+                    : rowIdx)
+                : undefined,
+              ...(isPercentCell ? { isPercent: true } : {}),
             });
           }
         });

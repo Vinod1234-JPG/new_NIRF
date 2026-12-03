@@ -5,12 +5,14 @@ import {
   filterModulesAndCategoriesForDepartment,
   filterOverviewByVisibleCategories,
   recordSchema,
+  sortRecordsSequentially,
 } from "@/features/portal/model";
 import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
   getAdminSupabaseClient,
+  hydrateMissingFormulaSpecs,
   isCategoryAllocatedToMembership,
   loadCustomModulesSnapshot,
   resolveCategoryMetadata,
@@ -84,7 +86,7 @@ export async function GET(request: Request) {
         (config.data || []) as Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
       );
 
-      const customSnapshot = extracted.foundCustom
+      const rawSnapshot = extracted.foundCustom
         ? { modules: extracted.modules, categories: extracted.categories }
         : await loadCustomModulesSnapshot(client);
 
@@ -94,6 +96,20 @@ export async function GET(request: Request) {
               .filter((a) => a.user_id === membership.user_id)
               .map((a) => a.category_id)
           : undefined;
+
+      const preFiltered = filterSnapshotForMembership(
+        rawSnapshot,
+        membership,
+        assignedIds
+      );
+      const customSnapshot = preFiltered.categories.some((c) => c.formulaSpecs === undefined)
+        ? await hydrateMissingFormulaSpecs(
+            getAdminSupabaseClient(),
+            membership.user_id,
+            rawSnapshot,
+            preFiltered.modules.map((m) => m.code)
+          )
+        : rawSnapshot;
 
       const scopedSnapshot = filterSnapshotForMembership(
         customSnapshot,
@@ -207,18 +223,37 @@ export async function GET(request: Request) {
       if (targetCatIds.length > 0) {
         let recQuery = client
           .from("nirf_records")
-          .select("category_id,values")
+          .select("id,category_id,values,source_row,created_at")
           .in("category_id", targetCatIds)
           .is("deleted_at", null)
-          .order("updated_at", { ascending: true })
+          .order("created_at", { ascending: true })
           .limit(2000);
         if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
         if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
         const recRes = await recQuery;
+        const grouped: Record<
+          string,
+          Array<{ id: string; values: Record<string, string | number>; source_row: number | null; created_at?: string }>
+        > = {};
         for (const r of recRes.data || []) {
-          if (!recordsByCat[r.category_id]) recordsByCat[r.category_id] = [];
+          if (!grouped[r.category_id]) grouped[r.category_id] = [];
           if (r.values && typeof r.values === "object") {
-            recordsByCat[r.category_id].push(r.values as Record<string, string | number>);
+            grouped[r.category_id].push(
+              r as {
+                id: string;
+                values: Record<string, string | number>;
+                source_row: number | null;
+                created_at?: string;
+              }
+            );
+          }
+        }
+        for (const cat of adminDeptScoped.categories) {
+          const rows = grouped[cat.id];
+          if (rows && rows.length > 0) {
+            recordsByCat[cat.id] = sortRecordsSequentially(rows, cat.fields).map(
+              (r) => r.values
+            );
           }
         }
       }
@@ -267,11 +302,29 @@ export async function GET(request: Request) {
           "%" + search.replace(/[%_]/g, "") + "%"
         );
       const result = await query
-        .order("updated_at", { ascending: false })
-        .range(page * 20, page * 20 + 19);
-      return result.error
-        ? fail("Records could not be loaded.", 503)
-        : NextResponse.json({ data: result.data, total: result.count });
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(2000);
+      if (result.error) {
+        return fail("Records could not be loaded.", 503);
+      }
+      const rawRows = (result.data || []) as Array<{
+        id: string;
+        category_id: string;
+        cycle_id: string;
+        department_id: string | null;
+        values: Record<string, string | number>;
+        revision: number;
+        updated_at: string;
+        source_row: number | null;
+        created_at?: string;
+      }>;
+      const sortedRows = sortRecordsSequentially(rawRows, resolvedCategory.fields);
+      const pageRows = sortedRows.slice(page * 20, page * 20 + 20);
+      return NextResponse.json({
+        data: pageRows,
+        total: Math.max(result.count || 0, sortedRows.length),
+      });
     }
 
     if (action === "audit") {

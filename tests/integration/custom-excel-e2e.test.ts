@@ -13,8 +13,12 @@ import {
   recordSchema,
   sortCategoriesOrderWise,
   sortModulesOrderWise,
+  sortRecordsSequentially,
 } from "@/features/portal/model";
-import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
+import {
+  SafeExcelEvaluator,
+  formatFormulaDisplayValue,
+} from "@/formula-engine/excel-evaluator";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
@@ -577,5 +581,34 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(avgGrad?.value).toBe(110);
     expect(circ?.status).toBe("QUARANTINED_DEFECT");
     expect(report.quarantinedCount).toBe(1);
+  });
+
+  it("sorts scrambled batch records sequentially (1, 2, 3, ..., 78, 79) and formats Placement % (Np) & Higher Studies % (Nhs) accurately", async () => {
+    const fields = [
+      { key: "A", label: "Sl. No.", type: "text", options: [], computed: false, department: false },
+      { key: "B", label: "Department", type: "text", options: [], computed: false, department: true },
+      { key: "F", label: "Total Graduating Students (denominator)", type: "number", options: [], computed: false, department: false },
+      { key: "G", label: "Students Placed (unique headcount)", type: "number", options: [], computed: false, department: false },
+      { key: "H", label: "Placement % (Np)", type: "text", options: [], computed: true, department: false, isPercent: true },
+      { key: "I", label: "Students Selected for Higher Studies (unique headcount)", type: "number", options: [], computed: false, department: false },
+      { key: "J", label: "Higher Studies % (Nhs)", type: "text", options: [], computed: true, department: false, isPercent: true },
+    ];
+
+    const scrambled = [
+      { id: "r5", values: { A: "78", B: "CSE", F: 100, G: 50, I: 10 }, updated_at: "2026-12-03T10:00:05Z" },
+      { id: "r2", values: { A: "2", B: "CSE", F: 136, G: 32, I: 18 }, updated_at: "2026-12-03T10:00:02Z" },
+      { id: "r4", values: { A: "76", B: "CSE", F: 100, G: 40, I: 5 }, updated_at: "2026-12-03T10:00:04Z" },
+      { id: "r1", values: { A: "1", B: "CSE", F: 203, G: 87, I: 15 }, updated_at: "2026-12-03T10:00:01Z" },
+      { id: "r3", values: { A: "3", B: "CSE", F: 136, G: 19, I: 1 }, updated_at: "2026-12-03T10:00:03Z" },
+    ];
+
+    const ordered = sortRecordsSequentially(scrambled, fields);
+    expect(ordered.map((r) => r.values.A)).toEqual(["1", "2", "3", "76", "78"]);
+
+    // Verify percentage calculation on both `=G5/F5` (0.00% format) and `=G5/F5*100`
+    const npRaw = SafeExcelEvaluator.evaluateRowFormula("G5/F5", ordered[0].values, 5);
+    const nhsRaw = SafeExcelEvaluator.evaluateRowFormula("I5/F5*100", ordered[0].values, 5);
+    expect(formatFormulaDisplayValue(npRaw, { isPercent: true, expression: "G5/F5", label: "Placement % (Np)" })).toBe("42.86%");
+    expect(formatFormulaDisplayValue(nhsRaw, { isPercent: true, expression: "I5/F5*100", label: "Higher Studies % (Nhs)" })).toBe("7.39%");
   });
 });

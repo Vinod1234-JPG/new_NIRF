@@ -3,7 +3,12 @@ import fs from "fs";
 import path from "path";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { canWrite, isModuleVisibleToDepartment, recordSchema } from "@/features/portal/model";
+import {
+  canWrite,
+  isModuleVisibleToDepartment,
+  recordSchema,
+  sortRecordsSequentially,
+} from "@/features/portal/model";
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
@@ -122,13 +127,17 @@ export async function POST(request: Request) {
       const isCoordinatorTemplateOnly = membership.role === "coordinator";
       const scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {};
 
+      const rawRowsByCategory: Record<
+        string,
+        Array<{ values: Record<string, string | number>; updated_at?: string }>
+      > = {};
       if (!isCoordinatorTemplateOnly && moduleCategoryIds.length > 0) {
         let recordsQuery = client
           .from("nirf_records")
-          .select("category_id,values")
+          .select("id,category_id,values,source_row,created_at,updated_at")
           .in("category_id", moduleCategoryIds)
           .is("deleted_at", null)
-          .order("updated_at", { ascending: true });
+          .order("created_at", { ascending: true });
 
         if (cycleId) {
           recordsQuery = recordsQuery.eq("cycle_id", cycleId);
@@ -139,14 +148,22 @@ export async function POST(request: Request) {
 
         const recordsRes = await recordsQuery;
         for (const row of recordsRes.data || []) {
-          if (!scopedRecordsByCategory[row.category_id]) {
-            scopedRecordsByCategory[row.category_id] = [];
+          if (!rawRowsByCategory[row.category_id]) {
+            rawRowsByCategory[row.category_id] = [];
           }
           if (row.values && typeof row.values === "object") {
-            scopedRecordsByCategory[row.category_id].push(
-              row.values as Record<string, string | number>
+            rawRowsByCategory[row.category_id].push(
+              row as { values: Record<string, string | number>; updated_at?: string }
             );
           }
+        }
+        for (const cat of exportCategories) {
+          const catRows = rawRowsByCategory[cat.id];
+          if (!catRows || catRows.length === 0) continue;
+          scopedRecordsByCategory[cat.id] = sortRecordsSequentially(
+            catRows,
+            cat.fields
+          ).map((r) => r.values);
         }
       }
 

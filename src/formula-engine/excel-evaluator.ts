@@ -95,11 +95,28 @@ function toNumeric(v: unknown): number | null {
   return null;
 }
 
-function formatComputedValue(val: CellValue): string {
+export function formatFormulaDisplayValue(
+  val: string | number | boolean | null,
+  options?: { isPercent?: boolean; expression?: string; label?: string }
+): string {
   if (val === null || val === undefined || val === "") return "Pending Inputs";
   if (typeof val === "boolean") return val ? "Yes" : "No";
   if (typeof val === "number") {
     if (!Number.isFinite(val)) return "Pending Inputs";
+    const looksPercent = Boolean(
+      options?.isPercent || (options?.label && /%|percentage/i.test(options.label))
+    );
+    if (looksPercent) {
+      const exprHas100 = Boolean(
+        options?.expression && /\*\s*100\b|\b100\s*\*/.test(options.expression)
+      );
+      const scaled = !exprHas100 && Math.abs(val) <= 1.5 ? val * 100 : val;
+      const rounded = Math.round(scaled * 100) / 100;
+      return `${rounded.toLocaleString(undefined, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })}%`;
+    }
     if (Number.isInteger(val)) return val.toLocaleString();
     return (Math.round(val * 100) / 100).toLocaleString(undefined, {
       minimumFractionDigits: 0,
@@ -107,6 +124,10 @@ function formatComputedValue(val: CellValue): string {
     });
   }
   return String(val);
+}
+
+function formatComputedValue(val: CellValue): string {
+  return formatFormulaDisplayValue(val);
 }
 
 /**
@@ -503,7 +524,13 @@ export class SafeExcelEvaluator {
             label: spec.label || `Column ${spec.fieldKey} average`,
             expression: spec.expression,
             value: avg,
-            formattedValue: hasData ? `${formatComputedValue(avg)} (avg of ${computedVals.length})` : "Pending Inputs",
+            formattedValue: hasData
+              ? `${formatFormulaDisplayValue(avg, {
+                  isPercent: spec.isPercent,
+                  expression: spec.expression,
+                  label: spec.label,
+                })} (avg of ${computedVals.length})`
+              : "Pending Inputs",
             status: hasData ? "CALCULATED" : "PENDING_INPUTS",
           });
           continue;
@@ -520,7 +547,11 @@ export class SafeExcelEvaluator {
           formattedValue:
             evalRes.status === "QUARANTINED_DEFECT"
               ? "Quarantined (Circular Ref)"
-              : formatComputedValue(evalRes.value),
+              : formatFormulaDisplayValue(evalRes.value, {
+                  isPercent: spec.isPercent,
+                  expression: spec.expression,
+                  label: spec.label,
+                }),
           status: evalRes.status,
           error: evalRes.error,
         });

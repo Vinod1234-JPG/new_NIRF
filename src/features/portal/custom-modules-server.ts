@@ -432,3 +432,96 @@ export async function savePortalRecordServer(params: {
 
   return { data: savedRow };
 }
+
+/**
+ * Lazily hydrates missing formulaSpecs and percent/computed metadata from Supabase Storage
+ * for existing modules uploaded before formula extraction was introduced.
+ */
+export async function hydrateMissingFormulaSpecs(
+  adminClient: SupabaseClient | null,
+  userId: string,
+  snapshot: { modules: PortalModule[]; categories: Category[] },
+  targetModuleCodes?: string[]
+): Promise<{ modules: PortalModule[]; categories: Category[] }> {
+  if (!adminClient || snapshot.modules.length === 0) return snapshot;
+
+  const targetSet =
+    targetModuleCodes && targetModuleCodes.length > 0
+      ? new Set(targetModuleCodes.map((c) => c.toUpperCase()))
+      : null;
+
+  const modsNeedingHydration = snapshot.modules
+    .filter((m) => {
+      if (targetSet && !targetSet.has(m.code.toUpperCase())) return false;
+      if (!m.storageBucket || !m.storagePath) return false;
+      const modCats = snapshot.categories.filter((c) => c.module === m.code);
+      return modCats.some((c) => c.formulaSpecs === undefined);
+    })
+    .slice(0, 4);
+
+  if (modsNeedingHydration.length === 0) return snapshot;
+
+  const { ExcelEngine } = await import("@/lib/excel/excel-engine");
+  let changed = false;
+  const updatedCatsById = new Map<string, Category>();
+
+  for (const mod of modsNeedingHydration) {
+    try {
+      const { data: blob } = await adminClient.storage
+        .from(mod.storageBucket!)
+        .download(mod.storagePath!);
+      if (!blob) continue;
+      const buf = Buffer.from(await blob.arrayBuffer());
+      const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+        moduleCode: mod.code,
+        moduleName: mod.name,
+        description: mod.description,
+        weight: mod.weight,
+        scope:
+          mod.departmentIds && mod.departmentIds.length === 0
+            ? "institutional"
+            : "verified-department-and-category-assignment",
+        filename: mod.filename,
+      });
+
+      const parsedByName = new Map(
+        parsed.categories.map((pc) => [pc.name.trim().toLowerCase(), pc])
+      );
+      for (const existingCat of snapshot.categories.filter((c) => c.module === mod.code)) {
+        const match =
+          parsedByName.get(existingCat.name.trim().toLowerCase()) ||
+          parsed.categories.find((pc) => pc.id === existingCat.id);
+        const mergedFields = existingCat.fields.map((ef) => {
+          const pf = match?.fields.find((f) => f.key === ef.key);
+          if (!pf) return ef;
+          return {
+            ...ef,
+            computed: ef.computed || pf.computed,
+            isPercent: ef.isPercent || pf.isPercent,
+          };
+        });
+        updatedCatsById.set(existingCat.id, {
+          ...existingCat,
+          formulaCount: match ? match.formulaCount : existingCat.formulaCount,
+          formulaSpecs: match?.formulaSpecs || [],
+          headerRow: match?.headerRow ?? existingCat.headerRow,
+          sheetOrder: match?.sheetOrder ?? existingCat.sheetOrder,
+          fields: mergedFields,
+        });
+        changed = true;
+      }
+    } catch {
+      // Mark checked cleanly even if a historical blob could not be hydrated
+    }
+  }
+
+  if (!changed) return snapshot;
+
+  const nextCategories = snapshot.categories.map(
+    (c) => updatedCatsById.get(c.id) || c
+  );
+  await saveCustomModulesSnapshot(adminClient, userId, snapshot.modules, nextCategories).catch(
+    () => undefined
+  );
+  return { modules: snapshot.modules, categories: nextCategories };
+}

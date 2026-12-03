@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/template-update-modal";
 import {
   SafeExcelEvaluator,
+  formatFormulaDisplayValue,
   type ModuleEvaluationReport,
 } from "@/formula-engine/excel-evaluator";
 
@@ -157,7 +158,7 @@ export function CategoryModuleWorkspace({
 
   useEffect(() => {
     if (!activeCategory) return;
-    const cols = activeCategory.fields.slice(0, 6).map((f) => f.key);
+    const cols = activeCategory.fields.map((f) => f.key);
     setVisibleKeys(cols);
     setPage(0);
     setSearchQuery("");
@@ -576,26 +577,31 @@ export function CategoryModuleWorkspace({
     rec: RecordData
   ): string => {
     const raw = rec.values[field.key];
-    if (raw !== undefined && raw !== "") return String(raw);
-    if (field.computed && activeCategory?.formulaSpecs) {
-      const spec = activeCategory.formulaSpecs.find(
-        (sp) => sp.fieldKey === field.key
+    const spec = activeCategory?.formulaSpecs?.find(
+      (sp) => sp.fieldKey === field.key
+    );
+    if (raw !== undefined && raw !== "") {
+      if (typeof raw === "number" && (field.isPercent || spec?.isPercent || /%|percentage/i.test(field.label))) {
+        return formatFormulaDisplayValue(raw, {
+          isPercent: field.isPercent || spec?.isPercent,
+          expression: spec?.expression,
+          label: field.label,
+        });
+      }
+      return String(raw);
+    }
+    if (field.computed && spec) {
+      const val = SafeExcelEvaluator.evaluateRowFormula(
+        spec.expression,
+        rec.values,
+        spec.rowIndex
       );
-      if (spec) {
-        const val = SafeExcelEvaluator.evaluateRowFormula(
-          spec.expression,
-          rec.values,
-          spec.rowIndex
-        );
-        if (val !== null && val !== undefined && val !== "") {
-          return typeof val === "number"
-            ? (Math.round(val * 100) / 100).toLocaleString()
-            : typeof val === "boolean"
-            ? val
-              ? "Yes"
-              : "No"
-            : String(val);
-        }
+      if (val !== null && val !== undefined && val !== "") {
+        return formatFormulaDisplayValue(val, {
+          isPercent: field.isPercent || spec.isPercent,
+          expression: spec.expression,
+          label: field.label,
+        });
       }
     }
     return "—";
@@ -686,15 +692,14 @@ export function CategoryModuleWorkspace({
             </span>
             <span className="text-xs font-semibold text-accent-text tabular-nums">
               {moduleMeta.weight > 0 ? `Weightage: ${moduleMeta.weight}% · ` : ""}
-              {moduleCategories.length} Worksheet{moduleCategories.length === 1 ? "" : "s"} · {moduleMeta.filename}
+              {role === "coordinator"
+                ? `${moduleCategories.length} Assigned Worksheet${moduleCategories.length === 1 ? "" : "s"}`
+                : `${moduleCategories.length} Worksheet${moduleCategories.length === 1 ? "" : "s"}`}
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
             {moduleMeta.name}
           </h1>
-          <p className="text-sm text-text-muted">
-            {moduleMeta.description} Preserving original source headings, data types, validation lists, and formula mappings.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -1514,9 +1519,7 @@ export function CategoryModuleWorkspace({
                 >
                   <p className="text-text-muted font-semibold">{f.label}</p>
                   <p className="font-bold text-text-primary mt-1">
-                    {f.computed
-                      ? "Calculated · Read-Only"
-                      : String(detailRecord.values[f.key] ?? "Not recorded")}
+                    {renderCellDisplayValue(f, detailRecord)}
                   </p>
                 </div>
               ))}

@@ -12,7 +12,7 @@ export const roleDescriptions: Record<Role,string> = {
   department_admin:'Manage your department’s records, people and data coverage.',
   coordinator:'Bring your assigned categories to life with accurate, current data.',
 };
-export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean};
+export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean;isPercent?:boolean};
 export type FormulaSpec = {
   cell: string;
   sheet: string;
@@ -20,6 +20,7 @@ export type FormulaSpec = {
   label?: string;
   fieldKey?: string;
   rowIndex?: number;
+  isPercent?: boolean;
 };
 export type Category = {
   id:string;
@@ -163,6 +164,60 @@ export function filterOverviewByVisibleCategories<
       visibleIds.has(item.category_id) &&
       (!departmentId || item.department_id === departmentId)
   );
+}
+
+/**
+ * Sorts worksheet records sequentially by Sl. No. / serial column (1, 2, 3, ...),
+ * then Excel source_row / created_at ascending, matching exact workbook row order.
+ */
+export function sortRecordsSequentially<
+  T extends {
+    id?: string;
+    values: Record<string, string | number>;
+    source_row?: number | null;
+    created_at?: string;
+    updated_at?: string;
+  }
+>(records: T[], fields: Array<Pick<Field, "key" | "label">> = []): T[] {
+  const serialField = fields.find((f) =>
+    /^(sl|sr|s)\.?\s*no\.?$/i.test(f.label.trim())
+  );
+  const serialKey = serialField?.key;
+
+  const parseSerial = (row: T): { num: number | null; raw: string } => {
+    if (!serialKey) return { num: null, raw: "" };
+    const rawVal = row.values?.[serialKey];
+    if (rawVal === undefined || rawVal === null || rawVal === "") {
+      return { num: null, raw: "" };
+    }
+    const str = String(rawVal).trim();
+    if (/^\d+(\.\d+)?$/.test(str)) {
+      return { num: Number(str), raw: str };
+    }
+    return { num: null, raw: str };
+  };
+
+  return [...records].sort((a, b) => {
+    if (serialKey) {
+      const sa = parseSerial(a);
+      const sb = parseSerial(b);
+      if (sa.num !== null && sb.num !== null && sa.num !== sb.num) {
+        return sa.num - sb.num;
+      }
+      if (sa.num !== null && sb.num === null) return -1;
+      if (sa.num === null && sb.num !== null) return 1;
+      if (sa.raw && sb.raw && sa.raw !== sb.raw) {
+        return sa.raw.localeCompare(sb.raw, undefined, { numeric: true, sensitivity: "base" });
+      }
+    }
+    if (typeof a.source_row === "number" && typeof b.source_row === "number" && a.source_row !== b.source_row) {
+      return a.source_row - b.source_row;
+    }
+    const ta = a.created_at || a.updated_at || "";
+    const tb = b.created_at || b.updated_at || "";
+    if (ta && tb && ta !== tb) return ta.localeCompare(tb);
+    return (a.id || "").localeCompare(b.id || "");
+  });
 }
 export const MAX_EXCEL_MODULES = 100;
 const GENERIC_EXCEL_TOKENS = new Set([
