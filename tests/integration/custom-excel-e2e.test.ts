@@ -364,4 +364,42 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(cvScope.modules).toEqual([]);
     expect(filterOverviewByVisibleCategories(rawOverview, cvScope.categories, "dept-cv")).toEqual([]);
   });
+
+  it("handles ExcelJS richText hyperlink and uncached formula cells without crashing on .trim()", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("GPH Placement");
+    ws.getRow(1).values = ["Sl. No.", "Department", "Evidence Link", "Total"];
+    ws.getCell("A2").value = 1;
+    ws.getCell("B2").value = "DS";
+    // Hyperlink with nested richText object (cell.text is not a primitive string in ExcelJS)
+    ws.getCell("C2").value = {
+      text: { richText: [{ text: "Offer Letter" }] },
+      hyperlink: "https://example.edu/offer",
+    } as unknown as ExcelJS.CellValue;
+    ws.getCell("D2").value = { formula: "A2*10" };
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "GO",
+      moduleName: "Graduation Outcomes",
+      weight: 20,
+      scope: "verified-department-and-category-assignment",
+      filename: "3. GO.xlsx",
+    });
+
+    expect(parsed.categories).toHaveLength(1);
+
+    const validation = await ExcelEngine.validateFullWorkbook(
+      buf,
+      "GO",
+      "super_admin",
+      null,
+      null,
+      [],
+      parsed.categories
+    );
+    expect(validation.isValid).toBe(true);
+    expect(validation.addedCount).toBe(1);
+    expect(validation.sheetResults[0]?.previewRows[0]?.values.C).toBe("Offer Letter");
+  });
 });

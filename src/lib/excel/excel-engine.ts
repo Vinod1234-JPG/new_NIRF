@@ -73,23 +73,47 @@ function indexToColumnLetters(index: number): string {
   return letters || "A";
 }
 
-function extractRawCellText(cellVal: ExcelJS.Cell): string {
-  const val = cellVal.value;
-  if (val === null || val === undefined) return "";
-  if (val instanceof Date) return val.toISOString();
-  if (typeof val === "object") {
-    if ("result" in val && val.result !== undefined && val.result !== null) {
-      if (val.result instanceof Date) return val.result.toISOString();
-      return String(val.result).trim();
+function extractTextFromValue(raw: unknown): string {
+  if (raw === null || raw === undefined) return "";
+  if (typeof raw === "string") return raw.trim();
+  if (typeof raw === "number" || typeof raw === "boolean") return String(raw).trim();
+  if (raw instanceof Date) return raw.toISOString();
+  if (typeof raw === "object") {
+    if ("result" in raw && (raw as { result?: unknown }).result !== undefined) {
+      return extractTextFromValue((raw as { result?: unknown }).result);
     }
-    if ("richText" in val && Array.isArray(val.richText)) {
-      return val.richText.map((r) => r.text || "").join("").trim();
+    if ("richText" in raw && Array.isArray((raw as { richText?: unknown[] }).richText)) {
+      return (raw as { richText: Array<{ text?: unknown }> }).richText
+        .map((r) => extractTextFromValue(r?.text))
+        .join("")
+        .trim();
     }
-    if ("text" in val && typeof val.text === "string") {
-      return val.text.trim();
+    if ("text" in raw && (raw as { text?: unknown }).text !== undefined) {
+      return extractTextFromValue((raw as { text?: unknown }).text);
+    }
+    if ("hyperlink" in raw && typeof (raw as { hyperlink?: unknown }).hyperlink === "string") {
+      return String((raw as { hyperlink: string }).hyperlink).trim();
+    }
+    if ("formula" in raw || "sharedFormula" in raw || "error" in raw) {
+      return "";
     }
   }
-  return (cellVal.text ?? String(val)).trim();
+  return "";
+}
+
+function extractRawCellText(cellVal: ExcelJS.Cell): string {
+  const fromVal = extractTextFromValue(cellVal.value);
+  if (fromVal) return fromVal;
+  try {
+    const rawText = (cellVal as { text?: unknown }).text;
+    if (typeof rawText === "string") return rawText.trim();
+    if (rawText !== null && rawText !== undefined && typeof rawText === "object") {
+      return extractTextFromValue(rawText);
+    }
+  } catch {
+    // Ignore ExcelJS .text getter errors on rich-text hyperlinks or uncached formula cells
+  }
+  return "";
 }
 
 const EMPTY_PLACEHOLDERS = new Set([
@@ -774,7 +798,7 @@ export class ExcelEngine {
 
         worksheet.eachRow((row, rowNumber) => {
           if (rowNumber <= 3) return;
-          const deptVal = row.getCell(2).text?.trim();
+          const deptVal = extractRawCellText(row.getCell(2));
           if (deptVal && deptVal !== authorizedDepartmentCode) {
             row.eachCell((cell) => {
               cell.value = null;
