@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -13,12 +13,15 @@ import {
 } from "lucide-react";
 import {
   MAX_EXCEL_MODULES,
+  formatModuleDisplayName,
 } from "@/features/portal/model";
 import {
   usePlatform,
 } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
+import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -30,6 +33,8 @@ export default function AnalyticsPage() {
     sessionStatus,
     member,
     departments,
+    activeCycleId,
+    activeDepartmentId,
     overview,
     modules,
     categoryById,
@@ -40,6 +45,8 @@ export default function AnalyticsPage() {
   } = usePlatform();
 
   const [showTable, setShowTable] = useState(false);
+  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
+  const [evalLoading, setEvalLoading] = useState(false);
   const chart = useChartTokens();
   const scoreStatus = getScoreStatus();
 
@@ -49,9 +56,36 @@ export default function AnalyticsPage() {
     member &&
     member.role !== "developer";
 
+  useEffect(() => {
+    if (!isAuthorized || modules.length === 0) {
+      setEvalReports([]);
+      return;
+    }
+    let cancelled = false;
+    setEvalLoading(true);
+    const qs = new URLSearchParams({ action: "evaluate_all" });
+    if (activeCycleId) qs.set("cycle", activeCycleId);
+    if (activeDepartmentId) qs.set("department", activeDepartmentId);
+    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.reports) setEvalReports(json.reports);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setEvalLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthorized, modules.length, activeCycleId, activeDepartmentId]);
+
+  const showDeptTags =
+    (member?.role === "super_admin" || member?.role === "dean") && !activeDepartmentId;
+
   const moduleBreakdown = modules.map((m) => ({
     module: m.code,
-    name: m.name,
+    name: formatModuleDisplayName(m, departments, showDeptTags),
     weight: `${m.weight}%`,
     records: overview
       .filter((o) => categoryById(o.category_id)?.module === m.code)
@@ -123,15 +157,36 @@ export default function AnalyticsPage() {
 
         <div className="nirf-card p-5 flex flex-col justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
-            Composite Official Score
+            Evaluated Formulas &amp; Score
           </p>
-          <p className="font-display text-2xl font-semibold text-semantic-warning my-2 flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>{scoreStatus.isCalculable ? scoreStatus.overallScore : "Unavailable"}</span>
-          </p>
-          <p className="text-xs text-text-muted">
-            Requires verified formula evaluation
-          </p>
+          {(() => {
+            const calcCount = evalReports.reduce((s, r) => s + r.calculatedCount, 0);
+            const totalCount = evalReports.reduce(
+              (s, r) => s + r.formulaResults.length,
+              0
+            );
+            return (
+              <>
+                <p className="font-display text-2xl font-semibold text-text-primary my-2 flex items-center gap-2 tabular-nums">
+                  {scoreStatus.isCalculable ? (
+                    <span>{scoreStatus.overallScore}</span>
+                  ) : calcCount > 0 ? (
+                    <span>{calcCount} Calculated</span>
+                  ) : (
+                    <>
+                      <AlertTriangle className="h-5 w-5 shrink-0 text-semantic-warning" aria-hidden="true" />
+                      <span className="text-semantic-warning">Unavailable</span>
+                    </>
+                  )}
+                </p>
+                <p className="text-xs text-text-muted">
+                  {calcCount > 0
+                    ? `${calcCount}/${totalCount} active Excel formulas computed`
+                    : "Awaiting verified formula inputs"}
+                </p>
+              </>
+            );
+          })()}
         </div>
 
         <div className="nirf-card p-5 flex flex-col justify-between">
@@ -284,6 +339,11 @@ export default function AnalyticsPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* Live Excel Formulas & Rollups */}
+      {isAuthorized && (
+        <LiveFormulaPanel reports={evalReports} loading={evalLoading} />
       )}
 
       {/* Calculation Provenance Banner */}

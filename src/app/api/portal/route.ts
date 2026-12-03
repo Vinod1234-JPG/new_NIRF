@@ -6,6 +6,7 @@ import {
   filterOverviewByVisibleCategories,
   recordSchema,
 } from "@/features/portal/model";
+import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
@@ -156,6 +157,83 @@ export async function GET(request: Request) {
           )
         : [];
       return NextResponse.json({ data: rows });
+    }
+
+    if (action === "module_eval" || action === "evaluate_all") {
+      if (membership.role === "developer") {
+        return NextResponse.json({ reports: [] });
+      }
+      const targetModuleCode = (url.searchParams.get("module") || "").trim().toUpperCase();
+      const [customSnapshot, assignRes] = await Promise.all([
+        loadCustomModulesSnapshot(client),
+        membership.role === "coordinator"
+          ? client
+              .from("nirf_assignments")
+              .select("category_id")
+              .eq("user_id", membership.user_id)
+          : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
+      ]);
+      const assignedIds =
+        membership.role === "coordinator"
+          ? (assignRes.data || []).map((a) => a.category_id)
+          : undefined;
+      const scopedSnapshot = filterSnapshotForMembership(
+        customSnapshot,
+        membership,
+        assignedIds
+      );
+      const effectiveDept =
+        membership.role === "department_admin" || membership.role === "coordinator"
+          ? membership.department_id
+          : department;
+      const adminDeptScoped =
+        (membership.role === "super_admin" || membership.role === "dean") && effectiveDept
+          ? filterModulesAndCategoriesForDepartment(
+              scopedSnapshot.modules,
+              scopedSnapshot.categories,
+              effectiveDept
+            )
+          : scopedSnapshot;
+
+      const targetModules =
+        action === "module_eval" && targetModuleCode
+          ? adminDeptScoped.modules.filter((m) => m.code === targetModuleCode)
+          : adminDeptScoped.modules;
+      const targetCatIds = adminDeptScoped.categories
+        .filter((c) => targetModules.some((m) => m.code === c.module))
+        .map((c) => c.id);
+
+      const recordsByCat: Record<string, Array<Record<string, string | number>>> = {};
+      if (targetCatIds.length > 0) {
+        let recQuery = client
+          .from("nirf_records")
+          .select("category_id,values")
+          .in("category_id", targetCatIds)
+          .is("deleted_at", null)
+          .order("updated_at", { ascending: true })
+          .limit(2000);
+        if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
+        if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
+        const recRes = await recQuery;
+        for (const r of recRes.data || []) {
+          if (!recordsByCat[r.category_id]) recordsByCat[r.category_id] = [];
+          if (r.values && typeof r.values === "object") {
+            recordsByCat[r.category_id].push(r.values as Record<string, string | number>);
+          }
+        }
+      }
+
+      const reports = targetModules.map((mod) =>
+        SafeExcelEvaluator.evaluateModule(
+          mod.code,
+          adminDeptScoped.categories.filter((c) => c.module === mod.code),
+          recordsByCat
+        )
+      );
+      return NextResponse.json(
+        action === "module_eval" ? { report: reports[0] || null } : { reports },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     if (action === "records") {

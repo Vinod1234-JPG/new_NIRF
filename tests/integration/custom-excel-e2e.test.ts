@@ -8,9 +8,13 @@ import {
   filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
   filterOverviewByVisibleCategories,
+  formatModuleDisplayName,
   isModuleVisibleToDepartment,
   recordSchema,
+  sortCategoriesOrderWise,
+  sortModulesOrderWise,
 } from "@/features/portal/model";
+import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
@@ -487,5 +491,91 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     );
     expect(aiHodView.modules.map((m) => m.code)).toEqual(["TLR_2"]);
     expect(aiHodView.categories.map((c) => c.id)).toEqual(["tlr2-fac"]);
+  });
+
+  it("sorts modules order-wise (numbered filenames and TLR->RP->GO->OI->PR), avoids duplicate codes across departments, and formats clear titles", () => {
+    const unordered = [
+      { code: "PR", name: "Perception", description: "", weight: 10, filename: "5. NIRF_PR.xlsx", count: 1, departmentIds: ["d-cse"] },
+      { code: "TLR", name: "TLR Data", description: "", weight: 30, filename: "1. NIRF_TLR.xlsx", count: 1, departmentIds: ["d-cse"] },
+      { code: "GO", name: "Graduation", description: "", weight: 20, filename: "3. NIRF_GO.xlsx", count: 1, departmentIds: ["d-ai"] },
+      { code: "RP", name: "Research", description: "", weight: 30, filename: "2. NIRF_RP.xlsx", count: 1, departmentIds: ["d-ai"] },
+    ];
+    const sorted = sortModulesOrderWise(unordered);
+    expect(sorted.map((m) => m.code)).toEqual(["TLR", "RP", "GO", "PR"]);
+
+    const cats = [
+      { id: "c-go-2", module: "GO", name: "Summary", sheetOrder: 1 },
+      { id: "c-tlr-1", module: "TLR", name: "Read Me", sheetOrder: 0 },
+      { id: "c-go-1", module: "GO", name: "Placements", sheetOrder: 0 },
+    ];
+    expect(sortCategoriesOrderWise(cats, sorted).map((c) => c.id)).toEqual([
+      "c-tlr-1",
+      "c-go-1",
+      "c-go-2",
+    ]);
+
+    const depts = [
+      { id: "d-cse", code: "CSE" },
+      { id: "d-ai", code: "AI" },
+    ];
+    expect(formatModuleDisplayName(sorted[0], depts, true)).toBe("TLR Data [CSE]");
+    expect(formatModuleDisplayName(sorted[0], depts, false)).toBe("TLR Data");
+
+    const aiMeta = deriveExcelModuleMeta("1. NIRF_Engineering_TLR.xlsx", ["TLR", "RP"], "AI");
+    expect(aiMeta.code).toBe("TLR_AI");
+  });
+
+  it("extracts Excel formulas during upload parsing and automatically evaluates row + summary calculations safely without eval()", async () => {
+    const wb = new ExcelJS.Workbook();
+    const dataWs = wb.addWorksheet("Placement Data");
+    dataWs.getRow(4).values = ["Sl. No.", "Department", "Graduated", "Placed", "Placement %"];
+    dataWs.getCell("A5").value = 1;
+    dataWs.getCell("B5").value = "AI";
+    dataWs.getCell("C5").value = 100;
+    dataWs.getCell("D5").value = 80;
+    dataWs.getCell("E5").value = { formula: "D5/C5*100", result: 80 };
+
+    const summaryWs = wb.addWorksheet("Summary Dashboard");
+    summaryWs.getRow(4).values = ["Metric", "Value"];
+    summaryWs.getCell("A5").value = "Total Placed";
+    summaryWs.getCell("B5").value = { formula: "SUM('Placement Data'!D5:D100)", result: 80 };
+    summaryWs.getCell("A6").value = "Average Graduated";
+    summaryWs.getCell("B6").value = { formula: "AVERAGE('Placement Data'!C5:C100)", result: 100 };
+    summaryWs.getCell("A7").value = "Circular Metric";
+    summaryWs.getCell("B7").value = { formula: "B7+1", result: 0 };
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "GO_AI",
+      moduleName: "AI Graduation Outcomes",
+      weight: 20,
+      scope: "verified-department-and-category-assignment",
+      filename: "3. GO_AI.xlsx",
+    });
+
+    const dataCat = parsed.categories.find((c) => c.name === "Placement Data")!;
+    const sumCat = parsed.categories.find((c) => c.name === "Summary Dashboard")!;
+    expect(dataCat.formulaSpecs?.some((s) => s.fieldKey === "E")).toBe(true);
+    expect(sumCat.formulaSpecs?.length).toBeGreaterThanOrEqual(3);
+
+    // Evaluate against live database rows (two department records)
+    const report = SafeExcelEvaluator.evaluateModule("GO_AI", parsed.categories, {
+      [dataCat.id]: [
+        { A: 1, B: "AI", C: 100, D: 85 },
+        { A: 2, B: "AI", C: 120, D: 95 },
+      ],
+    });
+
+    expect(
+      SafeExcelEvaluator.evaluateRowFormula("D5/C5*100", { C: 120, D: 96 }, 5)
+    ).toBe(80);
+    const totalPlaced = report.formulaResults.find((r) => r.label === "Total Placed");
+    const avgGrad = report.formulaResults.find((r) => r.label === "Average Graduated");
+    const circ = report.formulaResults.find((r) => r.label === "Circular Metric");
+    expect(totalPlaced?.value).toBe(180);
+    expect(totalPlaced?.status).toBe("CALCULATED");
+    expect(avgGrad?.value).toBe(110);
+    expect(circ?.status).toBe("QUARANTINED_DEFECT");
+    expect(report.quarantinedCount).toBe(1);
   });
 });

@@ -1,0 +1,938 @@
+import type { Category, FormulaSpec } from "@/features/portal/model";
+import { CalculationEngine } from "./calculation-engine";
+
+export type FormulaEvalStatus =
+  | "CALCULATED"
+  | "PENDING_INPUTS"
+  | "QUARANTINED_DEFECT";
+
+export interface EvaluatedFormulaResult {
+  categoryId: string;
+  sheet: string;
+  cell: string;
+  label: string;
+  expression: string;
+  value: string | number | null;
+  formattedValue: string;
+  status: FormulaEvalStatus;
+  error?: string;
+}
+
+export interface SheetNumericRollup {
+  categoryId: string;
+  sheet: string;
+  recordCount: number;
+  columnTotals: Array<{
+    key: string;
+    label: string;
+    total: number;
+    average: number;
+  }>;
+}
+
+export interface ModuleEvaluationReport {
+  moduleCode: string;
+  formulaResults: EvaluatedFormulaResult[];
+  sheetRollups: SheetNumericRollup[];
+  calculatedCount: number;
+  pendingCount: number;
+  quarantinedCount: number;
+}
+
+type CellValue = string | number | boolean | null;
+
+interface Token {
+  type:
+    | "number"
+    | "string"
+    | "ident"
+    | "cell"
+    | "range"
+    | "op"
+    | "lparen"
+    | "rparen"
+    | "comma"
+    | "bang"
+    | "percent";
+  value: string;
+}
+
+const CELL_REF_RE = /^(?:'([^']+)'!|([A-Za-z0-9_.\s-]+)!)?\$?([A-Z]{1,3})\$?(\d+)$/;
+const RANGE_REF_RE =
+  /^(?:'([^']+)'!|([A-Za-z0-9_.\s-]+)!)?\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$/;
+
+function colToNumber(col: string): number {
+  let num = 0;
+  for (let i = 0; i < col.length; i++) {
+    num = num * 26 + (col.charCodeAt(i) - 64);
+  }
+  return num;
+}
+
+function numberToCol(num: number): string {
+  let n = num;
+  let s = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s || "A";
+}
+
+function toNumeric(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (typeof v === "string") {
+    const trimmed = v.replace(/,/g, "").trim();
+    if (!trimmed) return null;
+    if (/^-?\d+(\.\d+)?%$/.test(trimmed)) {
+      return Number(trimmed.slice(0, -1)) / 100;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function formatComputedValue(val: CellValue): string {
+  if (val === null || val === undefined || val === "") return "Pending Inputs";
+  if (typeof val === "boolean") return val ? "Yes" : "No";
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) return "Pending Inputs";
+    if (Number.isInteger(val)) return val.toLocaleString();
+    return (Math.round(val * 100) / 100).toLocaleString(undefined, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    });
+  }
+  return String(val);
+}
+
+/**
+ * Tokenizes an Excel formula expression cleanly without using eval() or new Function().
+ */
+function tokenizeFormula(expr: string): Token[] {
+  const src = expr.trim().replace(/^=/, "");
+  const tokens: Token[] = [];
+  let i = 0;
+
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === "(") {
+      tokens.push({ type: "lparen", value: "(" });
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      tokens.push({ type: "rparen", value: ")" });
+      i++;
+      continue;
+    }
+    if (ch === ",") {
+      tokens.push({ type: "comma", value: "," });
+      i++;
+      continue;
+    }
+    if (ch === "%") {
+      tokens.push({ type: "percent", value: "%" });
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      let str = "";
+      i++;
+      while (i < src.length) {
+        if (src[i] === '"' && src[i + 1] === '"') {
+          str += '"';
+          i += 2;
+        } else if (src[i] === '"') {
+          i++;
+          break;
+        } else {
+          str += src[i++];
+        }
+      }
+      tokens.push({ type: "string", value: str });
+      continue;
+    }
+
+    // Multi-char operators: >=, <=, <> , !=
+    const twoChar = src.slice(i, i + 2);
+    if (twoChar === ">=" || twoChar === "<=" || twoChar === "<>" || twoChar === "!=") {
+      tokens.push({ type: "op", value: twoChar });
+      i += 2;
+      continue;
+    }
+    if ("+-*/^=><&".includes(ch)) {
+      tokens.push({ type: "op", value: ch });
+      i++;
+      continue;
+    }
+
+    // Quoted sheet prefix `'Sheet Name'!A1[:B2]`
+    if (ch === "'") {
+      let ref = "'";
+      i++;
+      while (i < src.length && src[i] !== "'") {
+        ref += src[i++];
+      }
+      if (src[i] === "'") ref += src[i++];
+      while (i < src.length && /[A-Za-z0-9$!:_-]/.test(src[i])) {
+        ref += src[i++];
+      }
+      tokens.push({
+        type: ref.includes(":") ? "range" : "cell",
+        value: ref,
+      });
+      continue;
+    }
+
+    // Numbers (including decimals)
+    if (/\d/.test(ch) || (ch === "." && /\d/.test(src[i + 1] || ""))) {
+      let numStr = "";
+      while (i < src.length && /[\d.]/.test(src[i])) {
+        numStr += src[i++];
+      }
+      tokens.push({ type: "number", value: numStr });
+      continue;
+    }
+
+    // Identifiers, sheet!cell refs, cell refs, or ranges
+    if (/[A-Za-z$_]/.test(ch)) {
+      let word = "";
+      while (i < src.length && /[A-Za-z0-9_.$!:]/.test(src[i])) {
+        word += src[i++];
+      }
+      // Handle `Sheet Name!A1` without quotes if there was no space, or standard cell/range
+      if (RANGE_REF_RE.test(word)) {
+        tokens.push({ type: "range", value: word });
+      } else if (CELL_REF_RE.test(word)) {
+        tokens.push({ type: "cell", value: word });
+      } else {
+        tokens.push({ type: "ident", value: word });
+      }
+      continue;
+    }
+
+    // Unknown char safeguard
+    i++;
+  }
+
+  return tokens;
+}
+
+function matchesCriteria(value: CellValue, criteria: CellValue): boolean {
+  if (criteria === null || criteria === undefined) return value === null || value === "";
+  const critStr = String(criteria).trim();
+  const valNum = toNumeric(value);
+
+  const opMatch = critStr.match(/^(>=|<=|<>|!=|>|<|=)(.*)$/);
+  if (opMatch) {
+    const op = opMatch[1];
+    const rhsRaw = opMatch[2].trim();
+    const rhsNum = toNumeric(rhsRaw);
+    if (valNum !== null && rhsNum !== null) {
+      if (op === ">=") return valNum >= rhsNum;
+      if (op === "<=") return valNum <= rhsNum;
+      if (op === ">") return valNum > rhsNum;
+      if (op === "<") return valNum < rhsNum;
+      if (op === "=") return valNum === rhsNum;
+      if (op === "<>" || op === "!=") return valNum !== rhsNum;
+    }
+    const lhsStr = String(value ?? "").trim().toLowerCase();
+    const rhsStr = rhsRaw.toLowerCase();
+    if (op === "=") return lhsStr === rhsStr;
+    if (op === "<>" || op === "!=") return lhsStr !== rhsStr;
+    return false;
+  }
+
+  const critNum = toNumeric(critStr);
+  if (valNum !== null && critNum !== null) return valNum === critNum;
+  return String(value ?? "").trim().toLowerCase() === critStr.toLowerCase();
+}
+
+export class SafeExcelEvaluator {
+  /**
+   * Evaluates a row-level computed column formula using current record row values.
+   * For example, formula `G5/F5*100` captured at template row 5 resolves `G` and `F` from `rowValues`.
+   */
+  static evaluateRowFormula(
+    expression: string,
+    rowValues: Record<string, string | number>,
+    templateRowIndex?: number
+  ): CellValue {
+    const tokens = tokenizeFormula(expression);
+    const rewrittenTokens = tokens.map((tok) => {
+      if (tok.type !== "cell") return tok;
+      const m = tok.value.match(CELL_REF_RE);
+      if (!m || m[1] || m[2]) return tok;
+      const rowNum = Number(m[4]);
+      if (templateRowIndex && rowNum !== templateRowIndex) return tok;
+      const val = rowValues[m[3]];
+      if (val === undefined || val === "") {
+        return { type: "number" as const, value: "0" };
+      }
+      return typeof val === "number"
+        ? { type: "number" as const, value: String(val) }
+        : { type: "string" as const, value: String(val) };
+    });
+
+    const ctx: EvalContext = {
+      getCell: (sheet, col, row) => {
+        if (!sheet && (!templateRowIndex || row === templateRowIndex)) {
+          const val = rowValues[col];
+          return val !== undefined ? val : null;
+        }
+        return null;
+      },
+      getRange: (sheet, c1, r1, c2, r2) => {
+        if (!sheet && r1 <= (templateRowIndex || r1) && r2 >= (templateRowIndex || r2)) {
+          const startCol = colToNumber(c1);
+          const endCol = colToNumber(c2);
+          const out: CellValue[] = [];
+          for (let c = Math.min(startCol, endCol); c <= Math.max(startCol, endCol); c++) {
+            const v = rowValues[numberToCol(c)];
+            if (v !== undefined) out.push(v);
+          }
+          return out;
+        }
+        return [];
+      },
+    };
+
+    try {
+      return evaluateTokens(rewrittenTokens, ctx);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Evaluates all stored workbook formulas and computes live column rollups
+   * from scoped database records without using eval().
+   */
+  static evaluateModule(
+    moduleCode: string,
+    moduleCategories: Category[],
+    recordsByCategoryId: Record<string, Array<Record<string, string | number>>>
+  ): ModuleEvaluationReport {
+    const catBySheet = new Map<string, Category>();
+    for (const cat of moduleCategories) {
+      const lower = cat.name.trim().toLowerCase();
+      catBySheet.set(lower, cat);
+      catBySheet.set(lower.slice(0, 31), cat);
+    }
+
+    // Index formulas by sheet!cell for inter-cell summary resolution
+    const formulaMap = new Map<string, FormulaSpec>();
+    for (const cat of moduleCategories) {
+      for (const spec of cat.formulaSpecs || []) {
+        const key = `${cat.name.trim().toLowerCase()}!${spec.cell.replace(/\$/g, "").toUpperCase()}`;
+        formulaMap.set(key, spec);
+      }
+    }
+
+    const cache = new Map<string, { value: CellValue; status: FormulaEvalStatus; error?: string }>();
+
+    const getRecordCell = (sheetName: string, col: string, rowNum: number): CellValue => {
+      const cat = catBySheet.get(sheetName.trim().toLowerCase());
+      if (!cat) return null;
+      const startRow = (cat.headerRow ?? 4) + 1;
+      const recIndex = rowNum - startRow;
+      if (recIndex < 0) return null;
+      const rows = recordsByCategoryId[cat.id] || [];
+      if (recIndex >= rows.length) return null;
+      const val = rows[recIndex]?.[col];
+      return val !== undefined ? val : null;
+    };
+
+    const getRangeValues = (
+      sheetName: string,
+      c1: string,
+      r1: number,
+      c2: string,
+      r2: number
+    ): CellValue[] => {
+      const cat = catBySheet.get(sheetName.trim().toLowerCase());
+      if (!cat) return [];
+      const rows = recordsByCategoryId[cat.id] || [];
+      if (rows.length === 0) return [];
+      const startRow = (cat.headerRow ?? 4) + 1;
+      const colStart = Math.min(colToNumber(c1), colToNumber(c2));
+      const colEnd = Math.max(colToNumber(c1), colToNumber(c2));
+      const rowFrom = Math.max(0, Math.min(r1, r2) - startRow);
+      const rowTo = Math.min(rows.length - 1, Math.max(r1, r2) - startRow);
+
+      const vals: CellValue[] = [];
+      for (let ri = rowFrom; ri <= rowTo; ri++) {
+        for (let ci = colStart; ci <= colEnd; ci++) {
+          const key = numberToCol(ci);
+          const v = rows[ri]?.[key];
+          if (v !== undefined && v !== "") vals.push(v);
+        }
+      }
+      return vals;
+    };
+
+    const resolveFormulaCell = (
+      defaultSheet: string,
+      cellAddr: string,
+      visiting: Set<string>
+    ): { value: CellValue; status: FormulaEvalStatus; error?: string } => {
+      const cleanAddr = cellAddr.replace(/\$/g, "").toUpperCase();
+      const fullKey = `${defaultSheet.trim().toLowerCase()}!${cleanAddr}`;
+      if (cache.has(fullKey)) return cache.get(fullKey)!;
+
+      if (visiting.has(fullKey)) {
+        return {
+          value: null,
+          status: "QUARANTINED_DEFECT",
+          error: `Circular formula dependency detected at ${defaultSheet}!${cleanAddr}.`,
+        };
+      }
+
+      const spec = formulaMap.get(fullKey);
+      if (!spec) {
+        const m = cleanAddr.match(/^([A-Z]{1,3})(\d+)$/);
+        if (!m) return { value: null, status: "PENDING_INPUTS" };
+        const rawVal = getRecordCell(defaultSheet, m[1], Number(m[2]));
+        return {
+          value: rawVal,
+          status: rawVal !== null && rawVal !== "" ? "CALCULATED" : "PENDING_INPUTS",
+        };
+      }
+
+      const nextVisiting = new Set(visiting);
+      nextVisiting.add(fullKey);
+
+      const ctx: EvalContext = {
+        getCell: (sheet, col, row) => {
+          const targetSheet = sheet || spec.sheet;
+          const res = resolveFormulaCell(targetSheet, `${col}${row}`, nextVisiting);
+          if (res.status === "QUARANTINED_DEFECT") {
+            throw new CircularDefectError(res.error || "Circular reference detected.");
+          }
+          return res.value;
+        },
+        getRange: (sheet, c1, r1, c2, r2) => {
+          const targetSheet = sheet || spec.sheet;
+          const cat = catBySheet.get(targetSheet.trim().toLowerCase());
+          const rows = cat ? recordsByCategoryId[cat.id] || [] : [];
+          if (rows.length > 0) {
+            return getRangeValues(targetSheet, c1, r1, c2, r2);
+          }
+          // Fallback to scanning formula cells on the same sheet when summary sheets reference summary cells
+          const out: CellValue[] = [];
+          const colA = Math.min(colToNumber(c1), colToNumber(c2));
+          const colB = Math.max(colToNumber(c1), colToNumber(c2));
+          const rowA = Math.min(r1, r2);
+          const rowB = Math.min(Math.max(r1, r2), rowA + 200);
+          for (let r = rowA; r <= rowB; r++) {
+            for (let c = colA; c <= colB; c++) {
+              const refKey = `${targetSheet.trim().toLowerCase()}!${numberToCol(c)}${r}`;
+              if (formulaMap.has(refKey)) {
+                const sub = resolveFormulaCell(
+                  targetSheet,
+                  `${numberToCol(c)}${r}`,
+                  nextVisiting
+                );
+                if (sub.value !== null && sub.value !== "") out.push(sub.value);
+              }
+            }
+          }
+          return out;
+        },
+      };
+
+      try {
+        const tokens = tokenizeFormula(spec.expression);
+        const val = evaluateTokens(tokens, ctx);
+        const entry = {
+          value: val,
+          status:
+            val !== null && val !== ""
+              ? ("CALCULATED" as const)
+              : ("PENDING_INPUTS" as const),
+        };
+        cache.set(fullKey, entry);
+        return entry;
+      } catch (err) {
+        if (err instanceof CircularDefectError) {
+          const entry = {
+            value: null,
+            status: "QUARANTINED_DEFECT" as const,
+            error: err.message,
+          };
+          cache.set(fullKey, entry);
+          return entry;
+        }
+        const entry = {
+          value: null,
+          status: "PENDING_INPUTS" as const,
+          error: err instanceof Error ? err.message : "Pending inputs",
+        };
+        cache.set(fullKey, entry);
+        return entry;
+      }
+    };
+
+    const formulaResults: EvaluatedFormulaResult[] = [];
+    for (const cat of moduleCategories) {
+      for (const spec of cat.formulaSpecs || []) {
+        // Row-template column formulas are evaluated per row directly; also show a sheet aggregate when data exists
+        if (spec.fieldKey) {
+          const rows = recordsByCategoryId[cat.id] || [];
+          const computedVals = rows
+            .map((r) => SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex))
+            .map((v) => toNumeric(v))
+            .filter((n): n is number => n !== null);
+          const hasData = rows.length > 0 && computedVals.length > 0;
+          const avg = hasData
+            ? Math.round((computedVals.reduce((s, n) => s + n, 0) / computedVals.length) * 100) /
+              100
+            : null;
+          formulaResults.push({
+            categoryId: cat.id,
+            sheet: cat.name,
+            cell: `${spec.fieldKey} (rows)`,
+            label: spec.label || `Column ${spec.fieldKey} average`,
+            expression: spec.expression,
+            value: avg,
+            formattedValue: hasData ? `${formatComputedValue(avg)} (avg of ${computedVals.length})` : "Pending Inputs",
+            status: hasData ? "CALCULATED" : "PENDING_INPUTS",
+          });
+          continue;
+        }
+
+        const evalRes = resolveFormulaCell(cat.name, spec.cell, new Set());
+        formulaResults.push({
+          categoryId: cat.id,
+          sheet: cat.name,
+          cell: spec.cell,
+          label: spec.label || spec.cell,
+          expression: spec.expression,
+          value: typeof evalRes.value === "boolean" ? (evalRes.value ? "Yes" : "No") : evalRes.value,
+          formattedValue:
+            evalRes.status === "QUARANTINED_DEFECT"
+              ? "Quarantined (Circular Ref)"
+              : formatComputedValue(evalRes.value),
+          status: evalRes.status,
+          error: evalRes.error,
+        });
+      }
+    }
+
+    const sheetRollups: SheetNumericRollup[] = [];
+    for (const cat of moduleCategories) {
+      if (cat.view === "guidance") continue;
+      const rows = recordsByCategoryId[cat.id] || [];
+      const numericFields = cat.fields.filter(
+        (f) =>
+          f.type === "number" ||
+          /\b(total|count|amount|salary|ctc|students|faculty|expenditure|score|marks|intake)\b/i.test(
+            f.label
+          )
+      );
+      const columnTotals = numericFields
+        .map((f) => {
+          let sum = 0;
+          let count = 0;
+          for (const r of rows) {
+            const val = f.computed
+              ? (() => {
+                  const spec = (cat.formulaSpecs || []).find((sp) => sp.fieldKey === f.key);
+                  return spec
+                    ? SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex)
+                    : r[f.key];
+                })()
+              : r[f.key];
+            const n = toNumeric(val);
+            if (n !== null) {
+              sum += n;
+              count++;
+            }
+          }
+          return {
+            key: f.key,
+            label: f.label,
+            total: Math.round(sum * 100) / 100,
+            average: count > 0 ? Math.round((sum / count) * 100) / 100 : 0,
+            hasHits: count > 0,
+          };
+        })
+        .filter((c) => c.hasHits)
+        .map(({ key, label, total, average }) => ({ key, label, total, average }));
+
+      if (rows.length > 0 || columnTotals.length > 0) {
+        sheetRollups.push({
+          categoryId: cat.id,
+          sheet: cat.name,
+          recordCount: rows.length,
+          columnTotals,
+        });
+      }
+    }
+
+    return {
+      moduleCode,
+      formulaResults,
+      sheetRollups,
+      calculatedCount: formulaResults.filter((r) => r.status === "CALCULATED").length,
+      pendingCount: formulaResults.filter((r) => r.status === "PENDING_INPUTS").length,
+      quarantinedCount: formulaResults.filter((r) => r.status === "QUARANTINED_DEFECT").length,
+    };
+  }
+}
+
+class CircularDefectError extends Error {}
+
+interface EvalContext {
+  getCell: (sheet: string | null, col: string, row: number) => CellValue;
+  getRange: (sheet: string | null, c1: string, r1: number, c2: string, r2: number) => CellValue[];
+}
+
+function evaluateTokens(tokens: Token[], ctx: EvalContext): CellValue {
+  if (tokens.length === 0) return null;
+  let pos = 0;
+
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const evalRangeArg = (): CellValue[] => {
+    const t = peek();
+    if (t && t.type === "range") {
+      consume();
+      const m = t.value.match(RANGE_REF_RE);
+      if (!m) return [];
+      const sheet = (m[1] || m[2] || "").trim() || null;
+      return ctx.getRange(sheet, m[3], Number(m[4]), m[5], Number(m[6]));
+    }
+    const val = parseExpr();
+    return val !== null && val !== "" ? [val] : [];
+  };
+
+  const callFunction = (name: string): CellValue => {
+    const fn = name.toUpperCase();
+    // Consume '('
+    consume();
+    const parseArgsList = (): CellValue[] => {
+      const args: CellValue[] = [];
+      if (peek()?.type === "rparen") {
+        consume();
+        return args;
+      }
+      while (pos < tokens.length) {
+        args.push(parseExpr());
+        if (peek()?.type === "comma") {
+          consume();
+        } else {
+          break;
+        }
+      }
+      if (peek()?.type === "rparen") consume();
+      return args;
+    };
+
+    const parseRangeArgs = (): CellValue[][] => {
+      const lists: CellValue[][] = [];
+      if (peek()?.type === "rparen") {
+        consume();
+        return lists;
+      }
+      while (pos < tokens.length) {
+        lists.push(evalRangeArg());
+        if (peek()?.type === "comma") {
+          consume();
+        } else {
+          break;
+        }
+      }
+      if (peek()?.type === "rparen") consume();
+      return lists;
+    };
+
+    if (fn === "SUM" || fn === "AVERAGE" || fn === "AVG" || fn === "MIN" || fn === "MAX" || fn === "MEDIAN" || fn === "COUNT" || fn === "COUNTA") {
+      const lists = parseRangeArgs();
+      const flat = lists.flat();
+      const nums = flat.map((v) => toNumeric(v)).filter((n): n is number => n !== null);
+      if (fn === "COUNT") return nums.length;
+      if (fn === "COUNTA") return flat.filter((v) => v !== null && v !== "").length;
+      if (nums.length === 0) return null;
+      if (fn === "SUM") return nums.reduce((a, b) => a + b, 0);
+      if (fn === "AVERAGE" || fn === "AVG") return nums.reduce((a, b) => a + b, 0) / nums.length;
+      if (fn === "MIN") return Math.min(...nums);
+      if (fn === "MAX") return Math.max(...nums);
+      if (fn === "MEDIAN") {
+        const sorted = [...nums].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      }
+    }
+
+    if (fn === "COUNTIF") {
+      const range = evalRangeArg();
+      if (peek()?.type === "comma") consume();
+      const criteria = parseExpr();
+      if (peek()?.type === "rparen") consume();
+      return range.filter((v) => matchesCriteria(v, criteria)).length;
+    }
+
+    if (fn === "SUMIF") {
+      const range = evalRangeArg();
+      if (peek()?.type === "comma") consume();
+      const criteria = parseExpr();
+      let sumRange = range;
+      if (peek()?.type === "comma") {
+        consume();
+        sumRange = evalRangeArg();
+      }
+      if (peek()?.type === "rparen") consume();
+      let sum = 0;
+      let anyMatch = false;
+      for (let i = 0; i < range.length; i++) {
+        if (matchesCriteria(range[i], criteria)) {
+          const n = toNumeric(sumRange[i]);
+          if (n !== null) {
+            sum += n;
+            anyMatch = true;
+          }
+        }
+      }
+      return anyMatch ? sum : null;
+    }
+
+    if (fn === "SUMIFS" || fn === "MEDIANIFS") {
+      const targetRange = evalRangeArg();
+      const pairs: Array<{ critRange: CellValue[]; criteria: CellValue }> = [];
+      while (peek()?.type === "comma") {
+        consume();
+        const critRange = evalRangeArg();
+        if (peek()?.type === "comma") consume();
+        const criteria = parseExpr();
+        pairs.push({ critRange, criteria });
+      }
+      if (peek()?.type === "rparen") consume();
+
+      const nums: number[] = [];
+      const flags: boolean[] = [];
+      for (let i = 0; i < targetRange.length; i++) {
+        const n = toNumeric(targetRange[i]);
+        if (n === null) continue;
+        const ok = pairs.every((p) => matchesCriteria(p.critRange[i] ?? null, p.criteria));
+        nums.push(n);
+        flags.push(ok);
+      }
+      const matched = nums.filter((_, idx) => flags[idx]);
+      if (matched.length === 0) return null;
+      if (fn === "MEDIANIFS") {
+        return CalculationEngine.calculateMedianIfs(nums, flags);
+      }
+      return matched.reduce((a, b) => a + b, 0);
+    }
+
+    if (fn === "COUNTIFS") {
+      const pairs: Array<{ critRange: CellValue[]; criteria: CellValue }> = [];
+      while (pos < tokens.length && peek()?.type !== "rparen") {
+        const critRange = evalRangeArg();
+        if (peek()?.type === "comma") consume();
+        const criteria = parseExpr();
+        pairs.push({ critRange, criteria });
+        if (peek()?.type === "comma") consume();
+      }
+      if (peek()?.type === "rparen") consume();
+      if (pairs.length === 0) return 0;
+      const len = Math.max(...pairs.map((p) => p.critRange.length));
+      let hits = 0;
+      for (let i = 0; i < len; i++) {
+        if (pairs.every((p) => matchesCriteria(p.critRange[i] ?? null, p.criteria))) {
+          hits++;
+        }
+      }
+      return hits;
+    }
+
+    if (fn === "IF") {
+      const args = parseArgsList();
+      return args[0] ? (args[1] ?? null) : (args[2] ?? null);
+    }
+
+    if (fn === "IFERROR") {
+      try {
+        const val = parseExpr();
+        if (peek()?.type === "comma") consume();
+        const fallback = parseExpr();
+        if (peek()?.type === "rparen") consume();
+        return val === null ? fallback : val;
+      } catch {
+        while (pos < tokens.length && peek()?.type !== "rparen") consume();
+        if (peek()?.type === "rparen") consume();
+        return null;
+      }
+    }
+
+    const args = parseArgsList();
+    if (fn === "ROUND" || fn === "ROUNDUP" || fn === "ROUNDDOWN") {
+      const n = toNumeric(args[0]);
+      const d = Math.max(0, Math.min(8, Number(args[1] ?? 0)));
+      if (n === null) return null;
+      const factor = 10 ** d;
+      if (fn === "ROUNDUP") return Math.ceil(n * factor) / factor;
+      if (fn === "ROUNDDOWN") return Math.floor(n * factor) / factor;
+      return Math.round(n * factor) / factor;
+    }
+    if (fn === "ABS") {
+      const n = toNumeric(args[0]);
+      return n === null ? null : Math.abs(n);
+    }
+    if (fn === "SQRT") {
+      const n = toNumeric(args[0]);
+      return n === null || n < 0 ? null : Math.sqrt(n);
+    }
+    if (fn === "AND") return args.every(Boolean);
+    if (fn === "OR") return args.some(Boolean);
+    if (fn === "NOT") return !args[0];
+    if (fn === "ISBLANK") return args[0] === null || args[0] === "";
+    if (fn === "ISNUMBER") return toNumeric(args[0]) !== null;
+    return null;
+  };
+
+  const parsePrimary = (): CellValue => {
+    const t = peek();
+    if (!t) return null;
+    if (t.type === "number") {
+      consume();
+      let val = Number(t.value);
+      if (peek()?.type === "percent") {
+        consume();
+        val /= 100;
+      }
+      return val;
+    }
+    if (t.type === "string") {
+      consume();
+      return t.value;
+    }
+    if (t.type === "ident") {
+      if (tokens[pos + 1]?.type === "lparen") {
+        consume();
+        return callFunction(t.value);
+      }
+      consume();
+      const upper = t.value.toUpperCase();
+      if (upper === "TRUE") return true;
+      if (upper === "FALSE") return false;
+      return null;
+    }
+    if (t.type === "cell") {
+      consume();
+      const m = t.value.match(CELL_REF_RE);
+      if (!m) return null;
+      const sheet = (m[1] || m[2] || "").trim() || null;
+      return ctx.getCell(sheet, m[3], Number(m[4]));
+    }
+    if (t.type === "lparen") {
+      consume();
+      const val = parseExpr();
+      if (peek()?.type === "rparen") consume();
+      return val;
+    }
+    return null;
+  };
+
+  const parseUnary = (): CellValue => {
+    if (peek()?.type === "op" && peek().value === "-") {
+      consume();
+      const n = toNumeric(parseUnary());
+      return n === null ? null : -n;
+    }
+    if (peek()?.type === "op" && peek().value === "+") {
+      consume();
+      return parseUnary();
+    }
+    return parsePrimary();
+  };
+
+  const parsePower = (): CellValue => {
+    let left = parseUnary();
+    while (peek()?.type === "op" && peek().value === "^") {
+      consume();
+      const right = parseUnary();
+      const lNum = toNumeric(left);
+      const rNum = toNumeric(right);
+      left = lNum !== null && rNum !== null ? lNum ** rNum : null;
+    }
+    return left;
+  };
+
+  const parseMulDiv = (): CellValue => {
+    let left = parsePower();
+    while (peek()?.type === "op" && (peek().value === "*" || peek().value === "/")) {
+      const op = consume().value;
+      const right = parsePower();
+      const lNum = toNumeric(left);
+      const rNum = toNumeric(right);
+      if (lNum === null || rNum === null) {
+        left = null;
+      } else if (op === "/") {
+        left = rNum === 0 ? null : lNum / rNum;
+      } else {
+        left = lNum * rNum;
+      }
+    }
+    return left;
+  };
+
+  const parseAddSub = (): CellValue => {
+    let left = parseMulDiv();
+    while (peek()?.type === "op" && (peek().value === "+" || peek().value === "-" || peek().value === "&")) {
+      const op = consume().value;
+      const right = parseMulDiv();
+      if (op === "&") {
+        left = `${left ?? ""}${right ?? ""}`;
+        continue;
+      }
+      const lNum = toNumeric(left);
+      const rNum = toNumeric(right);
+      if (lNum === null && rNum === null) {
+        left = null;
+      } else {
+        left = op === "+" ? (lNum ?? 0) + (rNum ?? 0) : (lNum ?? 0) - (rNum ?? 0);
+      }
+    }
+    return left;
+  };
+
+  const parseExpr = (): CellValue => {
+    const left = parseAddSub();
+    if (
+      peek()?.type === "op" &&
+      ["=", "<>", "!=", ">=", "<=", ">", "<"].includes(peek().value)
+    ) {
+      const op = consume().value;
+      const right = parseAddSub();
+      const lNum = toNumeric(left);
+      const rNum = toNumeric(right);
+      if (lNum !== null && rNum !== null) {
+        if (op === "=") return lNum === rNum;
+        if (op === "<>" || op === "!=") return lNum !== rNum;
+        if (op === ">=") return lNum >= rNum;
+        if (op === "<=") return lNum <= rNum;
+        if (op === ">") return lNum > rNum;
+        if (op === "<") return lNum < rNum;
+      }
+      const lStr = String(left ?? "").trim().toLowerCase();
+      const rStr = String(right ?? "").trim().toLowerCase();
+      if (op === "=") return lStr === rStr;
+      if (op === "<>" || op === "!=") return lStr !== rStr;
+      return false;
+    }
+    return left;
+  };
+
+  return parseExpr();
+}

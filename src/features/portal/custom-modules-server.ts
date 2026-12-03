@@ -7,6 +7,8 @@ import {
   filterModulesAndCategoriesForDepartment,
   isModuleVisibleToDepartment,
   matchesAuthorizedDepartment,
+  sortCategoriesOrderWise,
+  sortModulesOrderWise,
 } from "./model";
 
 export interface CustomModulesSnapshot {
@@ -105,13 +107,15 @@ export async function saveCustomModulesSnapshot(
   modules: PortalModule[],
   categories: Category[]
 ): Promise<{ error: string | null }> {
+  const orderedModules = sortModulesOrderWise(modules);
+  const orderedCategories = sortCategoriesOrderWise(categories, orderedModules);
   const { data: inserted, error } = await adminClient
     .from("nirf_config")
     .insert({
       value: {
         kind: "custom_modules",
-        modules,
-        categories,
+        modules: orderedModules,
+        categories: orderedCategories,
         updatedAt: new Date().toISOString(),
       },
       created_by: userId,
@@ -140,22 +144,24 @@ export function filterSnapshotForMembership(
   membership: { role: string; department_id: string | null },
   assignedCategoryIds?: string[]
 ): { modules: PortalModule[]; categories: Category[] } {
+  const orderedMods = sortModulesOrderWise(snapshot.modules);
+  const orderedCats = sortCategoriesOrderWise(snapshot.categories, orderedMods);
   if (membership.role === "coordinator" && membership.department_id) {
     return filterModulesAndCategoriesForCoordinator(
-      snapshot.modules,
-      snapshot.categories,
+      orderedMods,
+      orderedCats,
       membership.department_id,
       assignedCategoryIds || []
     );
   }
   if (membership.role === "department_admin" && membership.department_id) {
     return filterModulesAndCategoriesForDepartment(
-      snapshot.modules,
-      snapshot.categories,
+      orderedMods,
+      orderedCats,
       membership.department_id
     );
   }
-  return snapshot;
+  return { modules: orderedMods, categories: orderedCats };
 }
 
 /** Checks whether the membership is allowed to access a category's parent module (and assignment for coordinator). */

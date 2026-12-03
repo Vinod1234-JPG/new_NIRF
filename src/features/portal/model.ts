@@ -13,6 +13,14 @@ export const roleDescriptions: Record<Role,string> = {
   coordinator:'Bring your assigned categories to life with accurate, current data.',
 };
 export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean};
+export type FormulaSpec = {
+  cell: string;
+  sheet: string;
+  expression: string;
+  label?: string;
+  fieldKey?: string;
+  rowIndex?: number;
+};
 export type Category = {
   id:string;
   module:string;
@@ -22,9 +30,11 @@ export type Category = {
   scope:string;
   dimension:string;
   formulaCount:number;
+  formulaSpecs?:FormulaSpec[];
   fields:Field[];
   capacity:number;
   headerRow?:number;
+  sheetOrder?:number;
   isCustom?:boolean;
 };
 export type PortalModule = {
@@ -39,6 +49,9 @@ export type PortalModule = {
   storagePath?:string;
   uploadedAt?:string;
   uploadedBy?:string;
+  updatedAt?:string;
+  updatedBy?:string;
+  sortOrder?:number;
   isCustom?:boolean;
   departmentIds?:string[];
 };
@@ -170,6 +183,80 @@ const KNOWN_NIRF_WEIGHTS: Record<string, string> = {
   PR: "10",
 };
 
+const KNOWN_NIRF_ORDER: Record<string, number> = {
+  TLR: 1,
+  RP: 2,
+  GO: 3,
+  OI: 4,
+  PR: 5,
+};
+
+function extractModuleNumericRank(mod: Pick<PortalModule, "code" | "name" | "filename" | "sortOrder">): number {
+  const fromFile = mod.filename?.match(/^(?:criteria\s*)?(\d+)[\s._-]/i);
+  if (fromFile) return Number(fromFile[1]);
+  const fromName = mod.name?.match(/^(?:criteria\s*)?(\d+)[\s._-]/i);
+  if (fromName) return Number(fromName[1]);
+  const baseToken = mod.code.toUpperCase().split(/[_-]/)[0] || "";
+  if (baseToken in KNOWN_NIRF_ORDER) return KNOWN_NIRF_ORDER[baseToken];
+  if (typeof mod.sortOrder === "number" && Number.isFinite(mod.sortOrder)) {
+    return 100 + mod.sortOrder;
+  }
+  return 999;
+}
+
+/** Sorts modules consistently by workbook number / NIRF sequence (TLR→RP→GO→OI→PR), then natural name. */
+export function sortModulesOrderWise<T extends Pick<PortalModule, "code" | "name" | "filename" | "sortOrder">>(
+  mods: T[]
+): T[] {
+  return [...mods].sort((a, b) => {
+    const rankDiff = extractModuleNumericRank(a) - extractModuleNumericRank(b);
+    if (rankDiff !== 0) return rankDiff;
+    const nameDiff = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+    if (nameDiff !== 0) return nameDiff;
+    return a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: "base" });
+  });
+}
+
+/** Sorts categories by parent module order first, then exact worksheet tab order within that workbook. */
+export function sortCategoriesOrderWise<T extends Pick<Category, "id" | "module" | "name" | "sheetOrder">>(
+  cats: T[],
+  orderedModules: Array<Pick<PortalModule, "code">>
+): T[] {
+  const modulePos = new Map<string, number>();
+  orderedModules.forEach((m, idx) => modulePos.set(m.code, idx));
+  return [...cats].sort((a, b) => {
+    const mA = modulePos.get(a.module) ?? 9999;
+    const mB = modulePos.get(b.module) ?? 9999;
+    if (mA !== mB) return mA - mB;
+    const sA = typeof a.sheetOrder === "number" ? a.sheetOrder : 9999;
+    const sB = typeof b.sheetOrder === "number" ? b.sheetOrder : 9999;
+    if (sA !== sB) return sA - sB;
+    return 0;
+  });
+}
+
+/** Formats a module title with clear department scope when applicable, avoiding duplicate names across departments. */
+export function formatModuleDisplayName(
+  mod: Pick<PortalModule, "code" | "name" | "departmentIds">,
+  departments: Array<{ id: string; code: string }> = [],
+  includeDeptTag = true
+): string {
+  const cleanName = (mod.name || mod.code).trim();
+  if (!includeDeptTag || !mod.departmentIds || mod.departmentIds.length === 0) {
+    return cleanName;
+  }
+  const deptCodes = mod.departmentIds
+    .map((id) => departments.find((d) => d.id === id)?.code)
+    .filter(Boolean) as string[];
+  if (deptCodes.length === 0) return cleanName;
+  const tag = deptCodes.length <= 2 ? deptCodes.join(", ") : `${deptCodes.slice(0, 2).join(", ")} +${deptCodes.length - 2}`;
+  const lower = cleanName.toLowerCase();
+  if (deptCodes.every((c) => lower.includes(`[${c.toLowerCase()}]`))) {
+    return cleanName;
+  }
+  return `${cleanName} [${tag}]`;
+}
+
 /** Normalize any candidate module code to 1-16 uppercase ASCII characters. */
 export function normalizeModuleCode(raw: string): string {
   return raw
@@ -196,10 +283,11 @@ export function deduplicateModuleCode(
   return `${base.slice(0, 10)}_${Date.now().toString(36).slice(-5).toUpperCase()}`.slice(0, 16);
 }
 
-/** Suggest clean module metadata from an Excel filename while avoiding code collisions. */
+/** Suggest clean module metadata from an Excel filename while avoiding code collisions and cryptic suffixes. */
 export function deriveExcelModuleMeta(
   fileName: string,
-  usedCodes: Iterable<string> = []
+  usedCodes: Iterable<string> = [],
+  deptCodeHint?: string | null
 ): { code: string; name: string; weight: string } {
   const stem = fileName.replace(/\.xlsx$/i, "").trim();
   const displayClean = stem.replace(/^[\d.\s_-]+/, "").trim() || stem;
@@ -227,7 +315,16 @@ export function deriveExcelModuleMeta(
     }
   }
 
-  const code = deduplicateModuleCode(baseCode || "MOD1", usedCodes);
+  const cleanDeptHint = deptCodeHint
+    ? deptCodeHint.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 6)
+    : "";
+  const taken = new Set(Array.from(usedCodes, (c) => c.toUpperCase()));
+  const preferredBase =
+    baseCode && cleanDeptHint && taken.has(baseCode)
+      ? `${baseCode.slice(0, 15 - cleanDeptHint.length)}_${cleanDeptHint}`
+      : baseCode || "MOD1";
+
+  const code = deduplicateModuleCode(preferredBase, taken);
   const name = displayClean.replace(/[_-]+/g, " ").trim() || stem || code;
   const weight = knownToken ? KNOWN_NIRF_WEIGHTS[knownToken] || "0" : "0";
   return { code, name, weight };

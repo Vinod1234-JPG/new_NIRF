@@ -163,9 +163,12 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!["super_admin", "dean"].includes(membership.role)) {
+    if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
       return NextResponse.json(
-        { error: "Only Super Admin or Dean can add, allocate, or remove portal Excel modules." },
+        {
+          error:
+            "Coordinators can fill, import, and export assigned data only. Only Super Admin, Dean, or Department HOD can manage or update Excel templates.",
+        },
         { status: 403 }
       );
     }
@@ -183,6 +186,12 @@ export async function POST(request: Request) {
 
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
+      if (!["super_admin", "dean"].includes(membership.role)) {
+        return NextResponse.json(
+          { error: "Only Super Admin or Dean can allocate or remove institutional modules." },
+          { status: 403 }
+        );
+      }
       const body = await request.json();
       if (body?.action === "remove") {
         const targetCode = String(body.moduleCode || "").trim().toUpperCase();
@@ -342,6 +351,7 @@ export async function POST(request: Request) {
         : "verified-department-and-category-assignment";
     const importRows = String(form.get("importRows") || "false") === "true";
     const replaceExisting = String(form.get("replaceExisting") || "false") === "true";
+    const updateTargetCode = normalizeModuleCode(String(form.get("updateTargetCode") || "").trim());
     const cycleId = String(form.get("cycleId") || "").trim();
     const departmentId = String(form.get("departmentId") || "").trim();
     const rawDeptIdsJson = String(form.get("departmentIds") || "").trim();
@@ -366,21 +376,89 @@ export async function POST(request: Request) {
     ) {
       explicitDeptIds = [departmentId];
     }
-    const allocatedDepartmentIds =
-      scope === "institutional" ? [] : Array.from(new Set(explicitDeptIds));
+
+    const isHodUser = membership.role === "department_admin";
+    if (isHodUser && !membership.department_id) {
+      return NextResponse.json(
+        { error: "Your HOD account is missing a department assignment." },
+        { status: 403 }
+      );
+    }
 
     const current = await loadCustomModulesSnapshot(adminClient);
+    const updateTargetMod = updateTargetCode
+      ? current.modules.find((m) => m.code === updateTargetCode)
+      : undefined;
+
+    if (updateTargetCode && !updateTargetMod) {
+      return NextResponse.json(
+        { error: `Module ${updateTargetCode} was not found for template update.` },
+        { status: 404 }
+      );
+    }
+
+    if (isHodUser && updateTargetMod) {
+      const targetDepts = updateTargetMod.departmentIds || [];
+      const ownsTarget =
+        targetDepts.length === 1 && targetDepts[0] === membership.department_id;
+      if (!ownsTarget) {
+        return NextResponse.json(
+          {
+            error:
+              "Department HODs can only update templates dedicated exclusively to their own department.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
+    const allocatedDepartmentIds = isHodUser
+      ? [membership.department_id!]
+      : scope === "institutional"
+      ? []
+      : updateTargetMod && explicitDeptIds.length === 0 && !rawDeptIdsJson && !departmentId
+      ? updateTargetMod.departmentIds || []
+      : Array.from(new Set(explicitDeptIds));
+
+    let deptCodeHint: string | null = null;
+    if (allocatedDepartmentIds.length === 1) {
+      const { data: dRow } = await adminClient
+        .from("nirf_departments")
+        .select("code")
+        .eq("id", allocatedDepartmentIds[0])
+        .maybeSingle();
+      deptCodeHint = dRow?.code || null;
+    }
+
     const existingCodes = current.modules.map((m) => m.code);
-    const requestedCode = rawCode
+    const requestedCode = updateTargetMod
+      ? updateTargetMod.code
+      : rawCode
       ? normalizeModuleCode(rawCode)
-      : deriveExcelModuleMeta(file.name, existingCodes).code;
+      : deriveExcelModuleMeta(file.name, existingCodes, deptCodeHint).code;
 
     const existingWithCode = current.modules.find((m) => m.code === requestedCode);
-    const isIntentionalReplace = Boolean(
+    const sameDeptScope = Boolean(
       existingWithCode &&
-        (replaceExisting ||
-          existingWithCode.filename.toLowerCase() === file.name.toLowerCase())
+        JSON.stringify([...(existingWithCode.departmentIds || [])].sort()) ===
+          JSON.stringify([...allocatedDepartmentIds].sort())
     );
+    const isIntentionalReplace = Boolean(
+      updateTargetMod ||
+        (existingWithCode &&
+          replaceExisting &&
+          (sameDeptScope || !isHodUser))
+    );
+
+    if (isHodUser && existingWithCode && isIntentionalReplace && !updateTargetMod) {
+      const targetDepts = existingWithCode.departmentIds || [];
+      if (!(targetDepts.length === 1 && targetDepts[0] === membership.department_id)) {
+        return NextResponse.json(
+          { error: "Department HODs cannot overwrite modules owned by another department." },
+          { status: 403 }
+        );
+      }
+    }
 
     const moduleCode =
       existingWithCode && !isIntentionalReplace
@@ -397,16 +475,17 @@ export async function POST(request: Request) {
       );
     }
 
-    const moduleName =
-      rawName || file.name.replace(/\.xlsx$/i, "").replace(/[_-]+/g, " ").trim();
+    const moduleName = updateTargetMod
+      ? rawName || updateTargetMod.name
+      : rawName || file.name.replace(/\.xlsx$/i, "").replace(/[_-]+/g, " ").trim();
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const parsed = await ExcelEngine.parseUploadedExcelModule(buffer, {
       moduleCode,
       moduleName,
-      description,
-      weight,
-      scope,
+      description: description || updateTargetMod?.description,
+      weight: weight > 0 || !updateTargetMod ? weight : updateTargetMod.weight,
+      scope: updateTargetMod ? (updateTargetMod.departmentIds?.length === 0 ? scope : "verified-department-and-category-assignment") : scope,
       filename: file.name,
     });
 
@@ -437,12 +516,21 @@ export async function POST(request: Request) {
       if (!uploadErr) {
         parsed.module.storageBucket = bucketName;
         parsed.module.storagePath = storagePath;
+        if (existingWithCode && isIntentionalReplace && existingWithCode.storagePath) {
+          await deleteStorageObjects(adminClient, [existingWithCode], []).catch(() => undefined);
+        }
       }
     } catch {
       // Storage failure does not block database registration; clean export fallback remains active
     }
 
-    parsed.module.uploadedBy = membership.full_name;
+    parsed.module.uploadedBy = existingWithCode?.uploadedBy || membership.full_name;
+    parsed.module.updatedBy = membership.full_name;
+    parsed.module.updatedAt = new Date().toISOString();
+    parsed.module.sortOrder =
+      existingWithCode && isIntentionalReplace
+        ? existingWithCode.sortOrder ?? Math.max(0, current.modules.indexOf(existingWithCode))
+        : current.modules.length;
     parsed.module.departmentIds = allocatedDepartmentIds;
 
     // Register every sheet inside public.nirf_categories so RLS, nirf_save_record, and assignments work natively
@@ -470,10 +558,22 @@ export async function POST(request: Request) {
     }
 
     const latestSnapshot = await loadCustomModulesSnapshot(adminClient);
-    const nextModules = [
-      ...latestSnapshot.modules.filter((m) => m.code !== parsed.module.code),
-      parsed.module,
-    ];
+    const oldModCategories = latestSnapshot.categories.filter(
+      (c) => c.module === parsed.module.code
+    );
+    const newCatIdSet = new Set(parsed.categories.map((c) => c.id));
+    const removedOldCatIds = oldModCategories
+      .map((c) => c.id)
+      .filter((id) => !newCatIdSet.has(id));
+    if (isIntentionalReplace && removedOldCatIds.length > 0) {
+      await adminClient.from("nirf_assignments").delete().in("category_id", removedOldCatIds);
+    }
+
+    const nextModules = isIntentionalReplace
+      ? latestSnapshot.modules.map((m) =>
+          m.code === parsed.module.code ? parsed.module : m
+        )
+      : [...latestSnapshot.modules, parsed.module];
     const nextCategories = [
       ...latestSnapshot.categories.filter((c) => c.module !== parsed.module.code),
       ...parsed.categories,

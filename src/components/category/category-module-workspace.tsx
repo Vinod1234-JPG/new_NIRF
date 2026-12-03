@@ -17,6 +17,15 @@ import {
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
+import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import {
+  TemplateUpdateModal,
+  type TemplateUpdateTarget,
+} from "@/components/ui/template-update-modal";
+import {
+  SafeExcelEvaluator,
+  type ModuleEvaluationReport,
+} from "@/formula-engine/excel-evaluator";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -105,8 +114,13 @@ export function CategoryModuleWorkspace({
   const [sheetFormulas, setSheetFormulas] = useState<
     Array<{ cell: string; normalizedExpression: string; status: string }>
   >([]);
+  const [moduleEval, setModuleEval] = useState<ModuleEvaluationReport | null>(null);
+  const [updateTemplateTarget, setUpdateTemplateTarget] =
+    useState<TemplateUpdateTarget | null>(null);
 
   const inputFields = (activeCategory?.fields || []).filter((f) => !f.computed);
+  const computedFields = (activeCategory?.fields || []).filter((f) => f.computed);
+  const allTableFields = activeCategory?.fields || [];
   const [visibleKeys, setVisibleKeys] = useState<string[]>([]);
   const [showColPicker, setShowColPicker] = useState(false);
 
@@ -143,7 +157,7 @@ export function CategoryModuleWorkspace({
 
   useEffect(() => {
     if (!activeCategory) return;
-    const cols = activeCategory.fields.filter((f) => !f.computed).slice(0, 5).map((f) => f.key);
+    const cols = activeCategory.fields.slice(0, 6).map((f) => f.key);
     setVisibleKeys(cols);
     setPage(0);
     setSearchQuery("");
@@ -250,12 +264,20 @@ export function CategoryModuleWorkspace({
       if (dqs && activeCycleId) dqs.set("cycle", activeCycleId);
       if (dqs && activeDepartmentId) dqs.set("department", activeDepartmentId);
 
-      const [, recRes, distRes] = await Promise.all([
+      const eqs = new URLSearchParams({
+        action: "module_eval",
+        module: effectiveModuleCode,
+      });
+      if (activeCycleId) eqs.set("cycle", activeCycleId);
+      if (activeDepartmentId) eqs.set("department", activeDepartmentId);
+
+      const [, recRes, distRes, evalRes] = await Promise.all([
         formulasPromise,
         fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" }),
         dqs
           ? fetch(`/api/portal?${dqs.toString()}`, { cache: "no-store" })
           : Promise.resolve(null),
+        fetch(`/api/portal?${eqs.toString()}`, { cache: "no-store" }),
       ]);
 
       const recJson = await recRes.json();
@@ -264,6 +286,13 @@ export function CategoryModuleWorkspace({
       }
       setRecords(recJson.data || []);
       setTotalRecords(recJson.total || 0);
+
+      if (evalRes.ok) {
+        const evalJson = await evalRes.json().catch(() => null);
+        setModuleEval(evalJson?.report || null);
+      } else {
+        setModuleEval(null);
+      }
 
       if (distRes && distRes.ok) {
         const distJson = await distRes.json();
@@ -540,7 +569,46 @@ export function CategoryModuleWorkspace({
     }
   };
 
-  const displayedFields = inputFields.filter((f) => visibleKeys.includes(f.key));
+  const displayedFields = allTableFields.filter((f) => visibleKeys.includes(f.key));
+
+  const renderCellDisplayValue = (
+    field: Category["fields"][number],
+    rec: RecordData
+  ): string => {
+    const raw = rec.values[field.key];
+    if (raw !== undefined && raw !== "") return String(raw);
+    if (field.computed && activeCategory?.formulaSpecs) {
+      const spec = activeCategory.formulaSpecs.find(
+        (sp) => sp.fieldKey === field.key
+      );
+      if (spec) {
+        const val = SafeExcelEvaluator.evaluateRowFormula(
+          spec.expression,
+          rec.values,
+          spec.rowIndex
+        );
+        if (val !== null && val !== undefined && val !== "") {
+          return typeof val === "number"
+            ? (Math.round(val * 100) / 100).toLocaleString()
+            : typeof val === "boolean"
+            ? val
+              ? "Yes"
+              : "No"
+            : String(val);
+        }
+      }
+    }
+    return "—";
+  };
+
+  const canUpdateModuleTemplate =
+    sessionStatus === "authenticated" &&
+    moduleMeta &&
+    (role === "super_admin" ||
+      role === "dean" ||
+      (role === "department_admin" &&
+        moduleMeta.departmentIds?.length === 1 &&
+        moduleMeta.departmentIds[0] === member?.department_id));
 
   if (sessionStatus === "loading" || isLoadingData) {
     return (
@@ -645,6 +713,25 @@ export function CategoryModuleWorkspace({
                 : "Export Original Template"}
             </span>
           </button>
+
+          {canUpdateModuleTemplate && moduleMeta && (
+            <button
+              type="button"
+              onClick={() =>
+                setUpdateTemplateTarget({
+                  code: moduleMeta.code,
+                  name: moduleMeta.name,
+                  filename: moduleMeta.filename,
+                  weight: moduleMeta.weight,
+                  departmentIds: moduleMeta.departmentIds,
+                })
+              }
+              className="nirf-btn nirf-btn-secondary text-xs"
+            >
+              <PortalIcon name="xl" />
+              <span>Update Template</span>
+            </button>
+          )}
 
           {userCanWriteAnyInModule && (
             <button
@@ -902,13 +989,29 @@ export function CategoryModuleWorkspace({
                   Analytical Calculation Status
                 </h3>
                 <p className="text-xs text-text-muted">
-                  Calculations remain unavailable until verified database inputs and supported formulas pass backend evaluation.
+                  Live backend formula evaluations and aggregate totals from committed database inputs.
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning text-xs font-bold self-start">
-                Calculation Pending Verified Inputs
+              <span
+                className={`px-3 py-1 rounded-full border text-xs font-bold self-start ${
+                  moduleEval && moduleEval.calculatedCount > 0
+                    ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+                    : "bg-semantic-warning-bg border-semantic-warning-border text-semantic-warning"
+                }`}
+              >
+                {moduleEval && moduleEval.calculatedCount > 0
+                  ? `${moduleEval.calculatedCount} Formula${moduleEval.calculatedCount === 1 ? "" : "s"} Calculated`
+                  : "Calculation Pending Verified Inputs"}
               </span>
             </div>
+
+            {moduleEval && (
+              <LiveFormulaPanel
+                reports={[moduleEval]}
+                title="Live Evaluated Excel Formulas & Rollups"
+                subtitle="Automatically recalculated whenever records or Excel templates are updated"
+              />
+            )}
 
             {sheetFormulas.length > 0 && (
               <div className="table-scroll rounded-[var(--r-md)] border border-border">
@@ -992,18 +1095,38 @@ export function CategoryModuleWorkspace({
               <p className="text-xs font-bold text-text-muted uppercase">
                 Category Calculation Status
               </p>
-              <p className="font-display text-xl font-bold text-semantic-warning mt-2">
-                {activeCategory.formulaCount > 0
-                  ? `${activeCategory.formulaCount} Registered`
+              <p className="font-display text-xl font-bold text-text-primary mt-2">
+                {computedFields.length > 0 || activeCategory.formulaCount > 0
+                  ? `${moduleEval?.calculatedCount ?? 0} Live / ${activeCategory.formulaCount} Formulas`
                   : "Direct Record Table"}
               </p>
               <p className="text-xs text-text-muted mt-1">
-                {activeCategory.formulaCount > 0
-                  ? "Requires verified database evaluation"
+                {computedFields.length > 0 || activeCategory.formulaCount > 0
+                  ? "Computed columns update automatically from saved rows"
                   : "Record totals computed via SQL aggregates"}
               </p>
             </div>
           </div>
+
+          {moduleEval &&
+            (moduleEval.formulaResults.some((fr) => fr.categoryId === activeCategory.id) ||
+              moduleEval.sheetRollups.some((sr) => sr.categoryId === activeCategory.id)) && (
+              <LiveFormulaPanel
+                reports={[
+                  {
+                    ...moduleEval,
+                    formulaResults: moduleEval.formulaResults.filter(
+                      (fr) => fr.categoryId === activeCategory.id
+                    ),
+                    sheetRollups: moduleEval.sheetRollups.filter(
+                      (sr) => sr.categoryId === activeCategory.id
+                    ),
+                  },
+                ]}
+                compact
+                title={`${activeCategory.name} · Live Excel Formula & Rollup Summary`}
+              />
+            )}
 
           {/* Distribution Visualization Card */}
           {groupField && (
@@ -1130,7 +1253,7 @@ export function CategoryModuleWorkspace({
                           Done
                         </button>
                       </div>
-                      {inputFields.map((f) => (
+                      {allTableFields.map((f) => (
                         <label
                           key={f.key}
                           className="flex items-center gap-2 text-xs cursor-pointer py-0.5 text-text-primary"
@@ -1148,7 +1271,10 @@ export function CategoryModuleWorkspace({
                               }
                             }}
                           />
-                          <span className="truncate">{f.label}</span>
+                          <span className="truncate">
+                            {f.label}
+                            {f.computed ? " (fx)" : ""}
+                          </span>
                         </label>
                       ))}
                     </div>
@@ -1242,12 +1368,11 @@ export function CategoryModuleWorkspace({
                           {displayedFields.map((f) => (
                             <td
                               key={f.key}
-                              className="font-medium text-text-primary max-w-[220px] truncate"
+                              className={`font-medium max-w-[220px] truncate ${
+                                f.computed ? "font-mono text-accent-text" : "text-text-primary"
+                              }`}
                             >
-                              {rec.values[f.key] !== undefined &&
-                              rec.values[f.key] !== ""
-                                ? String(rec.values[f.key])
-                                : "—"}
+                              {renderCellDisplayValue(f, rec)}
                             </td>
                           ))}
                           <td className="text-text-muted tabular-nums whitespace-nowrap">
@@ -1280,9 +1405,7 @@ export function CategoryModuleWorkspace({
                         <div key={f.key} className="flex justify-between gap-3">
                           <span className="text-text-muted truncate">{f.label}</span>
                           <span className="font-semibold text-text-primary text-right truncate">
-                            {rec.values[f.key] !== undefined && rec.values[f.key] !== ""
-                              ? String(rec.values[f.key])
-                              : "—"}
+                            {renderCellDisplayValue(f, rec)}
                           </span>
                         </div>
                       ))}
@@ -1758,6 +1881,17 @@ export function CategoryModuleWorkspace({
           </div>
         </div>
       </NirfModal>
+
+      <TemplateUpdateModal
+        target={updateTemplateTarget}
+        onClose={() => setUpdateTemplateTarget(null)}
+        cycleId={activeCycleId || cycles[0]?.id || ""}
+        onUpdated={(msg) => {
+          setActionBanner({ tone: "success", text: msg });
+          void loadCategoryData();
+          void refreshWorkspace();
+        }}
+      />
     </div>
   );
 }

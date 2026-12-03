@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
 import {
   MAX_EXCEL_MODULES,
   deriveExcelModuleMeta,
+  formatModuleDisplayName,
   roleNames,
 } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -15,6 +16,12 @@ import {
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
+import {
+  TemplateUpdateModal,
+  type TemplateUpdateTarget,
+} from "@/components/ui/template-update-modal";
+import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -159,6 +166,36 @@ export function InstitutionalDashboardHub({
   const [deleteDeptError, setDeleteDeptError] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [updateTemplateTarget, setUpdateTemplateTarget] =
+    useState<TemplateUpdateTarget | null>(null);
+  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
+  const [evalLoading, setEvalLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthorizedForView || modules.length === 0) {
+      setEvalReports([]);
+      return;
+    }
+    let cancelled = false;
+    setEvalLoading(true);
+    const qs = new URLSearchParams({ action: "evaluate_all" });
+    if (activeCycleId) qs.set("cycle", activeCycleId);
+    if (activeDepartmentId) qs.set("department", activeDepartmentId);
+    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.reports) {
+          setEvalReports(json.reports);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setEvalLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthorizedForView, modules.length, activeCycleId, activeDepartmentId]);
 
   const moduleStats = modules.map((m) => {
     const moduleCats = categories.filter((c) => c.module === m.code);
@@ -175,7 +212,8 @@ export function InstitutionalDashboardHub({
 
     return {
       code: m.code,
-      name: m.name,
+      name: formatModuleDisplayName(m, departments, !selectedScopeDept),
+      rawName: m.name,
       weight: m.weight,
       filename: m.filename,
       departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
@@ -472,10 +510,21 @@ export function InstitutionalDashboardHub({
   const getFileSelectionKey = (file: File) =>
     `${(file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name}::${file.size}`;
 
+  const getSingleDeptCodeHint = () => {
+    if (excelDeptId && excelDeptId !== "__ALL__" && excelDeptId !== "__MULTI__") {
+      return departments.find((d) => d.id === excelDeptId)?.code || null;
+    }
+    if (excelDeptId === "__MULTI__" && excelMultiDeptIds.length === 1) {
+      return departments.find((d) => d.id === excelMultiDeptIds[0])?.code || null;
+    }
+    return null;
+  };
+
   const computeBatchMeta = (files: File[]) => {
     const used = new Set(modules.map((m) => m.code.toUpperCase()));
+    const deptHint = getSingleDeptCodeHint();
     return files.map((file) => {
-      const meta = deriveExcelModuleMeta(file.name, used);
+      const meta = deriveExcelModuleMeta(file.name, used, deptHint);
       used.add(meta.code.toUpperCase());
       return meta;
     });
@@ -518,7 +567,7 @@ export function InstitutionalDashboardHub({
       const usedCodes = modules
         .filter((m) => m.code !== existingSameName?.code)
         .map((m) => m.code);
-      const meta = deriveExcelModuleMeta(onlyFile.name, usedCodes);
+      const meta = deriveExcelModuleMeta(onlyFile.name, usedCodes, getSingleDeptCodeHint());
       setExcelCode(existingSameName ? existingSameName.code : meta.code);
       setExcelName(existingSameName ? existingSameName.name : meta.name);
       setExcelWeight(existingSameName ? String(existingSameName.weight || 0) : meta.weight);
@@ -988,20 +1037,35 @@ export function InstitutionalDashboardHub({
         <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <span className="text-xs font-bold text-text-muted">
-              Official NIRF Score
+              Calculated Formulas &amp; NIRF Score
             </span>
             <span className="text-semantic-warning text-lg">
               <PortalIcon name="trophy" />
             </span>
           </div>
-          <div className="my-3 font-display text-2xl font-bold text-semantic-warning">
-            {scoreStatus.isCalculable && scoreStatus.overallScore !== null
-              ? scoreStatus.overallScore
-              : "Unavailable"}
-          </div>
-          <p className="text-xs text-text-muted">
-            {scoreStatus.notice || "Requires verified inputs & formulas"}
-          </p>
+          {(() => {
+            const calcTotal = evalReports.reduce((s, r) => s + r.calculatedCount, 0);
+            const totalFormulaCount = evalReports.reduce(
+              (s, r) => s + r.formulaResults.length,
+              0
+            );
+            return (
+              <>
+                <div className="my-3 font-display text-2xl font-bold text-text-primary tabular-nums">
+                  {scoreStatus.isCalculable && scoreStatus.overallScore !== null
+                    ? scoreStatus.overallScore
+                    : calcTotal > 0
+                    ? `${calcTotal} Calculated`
+                    : "Unavailable"}
+                </div>
+                <p className="text-xs text-text-muted">
+                  {calcTotal > 0
+                    ? `${calcTotal}/${totalFormulaCount} Excel formulas live; official NIRF PR survey marks pending`
+                    : scoreStatus.notice || "Requires verified inputs & formulas"}
+                </p>
+              </>
+            );
+          })()}
         </div>
       </div>
 
@@ -1236,9 +1300,24 @@ export function InstitutionalDashboardHub({
                           <button
                             type="button"
                             onClick={() =>
+                              setUpdateTemplateTarget({
+                                code: m.code,
+                                name: m.rawName,
+                                filename: m.filename,
+                                weight: m.weight,
+                                departmentIds: m.departmentIds,
+                              })
+                            }
+                            className="font-bold text-accent-text hover:underline"
+                          >
+                            Update
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
                               setAllocateTarget({
                                 code: m.code,
-                                name: m.name,
+                                name: m.rawName,
                                 departmentIds: m.departmentIds,
                               })
                             }
@@ -1263,6 +1342,16 @@ export function InstitutionalDashboardHub({
           )}
         </div>
       </div>
+
+      {/* Live Formula & Column Calculation Summary */}
+      {isAuthorizedForView && (
+        <LiveFormulaPanel
+          reports={evalReports}
+          loading={evalLoading}
+          compact
+          title={`Live Formula & Aggregate Calculations${selectedScopeDept ? ` (${selectedScopeDept.code})` : ""}`}
+        />
+      )}
 
       {/* Super Admin & Dean Team Directory */}
       {canMutate && (
@@ -2436,6 +2525,17 @@ export function InstitutionalDashboardHub({
           </div>
         </div>
       </NirfModal>
+
+      {/* Update Existing Excel Template Modal */}
+      <TemplateUpdateModal
+        target={updateTemplateTarget}
+        onClose={() => setUpdateTemplateTarget(null)}
+        cycleId={activeCycleId || cycles[0]?.id || ""}
+        onUpdated={(msg) => {
+          setBanner({ tone: "success", text: msg });
+          void refreshWorkspace();
+        }}
+      />
 
       {/* Confirm Remove All Excel Modules Modal */}
       <NirfModal

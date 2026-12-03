@@ -1,10 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfModal } from "@/components/ui/nirf-ui";
+import {
+  TemplateUpdateModal,
+  type TemplateUpdateTarget,
+} from "@/components/ui/template-update-modal";
+import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 
 export function DepartmentAdminHub() {
   const {
@@ -12,6 +18,8 @@ export function DepartmentAdminHub() {
     backendConfigured,
     member,
     departments,
+    cycles,
+    activeCycleId,
     overview,
     members,
     assignments,
@@ -48,6 +56,34 @@ export function DepartmentAdminHub() {
     tone: "success" | "error";
     text: string;
   } | null>(null);
+  const [updateTemplateTarget, setUpdateTemplateTarget] =
+    useState<TemplateUpdateTarget | null>(null);
+  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
+  const [evalLoading, setEvalLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthorizedHod || modules.length === 0) {
+      setEvalReports([]);
+      return;
+    }
+    let cancelled = false;
+    setEvalLoading(true);
+    const qs = new URLSearchParams({ action: "evaluate_all" });
+    if (activeCycleId) qs.set("cycle", activeCycleId);
+    if (member?.department_id) qs.set("department", member.department_id);
+    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.reports) setEvalReports(json.reports);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setEvalLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthorizedHod, modules.length, activeCycleId, member?.department_id]);
 
   const handleInviteCoordinator = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -436,6 +472,101 @@ export function DepartmentAdminHub() {
           </div>
         )}
       </div>
+
+      {/* Department Excel Modules & Scoped Template Updates */}
+      {isAuthorizedHod && (
+        <div className="nirf-card p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-text-primary">
+                Department Excel Modules ({modules.length})
+              </h2>
+              <p className="text-xs text-text-muted">
+                Ordered modules allocated to {dept?.code || "your department"}. Update templates dedicated to your department or open worksheets to import/edit records.
+              </p>
+            </div>
+          </div>
+
+          {modules.length === 0 ? (
+            <p className="text-xs text-text-muted py-4">
+              No Excel modules allocated to your department yet. Ask Super Admin or Dean to allocate a workbook.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
+              {modules.map((m) => {
+                const modCats = categories.filter((c) => c.module === m.code);
+                const modRecords = overview
+                  .filter((o) => categoryById(o.category_id)?.module === m.code)
+                  .reduce((s, r) => s + Number(r.records || 0), 0);
+                const canHodUpdate =
+                  Array.isArray(m.departmentIds) &&
+                  m.departmentIds.length === 1 &&
+                  m.departmentIds[0] === member?.department_id;
+                return (
+                  <div
+                    key={m.code}
+                    className="p-4 rounded-[var(--r-sm)] border border-border bg-panel-2 flex flex-col justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
+                          {m.code}
+                        </span>
+                        <span className="text-[11px] font-semibold text-text-muted tabular-nums">
+                          {modCats.length} sheets · {modRecords} rec
+                        </span>
+                      </div>
+                      <p className="font-bold text-text-primary text-sm truncate">
+                        {m.name}
+                      </p>
+                      <p className="font-mono text-[11px] text-text-muted truncate">
+                        {m.filename}
+                      </p>
+                    </div>
+                    <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
+                      <Link
+                        href={`/workbooks/${encodeURIComponent(m.code)}`}
+                        className="font-bold text-accent-text hover:underline"
+                      >
+                        Open Worksheets →
+                      </Link>
+                      {canHodUpdate ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUpdateTemplateTarget({
+                              code: m.code,
+                              name: m.name,
+                              filename: m.filename,
+                              weight: m.weight,
+                              departmentIds: m.departmentIds,
+                            })
+                          }
+                          className="font-bold text-text-primary hover:text-accent-text hover:underline"
+                        >
+                          Update Template
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-text-muted">Shared Institutional</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Live Formula & Column Calculation Summary */}
+      {isAuthorizedHod && (
+        <LiveFormulaPanel
+          reports={evalReports}
+          loading={evalLoading}
+          compact
+          title={`Live Formula & Aggregate Calculations (${dept?.code || "Department"})`}
+        />
+      )}
 
       {/* Department Categories Grid */}
       <div className="nirf-card p-6 space-y-4">
@@ -846,6 +977,16 @@ export function DepartmentAdminHub() {
           })()}
         </form>
       </NirfModal>
+
+      <TemplateUpdateModal
+        target={updateTemplateTarget}
+        onClose={() => setUpdateTemplateTarget(null)}
+        cycleId={activeCycleId || cycles[0]?.id || ""}
+        onUpdated={(msg) => {
+          setBanner({ tone: "success", text: msg });
+          void refreshWorkspace();
+        }}
+      />
     </div>
   );
 }

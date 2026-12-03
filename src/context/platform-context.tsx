@@ -18,6 +18,8 @@ import {
   filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
   filterOverviewByVisibleCategories,
+  sortCategoriesOrderWise,
+  sortModulesOrderWise,
 } from "@/features/portal/model";
 import {
   PlatformBranding,
@@ -366,7 +368,7 @@ export function PlatformProvider({
           .map((a) => a.category_id)
       : [];
 
-  const { modules: visibleModules, categories: visibleCategories } =
+  const { modules: filteredModules, categories: filteredCategories } =
     member?.role === "coordinator"
       ? filterModulesAndCategoriesForCoordinator(
           dynamicModules,
@@ -379,6 +381,9 @@ export function PlatformProvider({
           dynamicCategories,
           scopedModuleDeptId
         );
+
+  const visibleModules = sortModulesOrderWise(filteredModules);
+  const visibleCategories = sortCategoriesOrderWise(filteredCategories, visibleModules);
 
   const scopedOverview = filterOverviewByVisibleCategories(
     overview,

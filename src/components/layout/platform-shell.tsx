@@ -5,7 +5,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { usePlatform } from "@/context/platform-context";
-import { MAX_EXCEL_MODULES, roleNames, rolePaths } from "@/features/portal/model";
+import {
+  MAX_EXCEL_MODULES,
+  formatModuleDisplayName,
+  roleNames,
+  rolePaths,
+} from "@/features/portal/model";
 import {
   usePortalTheme,
   PortalIcon,
@@ -122,9 +127,12 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     }>
   ).filter((p) => p.visible);
 
+  const showDeptTagsInNav =
+    (role === "super_admin" || role === "dean") && !activeDepartmentId;
+
   const navWorkbooks = modules.map((m) => ({
     code: m.code,
-    name: m.name,
+    name: formatModuleDisplayName(m, departments, showDeptTagsInNav),
     weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
     sheets: m.count,
     href: `/workbooks/${encodeURIComponent(m.code)}`,

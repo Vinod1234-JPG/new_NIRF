@@ -1,0 +1,180 @@
+"use client";
+
+import React, { useState } from "react";
+import { NirfModal } from "./nirf-ui";
+import { PortalIcon } from "@/components/landing/portal-theme";
+
+export interface TemplateUpdateTarget {
+  code: string;
+  name: string;
+  filename: string;
+  weight?: number;
+  departmentIds?: string[];
+}
+
+interface TemplateUpdateModalProps {
+  target: TemplateUpdateTarget | null;
+  onClose: () => void;
+  onUpdated: (message: string) => void;
+  cycleId?: string;
+}
+
+/**
+ * Shared modal allowing Super Admin, Dean, or an authorized Department HOD
+ * to replace an existing Excel module's template workbook in place,
+ * preserving module order, department scope, and compatible coordinator assignments.
+ */
+export function TemplateUpdateModal({
+  target,
+  onClose,
+  onUpdated,
+  cycleId = "",
+}: TemplateUpdateModalProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [name, setName] = useState("");
+  const [importRows, setImportRows] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleClose = () => {
+    if (busy) return;
+    setFile(null);
+    setName("");
+    setImportRows(false);
+    setError(null);
+    onClose();
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!target || !file) {
+      setError("Choose the updated .xlsx template file first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("code", target.code);
+      form.set("updateTargetCode", target.code);
+      form.set("replaceExisting", "true");
+      form.set("name", name.trim() || target.name);
+      form.set("weight", String(target.weight || 0));
+      form.set("importRows", String(importRows));
+      if (cycleId) form.set("cycleId", cycleId);
+      if (target.departmentIds && target.departmentIds.length > 0) {
+        form.set("departmentIds", JSON.stringify(target.departmentIds));
+      }
+
+      const res = await fetch("/api/portal/modules", {
+        method: "POST",
+        body: form,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `Template update failed (HTTP ${res.status})`);
+      }
+
+      const sheetCount = Array.isArray(json.categories) ? json.categories.length : 0;
+      const msg = json.importWarning
+        ? `Updated template for ${target.code} (${sheetCount} sheets). ${json.importWarning}`
+        : `Updated template for ${target.code} (${sheetCount} worksheets${
+            json.importedCount ? `, ${json.importedCount} rows imported` : ""
+          }). Now synced across all authorized dashboards.`;
+      setFile(null);
+      setName("");
+      setImportRows(false);
+      onUpdated(msg);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update Excel template.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <NirfModal
+      open={Boolean(target)}
+      onClose={handleClose}
+      title={`Update Template · ${target?.code || ""}`}
+      subtitle={`Replaces ${target?.filename || "module template"} in place without losing order or allocations`}
+      maxWidthClass="max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        {error && (
+          <div
+            role="alert"
+            className="p-3 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg text-semantic-error font-semibold"
+          >
+            {error}
+          </div>
+        )}
+
+        <div className="p-3 rounded-[var(--r-sm)] border border-border bg-bg-2 space-y-1">
+          <p className="font-bold text-text-primary">
+            Target Module: <span className="font-mono text-accent-text">{target?.code}</span> —{" "}
+            {target?.name}
+          </p>
+          <p className="text-text-muted">
+            Current file: <span className="font-mono">{target?.filename}</span>. Updated columns and Excel formulas apply automatically across dashboards; Coordinators continue to export blank templates of their assigned sheets only.
+          </p>
+        </div>
+
+        <label className="block space-y-1.5">
+          <span className="font-bold text-text-muted">Updated Workbook File (.xlsx)</span>
+          <input
+            type="file"
+            accept=".xlsx"
+            onChange={(e) => {
+              setError(null);
+              setFile(e.target.files?.[0] || null);
+            }}
+            className="block w-full text-xs text-text-primary file:mr-3 file:py-2 file:px-3 file:rounded-[var(--r-sm)] file:border file:border-border file:bg-panel-2 file:text-text-primary file:font-semibold hover:file:border-border-strong"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="font-bold text-text-muted">Display Name (optional)</span>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={target?.name || "Keep existing display name"}
+            className="nirf-input"
+          />
+        </label>
+
+        <label className="flex items-center gap-2 cursor-pointer text-text-primary font-semibold">
+          <input
+            type="checkbox"
+            checked={importRows}
+            onChange={(e) => setImportRows(e.target.checked)}
+            className="accent-accent"
+          />
+          <span>Also import new data rows contained inside the updated workbook</span>
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleClose}
+            className="nirf-btn nirf-btn-ghost text-xs"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !file}
+            className="nirf-btn nirf-btn-primary text-xs"
+          >
+            <PortalIcon name="xl" />
+            <span>{busy ? "Updating Template..." : "Save Updated Template"}</span>
+          </button>
+        </div>
+      </form>
+    </NirfModal>
+  );
+}

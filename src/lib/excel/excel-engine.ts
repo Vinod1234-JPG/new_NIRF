@@ -5,6 +5,7 @@ import {
   categoryById,
   Category,
   Field,
+  FormulaSpec,
   matchesAuthorizedDepartment,
   modules,
   PortalModule,
@@ -1195,18 +1196,62 @@ export class ExcelEngine {
       }
 
       let formulaCount = 0;
+      const formulaSpecs: FormulaSpec[] = [];
+      const seenRowComputedCol = new Set<string>();
       const sampleRows = Math.max(0, ws.rowCount - bestHeaderRow);
-      ws.eachRow((r) => {
-        r.eachCell((cell) => {
-          if (cell.value && typeof cell.value === "object" && "formula" in cell.value) {
+      const isSummarySheet = /dashboard|summary/i.test(sheetName);
+      ws.eachRow((r, rowIdx) => {
+        r.eachCell((cell, colIdx) => {
+          const cv = cell.value;
+          if (cv && typeof cv === "object" && ("formula" in cv || "sharedFormula" in cv)) {
             formulaCount++;
+            const rawExpr =
+              "formula" in cv && typeof cv.formula === "string"
+                ? cv.formula.trim()
+                : "";
+            if (!rawExpr || formulaSpecs.length >= 100) return;
+
+            const colKey = indexToColumnLetters(colIdx);
+            const fieldMeta = fields.find((f) => f.key === colKey);
+            const isDataRowComputed =
+              !isSummarySheet &&
+              rowIdx > bestHeaderRow &&
+              Boolean(fieldMeta?.computed);
+
+            // Capture at most 1 template formula per computed data column to prevent JSON bloat
+            if (isDataRowComputed) {
+              if (seenRowComputedCol.has(colKey)) return;
+              seenRowComputedCol.add(colKey);
+            } else if (!isSummarySheet && rowIdx > bestHeaderRow + 25 && rowIdx < ws.rowCount - 15) {
+              return;
+            }
+
+            const leftLabel =
+              colIdx > 1 ? extractRawCellText(r.getCell(colIdx - 1)) : "";
+            const colA = colIdx > 1 ? extractRawCellText(r.getCell(1)) : "";
+            const headerLabel = extractRawCellText(headerRowObj.getCell(colIdx));
+            const label =
+              (isDataRowComputed ? headerLabel : "") ||
+              (leftLabel && !leftLabel.startsWith("=") ? leftLabel : "") ||
+              (colA && !colA.startsWith("=") ? colA : "") ||
+              headerLabel ||
+              cell.address;
+
+            formulaSpecs.push({
+              cell: cell.address,
+              sheet: sheetName,
+              expression: rawExpr.startsWith("=") ? rawExpr.slice(1) : rawExpr,
+              label: label.slice(0, 120),
+              fieldKey: isDataRowComputed ? colKey : undefined,
+              rowIndex: isDataRowComputed ? rowIdx : undefined,
+            });
           }
         });
       });
 
       const isGuidance = /read\s*me|instruction|guideline/i.test(sheetName);
       const isSummaryOnly =
-        /dashboard|summary/i.test(sheetName) && fields.some((f) => f.computed);
+        isSummarySheet && (fields.some((f) => f.computed) || formulaSpecs.length > 0);
       const view = isGuidance ? "guidance" : isSummaryOnly ? "mixed" : "records";
       const sheetScope = isGuidance ? "authenticated-guidance" : scope;
       const lastKey = fields[fields.length - 1]?.key || "A";
@@ -1215,14 +1260,18 @@ export class ExcelEngine {
         id: catId,
         module: cleanCode,
         name: sheetName,
-        description: `Uploaded sheet "${sheetName}" from ${options.filename} (${fields.length} columns, headers at row ${bestHeaderRow}).`,
+        description: `${sheetName} (${fields.length} columns, row ${bestHeaderRow} headers${
+          formulaCount > 0 ? `, ${formulaCount} formulas` : ""
+        }).`,
         view,
         scope: sheetScope,
         dimension: `A1:${lastKey}${Math.max(ws.rowCount || 20, 50)}`,
         formulaCount,
+        formulaSpecs,
         fields,
         capacity: Math.max(500, sampleRows + 200),
         headerRow: bestHeaderRow,
+        sheetOrder: parsedCategories.length,
         isCustom: true,
       });
 
