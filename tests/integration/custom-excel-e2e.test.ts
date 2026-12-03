@@ -11,7 +11,11 @@ import {
   isModuleVisibleToDepartment,
   recordSchema,
 } from "@/features/portal/model";
-import { resolveDepartmentTargetsForRow } from "@/features/portal/custom-modules-server";
+import {
+  extractCustomModulesFromConfigRows,
+  filterSnapshotForMembership,
+  resolveDepartmentTargetsForRow,
+} from "@/features/portal/custom-modules-server";
 
 describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
   it("parses merged-banner and row-1 Excel sheets, validates rows, enforces department isolation, and round-trips export", async () => {
@@ -454,5 +458,34 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(outSheet.getRow(5).getCell(1).value).toBeNull();
     expect(outSheet.getRow(5).getCell(2).value).toBeNull();
     expect(outSheet.getRow(5).getCell(3).value).toBeNull();
+  });
+
+  it("extracts latest custom modules and scopes assigned modules cleanly for any department HOD", () => {
+    const extracted = extractCustomModulesFromConfigRows([
+      {
+        id: 144,
+        value: {
+          kind: "custom_modules",
+          modules: [
+            { code: "TLR_2", name: "AI TLR", description: "", weight: 30, filename: "tlr.xlsx", count: 1, departmentIds: ["dept-ai"] },
+            { code: "TLR", name: "CSE TLR", description: "", weight: 30, filename: "cse.xlsx", count: 1, departmentIds: ["dept-cse"] },
+          ],
+          categories: [
+            { id: "tlr2-fac", module: "TLR_2", name: "Faculty", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+            { id: "tlr-fac", module: "TLR", name: "Faculty", description: "", view: "records", scope: "verified-department-and-category-assignment", dimension: "A1:C10", formulaCount: 0, fields: [], capacity: 500, headerRow: 1 },
+          ],
+        },
+      },
+      { id: 1, value: { institutionName: "MIT Mysore", palette: "forest" } },
+    ]);
+
+    expect(extracted.foundCustom).toBe(true);
+    expect(extracted.brandingRows).toHaveLength(1);
+    const aiHodView = filterSnapshotForMembership(
+      { modules: extracted.modules, categories: extracted.categories },
+      { role: "department_admin", department_id: "dept-ai" }
+    );
+    expect(aiHodView.modules.map((m) => m.code)).toEqual(["TLR_2"]);
+    expect(aiHodView.categories.map((c) => c.id)).toEqual(["tlr2-fac"]);
   });
 });

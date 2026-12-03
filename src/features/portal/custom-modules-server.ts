@@ -34,6 +34,7 @@ export function getAdminSupabaseClient(): SupabaseClient | null {
 export function extractCustomModulesFromConfigRows(
   rows: Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
 ): {
+  foundCustom: boolean;
   modules: PortalModule[];
   categories: Category[];
   brandingRows: Array<{ id: number; value: Record<string, unknown>; created_at: string }>;
@@ -66,6 +67,7 @@ export function extractCustomModulesFromConfigRows(
   }
 
   return {
+    foundCustom: Boolean(latestCustom),
     modules: latestCustom?.modules || [],
     categories: latestCustom?.categories || [],
     brandingRows,
@@ -91,6 +93,45 @@ export async function loadCustomModulesSnapshot(
   }
 
   return { modules: [], categories: [] };
+}
+
+/**
+ * Persists the active custom_modules snapshot and prunes superseded historical snapshots
+ * so nirf_config stays small and bootstrap queries never time out for HODs or Coordinators.
+ */
+export async function saveCustomModulesSnapshot(
+  adminClient: SupabaseClient,
+  userId: string,
+  modules: PortalModule[],
+  categories: Category[]
+): Promise<{ error: string | null }> {
+  const { data: inserted, error } = await adminClient
+    .from("nirf_config")
+    .insert({
+      value: {
+        kind: "custom_modules",
+        modules,
+        categories,
+        updatedAt: new Date().toISOString(),
+      },
+      created_by: userId,
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  if (inserted?.id) {
+    await adminClient
+      .from("nirf_config")
+      .delete()
+      .contains("value", { kind: "custom_modules" })
+      .lt("id", inserted.id);
+  }
+
+  return { error: null };
 }
 
 /** Filters custom modules & worksheets for department-scoped users (HOD / Coordinator). */

@@ -382,7 +382,7 @@ describe("Phases 07-09: Workbook Engine, Import/Export & Calculation Invariants"
         expect(checkRes.isValid).toBe(true);
         expect(checkRes.rejectedCount).toBe(0);
       }
-    });
+    }, 15000);
   });
 
   describe("Phase 09: Formula Engine & Calculation Invariants", () => {

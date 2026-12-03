@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     }
 
     if (action === "bootstrap") {
-      const [departments, cycles, config, assignments, customSnapshot] = await Promise.all([
+      const [departments, cycles, config, assignments] = await Promise.all([
         client.from("nirf_departments").select("id,code,name").order("name"),
         client
           .from("nirf_cycles")
@@ -65,7 +65,6 @@ export async function GET(request: Request) {
           .order("id", { ascending: false })
           .limit(20),
         client.from("nirf_assignments").select("user_id,category_id"),
-        loadCustomModulesSnapshot(client),
       ]);
 
       if (
@@ -83,6 +82,10 @@ export async function GET(request: Request) {
       const extracted = extractCustomModulesFromConfigRows(
         (config.data || []) as Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
       );
+
+      const customSnapshot = extracted.foundCustom
+        ? { modules: extracted.modules, categories: extracted.categories }
+        : await loadCustomModulesSnapshot(client);
 
       const assignedIds =
         membership.role === "coordinator"

@@ -21,6 +21,7 @@ export function DepartmentAdminHub() {
     categoryById,
     refreshWorkspace,
     totalCommittedRecords,
+    dataError,
   } = usePlatform();
 
   const isAuthorizedHod =
@@ -232,6 +233,22 @@ export function DepartmentAdminHub() {
             <span>HOD Sign In</span>
             <PortalIcon name="arrow" />
           </Link>
+        </div>
+      )}
+
+      {dataError && (
+        <div
+          role="alert"
+          className="nirf-card p-4 bg-semantic-error-bg border-semantic-error-border text-xs text-semantic-error flex items-center justify-between gap-3"
+        >
+          <span>{dataError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshWorkspace()}
+            className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs shrink-0"
+          >
+            Retry
+          </button>
         </div>
       )}
 

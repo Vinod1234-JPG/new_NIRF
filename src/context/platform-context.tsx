@@ -285,7 +285,7 @@ export function PlatformProvider({
         const eData = await evRes.json();
         setEvidence(eData.data || []);
       }
-      initializedRef.current = true;
+      initializedRef.current = bootRes.ok;
     } catch {
       setDataError("Unable to reach the backend service. Please retry.");
     } finally {

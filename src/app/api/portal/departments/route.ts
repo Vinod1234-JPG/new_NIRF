@@ -4,6 +4,7 @@ import { identity, sameOrigin } from "@/features/portal/server";
 import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  saveCustomModulesSnapshot,
 } from "@/features/portal/custom-modules-server";
 
 export const dynamic = "force-dynamic";
@@ -279,15 +280,12 @@ export async function POST(request: Request) {
               }
             : m
         );
-        await adminClient.from("nirf_config").insert({
-          value: {
-            kind: "custom_modules",
-            modules: nextModules,
-            categories: snapshot.categories,
-            updatedAt: new Date().toISOString(),
-          },
-          created_by: membership.user_id,
-        });
+        await saveCustomModulesSnapshot(
+          adminClient,
+          membership.user_id,
+          nextModules,
+          snapshot.categories
+        );
       }
 
       await adminClient.from("nirf_audit").insert({

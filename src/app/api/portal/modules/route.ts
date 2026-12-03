@@ -14,6 +14,7 @@ import {
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   resolveDepartmentTargetsForRow,
+  saveCustomModulesSnapshot,
   savePortalRecordServer,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
@@ -198,15 +199,12 @@ export async function POST(request: Request) {
         const nextModules = current.modules.filter((m) => m.code !== targetCode);
         const nextCategories = current.categories.filter((c) => c.module !== targetCode);
 
-        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
-          value: {
-            kind: "custom_modules",
-            modules: nextModules,
-            categories: nextCategories,
-            updatedAt: new Date().toISOString(),
-          },
-          created_by: membership.user_id,
-        });
+        const { error: cfgErr } = await saveCustomModulesSnapshot(
+          adminClient,
+          membership.user_id,
+          nextModules,
+          nextCategories
+        );
 
         if (cfgErr) {
           return NextResponse.json(
@@ -236,15 +234,12 @@ export async function POST(request: Request) {
         const current = await loadCustomModulesSnapshot(adminClient);
         const removedCatIds = current.categories.map((c) => c.id);
 
-        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
-          value: {
-            kind: "custom_modules",
-            modules: [],
-            categories: [],
-            updatedAt: new Date().toISOString(),
-          },
-          created_by: membership.user_id,
-        });
+        const { error: cfgErr } = await saveCustomModulesSnapshot(
+          adminClient,
+          membership.user_id,
+          [],
+          []
+        );
 
         if (cfgErr) {
           return NextResponse.json(
@@ -295,15 +290,12 @@ export async function POST(request: Request) {
           m.code === targetCode ? { ...m, departmentIds: validDeptIds } : m
         );
 
-        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
-          value: {
-            kind: "custom_modules",
-            modules: nextModules,
-            categories: current.categories,
-            updatedAt: new Date().toISOString(),
-          },
-          created_by: membership.user_id,
-        });
+        const { error: cfgErr } = await saveCustomModulesSnapshot(
+          adminClient,
+          membership.user_id,
+          nextModules,
+          current.categories
+        );
 
         if (cfgErr) {
           return NextResponse.json(
@@ -487,19 +479,16 @@ export async function POST(request: Request) {
       ...parsed.categories,
     ];
 
-    const { error: cfgErr } = await adminClient.from("nirf_config").insert({
-      value: {
-        kind: "custom_modules",
-        modules: nextModules,
-        categories: nextCategories,
-        updatedAt: new Date().toISOString(),
-      },
-      created_by: membership.user_id,
-    });
+    const { error: cfgErr } = await saveCustomModulesSnapshot(
+      adminClient,
+      membership.user_id,
+      nextModules,
+      nextCategories
+    );
 
     if (cfgErr) {
       return NextResponse.json(
-        { error: `Could not save custom module registry: ${cfgErr.message}` },
+        { error: `Could not save custom module registry: ${cfgErr}` },
         { status: 500 }
       );
     }
