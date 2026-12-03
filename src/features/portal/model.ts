@@ -84,6 +84,16 @@ export function filterModulesAndCategoriesForCoordinator(
   const visibleModules = deptScoped.modules.filter((m) => activeCodes.has(m.code));
   return { modules: visibleModules, categories: visibleCategories };
 }
+
+/** Filters overview row counts strictly to categories present in the caller's active visible modules. */
+export function filterOverviewByVisibleCategories<T extends { category_id: string }>(
+  overviewRows: T[],
+  visibleCategories: Pick<Category, "id">[]
+): T[] {
+  if (visibleCategories.length === 0) return [];
+  const visibleIds = new Set(visibleCategories.map((c) => c.id));
+  return overviewRows.filter((item) => visibleIds.has(item.category_id));
+}
 export const MAX_EXCEL_MODULES = 100;
 const GENERIC_EXCEL_TOKENS = new Set([
   "NIRF",

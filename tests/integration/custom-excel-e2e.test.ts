@@ -7,6 +7,7 @@ import {
   deriveExcelModuleMeta,
   filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
+  filterOverviewByVisibleCategories,
   isModuleVisibleToDepartment,
   recordSchema,
 } from "@/features/portal/model";
@@ -270,5 +271,19 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(outWb.getWorksheet("Survey Readiness Evidence")!.getRow(2).getCell(1).value).toBe(
       "Accreditation PDF"
     );
+  });
+
+  it("zeros out institutional and role overview counts when Excel modules are removed", () => {
+    const rawOverview = [
+      { category_id: "pr-survey", records: 120 },
+      { category_id: "rp-pub", records: 1466 },
+    ];
+
+    const partial = filterOverviewByVisibleCategories(rawOverview, [{ id: "pr-survey" }]);
+    expect(partial).toEqual([{ category_id: "pr-survey", records: 120 }]);
+
+    // After removing all Excel modules, stale DB overview rows must never appear for Super Admin, Dean, HOD, or Coordinator
+    const cleared = filterOverviewByVisibleCategories(rawOverview, []);
+    expect(cleared).toEqual([]);
   });
 });

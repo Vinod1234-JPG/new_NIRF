@@ -17,6 +17,7 @@ import {
   Category,
   filterModulesAndCategoriesForCoordinator,
   filterModulesAndCategoriesForDepartment,
+  filterOverviewByVisibleCategories,
 } from "@/features/portal/model";
 import {
   PlatformBranding,
@@ -375,10 +376,7 @@ export function PlatformProvider({
           scopedModuleDeptId
         );
 
-  const visibleCategoryIds = new Set(visibleCategories.map((c) => c.id));
-  const scopedOverview = scopedModuleDeptId
-    ? overview.filter((item) => visibleCategoryIds.has(item.category_id))
-    : overview;
+  const scopedOverview = filterOverviewByVisibleCategories(overview, visibleCategories);
 
   const totalCommittedRecords = scopedOverview.reduce(
     (sum, item) => sum + Number(item.records || 0),

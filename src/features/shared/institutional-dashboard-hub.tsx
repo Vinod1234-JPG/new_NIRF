@@ -85,6 +85,7 @@ export function InstitutionalDashboardHub({
   const [excelError, setExcelError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
+  const [removeAllOpen, setRemoveAllOpen] = useState(false);
   const [allocateTarget, setAllocateTarget] = useState<{
     code: string;
     name: string;
@@ -615,23 +616,31 @@ export function InstitutionalDashboardHub({
     }
   };
 
-  const handleRemoveExcelModule = async () => {
-    if (!removeModuleCode) return;
+  const handleRemoveExcelModule = async (mode: "single" | "all" = "single") => {
+    if (mode === "single" && !removeModuleCode) return;
     setBusy(true);
     setBanner(null);
     try {
+      const payload =
+        mode === "all"
+          ? { action: "remove-all" }
+          : { action: "remove", moduleCode: removeModuleCode };
       const res = await fetch("/api/portal/modules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "remove", moduleCode: removeModuleCode }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to remove module.");
+      if (!res.ok) throw new Error(json.error || "Failed to remove Excel module(s).");
       setBanner({
         tone: "success",
-        text: `Removed module ${removeModuleCode} from active dashboards.`,
+        text:
+          mode === "all"
+            ? "Removed all Excel modules, worksheets, records, assignments, and templates across Super Admin, Dean, HODs, and Coordinators."
+            : `Removed module ${removeModuleCode} and its records across all dashboards.`,
       });
       setRemoveModuleCode(null);
+      setRemoveAllOpen(false);
       await refreshWorkspace();
     } catch (err) {
       setBanner({
@@ -997,7 +1006,7 @@ export function InstitutionalDashboardHub({
                 Sign in as {isSuperAdmin ? "Super Admin" : "Dean"} to visualize real database coverage.
               </p>
             </div>
-          ) : totalCommittedRecords === 0 ? (
+          ) : totalCommittedRecords === 0 || moduleStats.length === 0 ? (
             <div className="p-10 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted space-y-2">
               <span className="text-2xl text-accent-display inline-flex">
                 <PortalIcon name="chart" />
@@ -1093,13 +1102,24 @@ export function InstitutionalDashboardHub({
             <h2 className="font-display text-lg font-semibold text-text-primary">
               Uploaded Excel Dashboards ({moduleStats.length} / {MAX_EXCEL_MODULES})
             </h2>
-            <Link
-              href="/analytics"
-              className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
-            >
-              <span>Analytics Center</span>
-              <PortalIcon name="arrow" />
-            </Link>
+            <div className="flex items-center gap-3 shrink-0">
+              {canMutate && moduleStats.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRemoveAllOpen(true)}
+                  className="text-xs font-bold text-semantic-error hover:underline"
+                >
+                  Remove All
+                </button>
+              )}
+              <Link
+                href="/analytics"
+                className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
+              >
+                <span>Analytics Center</span>
+                <PortalIcon name="arrow" />
+              </Link>
+            </div>
           </div>
 
           {moduleStats.length > 5 && (
@@ -2343,13 +2363,13 @@ export function InstitutionalDashboardHub({
       <NirfModal
         open={Boolean(removeModuleCode)}
         title={`Remove Module ${removeModuleCode || ""}?`}
-        subtitle="Removes this Excel module from active dashboards and the sidebar"
+        subtitle="Removes this Excel module across Super Admin, Dean, HODs, and Coordinators"
         onClose={() => setRemoveModuleCode(null)}
         maxWidthClass="max-w-md"
       >
         <div className="space-y-4 text-xs">
           <p className="text-text-muted">
-            Module <strong className="text-text-primary">{removeModuleCode}</strong> will no longer appear in sidebar navigation or role dashboards. You can re-upload an updated Excel file at any time.
+            Module <strong className="text-text-primary">{removeModuleCode}</strong> and its worksheets, imported records, coordinator assignments, and stored template will be permanently deleted across all dashboards. You can re-upload an updated Excel file at any time.
           </p>
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
             <button
@@ -2362,10 +2382,42 @@ export function InstitutionalDashboardHub({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void handleRemoveExcelModule()}
+              onClick={() => void handleRemoveExcelModule("single")}
               className="nirf-btn nirf-btn-danger text-xs"
             >
               {busy ? "Removing..." : "Remove Module"}
+            </button>
+          </div>
+        </div>
+      </NirfModal>
+
+      {/* Confirm Remove All Excel Modules Modal */}
+      <NirfModal
+        open={removeAllOpen}
+        title="Remove All Excel Modules?"
+        subtitle="Applies immediately across Super Admin, Dean, HODs, and Coordinators"
+        onClose={() => setRemoveAllOpen(false)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-text-muted">
+            All <strong className="text-text-primary">{moduleStats.length} uploaded Excel module(s)</strong>, their worksheets, committed institutional/departmental records, coordinator assignments, and uploaded templates will be removed across Super Admin, Dean, HODs, and Coordinators.
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
+            <button
+              type="button"
+              onClick={() => setRemoveAllOpen(false)}
+              className="nirf-btn nirf-btn-ghost text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRemoveExcelModule("all")}
+              className="nirf-btn nirf-btn-danger text-xs"
+            >
+              {busy ? "Removing All..." : "Remove All Modules"}
             </button>
           </div>
         </div>

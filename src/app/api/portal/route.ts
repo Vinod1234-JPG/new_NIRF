@@ -108,13 +108,38 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return NextResponse.json({ data: [] });
       }
-      const result = await client.rpc("nirf_overview", {
-        p_cycle: cycle,
-        p_department: department,
-      });
-      return result.error
-        ? fail("Unable to load scoped analytics. Check database setup.", 503)
-        : NextResponse.json({ data: result.data });
+      const [result, customSnapshot, assignRes] = await Promise.all([
+        client.rpc("nirf_overview", {
+          p_cycle: cycle,
+          p_department: department,
+        }),
+        loadCustomModulesSnapshot(client),
+        membership.role === "coordinator"
+          ? client
+              .from("nirf_assignments")
+              .select("category_id")
+              .eq("user_id", membership.user_id)
+          : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
+      ]);
+      if (result.error) {
+        return fail("Unable to load scoped analytics. Check database setup.", 503);
+      }
+      const assignedIds =
+        membership.role === "coordinator"
+          ? (assignRes.data || []).map((a) => a.category_id)
+          : undefined;
+      const scopedSnapshot = filterSnapshotForMembership(
+        customSnapshot,
+        membership,
+        assignedIds
+      );
+      const activeIds = new Set(scopedSnapshot.categories.map((c) => c.id));
+      const rows = Array.isArray(result.data)
+        ? (result.data as Array<{ category_id: string }>).filter((row) =>
+            activeIds.has(row.category_id)
+          )
+        : [];
+      return NextResponse.json({ data: rows });
     }
 
     if (action === "records") {

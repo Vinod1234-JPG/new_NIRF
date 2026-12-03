@@ -23,6 +23,106 @@ export const maxDuration = 60;
 
 const uuid = z.string().uuid();
 
+type AdminClient = NonNullable<ReturnType<typeof getAdminSupabaseClient>>;
+
+async function deleteStorageObjects(
+  adminClient: AdminClient,
+  targetModules: Array<{ storageBucket?: string; storagePath?: string }>,
+  evidencePaths: string[]
+) {
+  const byBucket = new Map<string, string[]>();
+  for (const mod of targetModules) {
+    if (!mod.storageBucket || !mod.storagePath) continue;
+    const list = byBucket.get(mod.storageBucket) || [];
+    list.push(mod.storagePath);
+    byBucket.set(mod.storageBucket, list);
+  }
+  if (evidencePaths.length > 0) {
+    const evList = byBucket.get("nirf-evidence") || [];
+    evList.push(...evidencePaths);
+    byBucket.set("nirf-evidence", evList);
+  }
+  await Promise.allSettled(
+    Array.from(byBucket.entries()).map(([bucket, paths]) =>
+      adminClient.storage.from(bucket).remove(paths)
+    )
+  );
+}
+
+/**
+ * Deletes records, evidence files, assignments, category rows, and template blobs
+ * belonging to removed Excel modules in strict foreign-key dependency order.
+ */
+async function purgeModuleAssetsAndRecords(
+  adminClient: AdminClient,
+  targetModules: Array<{ storageBucket?: string; storagePath?: string }>,
+  categoryIds: string[],
+  options: { purgeAllOrphaned?: boolean } = {}
+) {
+  if (options.purgeAllOrphaned) {
+    const { data: evidenceRows } = await adminClient
+      .from("nirf_evidence")
+      .select("storage_path");
+    const evidencePaths = (evidenceRows || [])
+      .map((r) => String(r.storage_path || ""))
+      .filter(Boolean);
+
+    await deleteStorageObjects(adminClient, targetModules, evidencePaths);
+
+    // Clear child foreign-key tables before categories so no orphan rows remain.
+    await adminClient.from("nirf_evidence").delete().not("id", "is", null);
+    await adminClient.from("nirf_records").delete().not("id", "is", null);
+    await adminClient.from("nirf_assignments").delete().neq("category_id", "");
+    for (let i = 0; i < categoryIds.length; i += 100) {
+      await adminClient
+        .from("nirf_categories")
+        .delete()
+        .in("id", categoryIds.slice(i, i + 100));
+    }
+    return;
+  }
+
+  const evidencePaths: string[] = [];
+  const recordIds: string[] = [];
+  for (let i = 0; i < categoryIds.length; i += 100) {
+    const chunk = categoryIds.slice(i, i + 100);
+    const { data: recRows } = await adminClient
+      .from("nirf_records")
+      .select("id")
+      .in("category_id", chunk);
+    for (const r of recRows || []) {
+      if (r.id) recordIds.push(String(r.id));
+    }
+  }
+
+  for (let i = 0; i < recordIds.length; i += 100) {
+    const chunk = recordIds.slice(i, i + 100);
+    const { data: evRows } = await adminClient
+      .from("nirf_evidence")
+      .select("storage_path")
+      .in("record_id", chunk);
+    for (const ev of evRows || []) {
+      if (ev.storage_path) evidencePaths.push(String(ev.storage_path));
+    }
+  }
+
+  await deleteStorageObjects(adminClient, targetModules, evidencePaths);
+
+  for (let i = 0; i < recordIds.length; i += 100) {
+    await adminClient
+      .from("nirf_evidence")
+      .delete()
+      .in("record_id", recordIds.slice(i, i + 100));
+  }
+
+  for (let i = 0; i < categoryIds.length; i += 100) {
+    const chunk = categoryIds.slice(i, i + 100);
+    await adminClient.from("nirf_records").delete().in("category_id", chunk);
+    await adminClient.from("nirf_assignments").delete().in("category_id", chunk);
+    await adminClient.from("nirf_categories").delete().in("id", chunk);
+  }
+}
+
 export async function GET() {
   try {
     const { client, membership } = await identity();
@@ -90,6 +190,7 @@ export async function POST(request: Request) {
         }
 
         const current = await loadCustomModulesSnapshot(adminClient);
+        const removedModules = current.modules.filter((m) => m.code === targetCode);
         const removedCatIds = current.categories
           .filter((c) => c.module === targetCode)
           .map((c) => c.id);
@@ -114,14 +215,9 @@ export async function POST(request: Request) {
           );
         }
 
-        // Best-effort cleanup of categories if no records reference them
-        if (removedCatIds.length > 0) {
-          await adminClient
-            .from("nirf_categories")
-            .delete()
-            .in("id", removedCatIds)
-            .then(() => undefined);
-        }
+        await purgeModuleAssetsAndRecords(adminClient, removedModules, removedCatIds, {
+          purgeAllOrphaned: nextModules.length === 0,
+        });
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
@@ -133,6 +229,44 @@ export async function POST(request: Request) {
           ok: true,
           modules: nextModules,
           categories: nextCategories,
+        });
+      }
+
+      if (body?.action === "remove-all") {
+        const current = await loadCustomModulesSnapshot(adminClient);
+        const removedCatIds = current.categories.map((c) => c.id);
+
+        const { error: cfgErr } = await adminClient.from("nirf_config").insert({
+          value: {
+            kind: "custom_modules",
+            modules: [],
+            categories: [],
+            updatedAt: new Date().toISOString(),
+          },
+          created_by: membership.user_id,
+        });
+
+        if (cfgErr) {
+          return NextResponse.json(
+            { error: "Unable to clear module registry." },
+            { status: 500 }
+          );
+        }
+
+        await purgeModuleAssetsAndRecords(adminClient, current.modules, removedCatIds, {
+          purgeAllOrphaned: true,
+        });
+
+        await adminClient.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          action: "module.removed_all",
+        });
+
+        return NextResponse.json({
+          ok: true,
+          modules: [],
+          categories: [],
         });
       }
 
