@@ -61,6 +61,10 @@ export function DepartmentAdminHub() {
   const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
   const [evalLoading, setEvalLoading] = useState(false);
 
+  const moduleEvalSignature = modules
+    .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
+    .join("|");
+
   useEffect(() => {
     if (!isAuthorizedHod || modules.length === 0) {
       setEvalReports([]);
@@ -83,7 +87,7 @@ export function DepartmentAdminHub() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthorizedHod, modules.length, activeCycleId, member?.department_id]);
+  }, [isAuthorizedHod, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, member?.department_id]);
 
   const handleInviteCoordinator = async (e: React.FormEvent) => {
     e.preventDefault();

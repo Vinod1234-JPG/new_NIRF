@@ -32,7 +32,8 @@ export function TemplateUpdateModal({
 }: TemplateUpdateModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
-  const [importRows, setImportRows] = useState(false);
+  const [importRows, setImportRows] = useState(true);
+  const [syncReplaceRows, setSyncReplaceRows] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,7 +43,8 @@ export function TemplateUpdateModal({
     if (busy || submitLockRef.current) return;
     setFile(null);
     setName("");
-    setImportRows(false);
+    setImportRows(true);
+    setSyncReplaceRows(true);
     setError(null);
     onClose();
   };
@@ -66,6 +68,7 @@ export function TemplateUpdateModal({
       form.set("name", name.trim() || target.name);
       form.set("weight", String(target.weight || 0));
       form.set("importRows", String(importRows));
+      form.set("syncReplaceRows", String(importRows && syncReplaceRows));
       if (cycleId) form.set("cycleId", cycleId);
       if (target.departmentIds && target.departmentIds.length > 0) {
         form.set("departmentIds", JSON.stringify(target.departmentIds));
@@ -83,8 +86,10 @@ export function TemplateUpdateModal({
       const sheetCount = Array.isArray(json.categories) ? json.categories.length : 0;
       const skipped = Number(json.skippedDuplicates || 0);
       const cleaned = Number(json.cleanedDuplicates || 0);
+      const replaced = Number(json.replacedCount || 0);
       const rowNotes = [
-        json.importedCount ? `${json.importedCount} new rows imported` : "",
+        replaced > 0 ? `${replaced} previous row(s) replaced` : "",
+        json.importedCount ? `${json.importedCount} row(s) synced from Excel` : "",
         skipped > 0 ? `${skipped} duplicate row(s) skipped` : "",
         cleaned > 0 ? `${cleaned} pre-existing duplicate(s) removed` : "",
       ].filter(Boolean);
@@ -95,7 +100,8 @@ export function TemplateUpdateModal({
           }). Now synced across all authorized dashboards.`;
       setFile(null);
       setName("");
-      setImportRows(false);
+      setImportRows(true);
+      setSyncReplaceRows(true);
       onUpdated(msg);
       onClose();
     } catch (err) {
@@ -165,8 +171,20 @@ export function TemplateUpdateModal({
             onChange={(e) => setImportRows(e.target.checked)}
             className="accent-accent"
           />
-          <span>Also import new data rows contained inside the updated workbook</span>
+          <span>Sync worksheet data rows from this updated workbook across all dashboards</span>
         </label>
+
+        {importRows && (
+          <label className="flex items-center gap-2 pl-5 cursor-pointer text-text-muted font-medium">
+            <input
+              type="checkbox"
+              checked={syncReplaceRows}
+              onChange={(e) => setSyncReplaceRows(e.target.checked)}
+              className="accent-accent"
+            />
+            <span>Replace previous portal rows so dashboards show exact Excel data as-it-is</span>
+          </label>
+        )}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-border">
           <button

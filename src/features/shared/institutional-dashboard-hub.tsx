@@ -100,7 +100,7 @@ export function InstitutionalDashboardHub({
   const [excelScope, setExcelScope] = useState<
     "verified-department-and-category-assignment" | "institutional"
   >("verified-department-and-category-assignment");
-  const [excelImportRows, setExcelImportRows] = useState(false);
+  const [excelImportRows, setExcelImportRows] = useState(true);
   const [excelReplaceExisting, setExcelReplaceExisting] = useState(false);
   const [excelCycleId, setExcelCycleId] = useState("");
   const [excelDeptId, setExcelDeptId] = useState("__ALL__");
@@ -172,6 +172,10 @@ export function InstitutionalDashboardHub({
   const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
   const [evalLoading, setEvalLoading] = useState(false);
 
+  const moduleEvalSignature = modules
+    .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
+    .join("|");
+
   useEffect(() => {
     if (!isAuthorizedForView || modules.length === 0) {
       setEvalReports([]);
@@ -196,7 +200,7 @@ export function InstitutionalDashboardHub({
     return () => {
       cancelled = true;
     };
-  }, [isAuthorizedForView, modules.length, activeCycleId, activeDepartmentId]);
+  }, [isAuthorizedForView, moduleEvalSignature, totalCommittedRecords, activeCycleId, activeDepartmentId, modules.length]);
 
   const moduleStats = modules.map((m) => {
     const moduleCats = categories.filter((c) => c.module === m.code);
@@ -659,8 +663,10 @@ export function InstitutionalDashboardHub({
         form.set("name", name);
         form.set("weight", weight);
         form.set("scope", excelScope);
+        const isReplace = useCustomFields && excelReplaceExisting;
         form.set("importRows", String(excelImportRows));
-        form.set("replaceExisting", String(useCustomFields && excelReplaceExisting));
+        form.set("replaceExisting", String(isReplace));
+        form.set("syncReplaceRows", String(isReplace && excelImportRows));
         form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
         form.set(
           "departmentId",
@@ -701,7 +707,7 @@ export function InstitutionalDashboardHub({
       setExcelCode("");
       setExcelName("");
       setExcelWeight("0");
-      setExcelImportRows(false);
+      setExcelImportRows(true);
       setExcelReplaceExisting(false);
       setUploadProgress(null);
       const previewCodes =
@@ -759,8 +765,8 @@ export function InstitutionalDashboardHub({
         tone: "success",
         text:
           mode === "all"
-            ? "Removed all Excel modules, worksheets, records, assignments, and templates across Super Admin, Dean, HODs, and Coordinators."
-            : `Removed module ${removeModuleCode} and its records across all dashboards.`,
+            ? `Removed all ${Number(json.removedModules ?? 0) || ""} uploaded Excel module(s) and cleared ${Number(json.removedRecords ?? 0).toLocaleString()} database record(s) across Super Admin, Dean, HODs, and Coordinators. Ready for fresh Excel uploads.`
+            : `Removed module ${removeModuleCode} and its database records across all dashboards.`,
       });
       setRemoveModuleCode(null);
       setRemoveAllOpen(false);
@@ -1260,13 +1266,13 @@ export function InstitutionalDashboardHub({
                 : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
             </h2>
             <div className="flex items-center gap-3 shrink-0">
-              {!selectedScopeDept && canMutate && moduleStats.length > 0 && (
+              {canMutate && (modules.length > 0 || totalCommittedRecords > 0) && (
                 <button
                   type="button"
                   onClick={() => setRemoveAllOpen(true)}
                   className="text-xs font-bold text-semantic-error hover:underline"
                 >
-                  Remove All
+                  Remove All (Excel + DB)
                 </button>
               )}
               <Link
@@ -2602,14 +2608,15 @@ export function InstitutionalDashboardHub({
       {/* Confirm Remove All Excel Modules Modal */}
       <NirfModal
         open={removeAllOpen}
-        title="Remove All Excel Modules?"
+        title="Remove All Excel Modules & Database Data?"
         subtitle="Applies immediately across Super Admin, Dean, HODs, and Coordinators"
         onClose={() => setRemoveAllOpen(false)}
         maxWidthClass="max-w-md"
       >
         <div className="space-y-4 text-xs">
           <p className="text-text-muted">
-            All <strong className="text-text-primary">{moduleStats.length} uploaded Excel module(s)</strong>, their worksheets, committed institutional/departmental records, coordinator assignments, and uploaded templates will be removed across Super Admin, Dean, HODs, and Coordinators.
+            All <strong className="text-text-primary">{modules.length} uploaded Excel module(s)</strong>, their worksheet schemas, all{" "}
+            <strong className="text-text-primary">{totalCommittedRecords.toLocaleString()} database record(s)</strong>, coordinator assignments, evidence files, and uploaded templates will be permanently removed across Super Admin, Dean, HODs, and Coordinators so you can upload fresh Excel files cleanly.
           </p>
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
             <button
@@ -2625,7 +2632,7 @@ export function InstitutionalDashboardHub({
               onClick={() => void handleRemoveExcelModule("all")}
               className="nirf-btn nirf-btn-danger text-xs"
             >
-              {busy ? "Removing All..." : "Remove All Modules"}
+              {busy ? "Clearing All Data..." : "Remove All Excel & DB Data"}
             </button>
           </div>
         </div>

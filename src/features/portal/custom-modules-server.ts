@@ -744,6 +744,79 @@ export async function deduplicatePortalRecords(params: {
 }
 
 /**
+ * Replaces previously active nirf_records for updated/replaced Excel module worksheets in the given
+ * cycle/department scope so an updated workbook reflects its exact new rows as-it-is across dashboards.
+ */
+export async function clearReplacedCategoryRecords(params: {
+  adminClient: SupabaseClient;
+  userId: string;
+  actorRole: string;
+  categoryIds: string[];
+  cycleId: string;
+  departmentIds?: string[] | null;
+}): Promise<{ cleared: number; error: string | null }> {
+  const { adminClient, userId, actorRole, categoryIds, cycleId, departmentIds } = params;
+  const uniqueCatIds = Array.from(new Set(categoryIds.filter(Boolean)));
+  if (uniqueCatIds.length === 0) return { cleared: 0, error: null };
+
+  const targetDepts = departmentIds && departmentIds.length > 0 ? departmentIds : null;
+
+  const { data: existingRows, error } = await fetchAllRecordsPaginated<{ id: string }>(
+    (from, to) => {
+      let q = adminClient
+        .from("nirf_records")
+        .select("id")
+        .in("category_id", uniqueCatIds)
+        .eq("cycle_id", cycleId)
+        .is("deleted_at", null)
+        .order("id", { ascending: true })
+        .range(from, to);
+      if (targetDepts) {
+        q = q.in("department_id", targetDepts);
+      }
+      return q;
+    },
+    50000
+  );
+
+  if (error) return { cleared: 0, error };
+  if (existingRows.length === 0) return { cleared: 0, error: null };
+
+  const ids = existingRows.map((r) => r.id);
+  const nowIso = new Date().toISOString();
+  let cleared = 0;
+
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const { error: updErr } = await adminClient
+      .from("nirf_records")
+      .update({ deleted_at: nowIso, updated_by: userId, updated_at: nowIso })
+      .in("id", chunk);
+    if (updErr) {
+      return { cleared, error: updErr.message };
+    }
+    cleared += chunk.length;
+  }
+
+  await adminClient
+    .from("nirf_audit")
+    .insert({
+      actor_id: userId,
+      actor_role: actorRole,
+      department_id: targetDepts && targetDepts.length === 1 ? targetDepts[0] : null,
+      category_id: uniqueCatIds.length === 1 ? uniqueCatIds[0] : null,
+      action: "workbook.synced_replace",
+      after_values: { cleared, categories: uniqueCatIds.length },
+    })
+    .then(
+      () => undefined,
+      () => undefined
+    );
+
+  return { cleared, error: null };
+}
+
+/**
  * Bulk-inserts validated rows in exact Excel sheet order with monotonically increasing created_at
  * timestamps, using multiset canonical deduplication so re-importing the same workbook or double-clicking
  * never creates duplicate rows while healing any existing duplicate copies in scope.

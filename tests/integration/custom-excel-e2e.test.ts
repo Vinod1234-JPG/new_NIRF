@@ -910,4 +910,39 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     const d6 = outWb.getWorksheet("Faculty Master")!.getCell("D6").value as { sharedFormula?: string };
     expect(d6?.sharedFormula).toBe("D5");
   });
+
+  it("preserves custom Excel department text and negative numbers verbatim as-it-is without altering source data", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Custom Metrics");
+    ws.getRow(1).values = ["Department", "Metric", "Delta Variance"];
+    ws.getRow(2).values = ["Computer Science and Engineering", "Budget Drift", -15.5];
+    ws.getRow(3).values = ["CSE", "Growth", 42];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "CUSTOM_RAW",
+      moduleName: "Custom Raw Excel",
+      weight: 0,
+      scope: "verified-department-and-category-assignment",
+      filename: "Custom.xlsx",
+    });
+
+    const cat = parsed.categories[0]!;
+    const validated = await ExcelEngine.validateImport(
+      buf,
+      "CUSTOM_RAW",
+      "CSE",
+      cat.id,
+      "Computer Science and Engineering",
+      parsed.categories
+    );
+
+    expect(validated.isValid).toBe(true);
+    expect(validated.addedCount).toBe(2);
+    expect(validated.previewRows[0]!.values.A).toBe("Computer Science and Engineering");
+    expect(validated.previewRows[0]!.values.C).toBe(-15.5);
+
+    const schema = recordSchema(cat);
+    expect(schema.safeParse(validated.previewRows[0]!.values).success).toBe(true);
+  });
 });

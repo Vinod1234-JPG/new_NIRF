@@ -1491,16 +1491,20 @@ export function CategoryModuleWorkspace({
                               {page * pageSize + rowIdx + 1}
                             </td>
                           )}
-                          {displayedFields.map((f) => (
-                            <td
-                              key={f.key}
-                              className={`font-medium max-w-[220px] truncate ${
-                                f.computed ? "font-mono text-accent-text" : "text-text-primary"
-                              }`}
-                            >
-                              {renderCellDisplayValue(f, rec)}
-                            </td>
-                          ))}
+                          {displayedFields.map((f) => {
+                            const cellText = renderCellDisplayValue(f, rec);
+                            return (
+                              <td
+                                key={f.key}
+                                title={cellText}
+                                className={`font-medium max-w-[260px] truncate ${
+                                  f.computed ? "font-mono text-accent-text" : "text-text-primary"
+                                }`}
+                              >
+                                {cellText}
+                              </td>
+                            );
+                          })}
                           <td className="text-text-muted tabular-nums whitespace-nowrap">
                             {new Date(rec.updated_at).toLocaleDateString()}
                           </td>

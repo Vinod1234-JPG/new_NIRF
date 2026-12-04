@@ -423,8 +423,9 @@ export function categoryById(id:string) {return categories.find(c=>c.id===id);}
 export function canWrite(role?:Role) {return role==='super_admin'||role==='dean'||role==='department_admin'||role==='coordinator';}
 export function recordSchema(category:Category) {
   const fields:Record<string,z.ZodTypeAny>={};
+  const allowNegative = Boolean(category.isCustom);
   for(const f of category.fields.filter(f=>!f.computed)) {
-    fields[f.key] = f.type==='number' ? z.number().finite().min(0).optional() :
+    fields[f.key] = f.type==='number' ? (allowNegative ? z.number().finite().optional() : z.number().finite().min(0).optional()) :
       f.options.length ? z.string().refine(v=>v===''||f.options.includes(v),'Choose a source-defined option').optional() :
       f.type==='date' ? z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/,'Use a valid date').optional() : z.string().max(4000).optional();
   }

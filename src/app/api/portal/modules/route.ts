@@ -11,6 +11,8 @@ import {
 } from "@/features/portal/model";
 import {
   bulkInsertPortalRecordsOrdered,
+  clearReplacedCategoryRecords,
+  fetchAllRecordsPaginated,
   filterSnapshotForMembership,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
@@ -59,39 +61,72 @@ async function purgeModuleAssetsAndRecords(
   targetModules: Array<{ storageBucket?: string; storagePath?: string }>,
   categoryIds: string[],
   options: { purgeAllOrphaned?: boolean } = {}
-) {
+): Promise<{ removedRecords: number }> {
   if (options.purgeAllOrphaned) {
-    const { data: evidenceRows } = await adminClient
-      .from("nirf_evidence")
-      .select("storage_path");
-    const evidencePaths = (evidenceRows || [])
+    const { data: evRows } = await fetchAllRecordsPaginated<{ storage_path: string | null }>(
+      (from, to) => adminClient.from("nirf_evidence").select("storage_path").range(from, to),
+      50000
+    );
+    const evidencePaths = evRows
       .map((r) => String(r.storage_path || ""))
       .filter(Boolean);
 
-    await deleteStorageObjects(adminClient, targetModules, evidencePaths);
-
-    // Clear child foreign-key tables before categories so no orphan rows remain.
-    await adminClient.from("nirf_evidence").delete().not("id", "is", null);
-    await adminClient.from("nirf_records").delete().not("id", "is", null);
-    await adminClient.from("nirf_assignments").delete().neq("category_id", "");
-    for (let i = 0; i < categoryIds.length; i += 100) {
-      await adminClient
-        .from("nirf_categories")
-        .delete()
-        .in("id", categoryIds.slice(i, i + 100));
+    const templateBucket = process.env.SUPABASE_BUCKET_TEMPLATES || "original-templates";
+    const listedTemplates: string[] = [];
+    try {
+      const { data: storageFiles } = await adminClient.storage
+        .from(templateBucket)
+        .list("custom-modules", { limit: 1000 });
+      for (const f of storageFiles || []) {
+        if (f?.name) listedTemplates.push(`custom-modules/${f.name}`);
+      }
+    } catch {
+      // Ignore storage list failures if bucket does not exist yet
     }
-    return;
+
+    const combinedModules = [
+      ...targetModules,
+      ...listedTemplates.map((storagePath) => ({
+        storageBucket: templateBucket,
+        storagePath,
+      })),
+    ];
+    await deleteStorageObjects(adminClient, combinedModules, evidencePaths);
+
+    const { data: allRecs } = await fetchAllRecordsPaginated<{ id: string }>(
+      (from, to) => adminClient.from("nirf_records").select("id").range(from, to),
+      50000
+    );
+
+    // Clear ALL Excel/database data tables cleanly in strict FK order.
+    await adminClient
+      .from("nirf_evidence")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+    await adminClient
+      .from("nirf_records")
+      .delete()
+      .neq("id", "00000000-0000-0000-0000-000000000000");
+    await adminClient.from("nirf_assignments").delete().neq("category_id", "");
+    await adminClient.from("nirf_categories").delete().neq("id", "");
+    return { removedRecords: allRecs.length };
   }
 
   const evidencePaths: string[] = [];
   const recordIds: string[] = [];
   for (let i = 0; i < categoryIds.length; i += 100) {
     const chunk = categoryIds.slice(i, i + 100);
-    const { data: recRows } = await adminClient
-      .from("nirf_records")
-      .select("id")
-      .in("category_id", chunk);
-    for (const r of recRows || []) {
+    const { data: recRows } = await fetchAllRecordsPaginated<{ id: string }>(
+      (from, to) =>
+        adminClient
+          .from("nirf_records")
+          .select("id")
+          .in("category_id", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      50000
+    );
+    for (const r of recRows) {
       if (r.id) recordIds.push(String(r.id));
     }
   }
@@ -122,6 +157,7 @@ async function purgeModuleAssetsAndRecords(
     await adminClient.from("nirf_assignments").delete().in("category_id", chunk);
     await adminClient.from("nirf_categories").delete().in("id", chunk);
   }
+  return { removedRecords: recordIds.length };
 }
 
 export async function GET() {
@@ -222,20 +258,25 @@ export async function POST(request: Request) {
           );
         }
 
-        await purgeModuleAssetsAndRecords(adminClient, removedModules, removedCatIds, {
-          purgeAllOrphaned: nextModules.length === 0,
-        });
+        const purgeRes = await purgeModuleAssetsAndRecords(
+          adminClient,
+          removedModules,
+          removedCatIds,
+          { purgeAllOrphaned: nextModules.length === 0 }
+        );
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
           actor_role: membership.role,
           action: "module.removed",
+          after_values: { moduleCode: targetCode, removedRecords: purgeRes.removedRecords },
         });
 
         return NextResponse.json({
           ok: true,
           modules: nextModules,
           categories: nextCategories,
+          removedRecords: purgeRes.removedRecords,
         });
       }
 
@@ -257,20 +298,29 @@ export async function POST(request: Request) {
           );
         }
 
-        await purgeModuleAssetsAndRecords(adminClient, current.modules, removedCatIds, {
-          purgeAllOrphaned: true,
-        });
+        const purgeRes = await purgeModuleAssetsAndRecords(
+          adminClient,
+          current.modules,
+          removedCatIds,
+          { purgeAllOrphaned: true }
+        );
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
           actor_role: membership.role,
           action: "module.removed_all",
+          after_values: {
+            removedModules: current.modules.length,
+            removedRecords: purgeRes.removedRecords,
+          },
         });
 
         return NextResponse.json({
           ok: true,
           modules: [],
           categories: [],
+          removedModules: current.modules.length,
+          removedRecords: purgeRes.removedRecords,
         });
       }
 
@@ -351,6 +401,7 @@ export async function POST(request: Request) {
         : "verified-department-and-category-assignment";
     const importRows = String(form.get("importRows") || "false") === "true";
     const replaceExisting = String(form.get("replaceExisting") || "false") === "true";
+    const syncReplaceRows = String(form.get("syncReplaceRows") || "false") === "true";
     const updateTargetCode = normalizeModuleCode(String(form.get("updateTargetCode") || "").trim());
     const cycleId = String(form.get("cycleId") || "").trim();
     const departmentId = String(form.get("departmentId") || "").trim();
@@ -595,6 +646,7 @@ export async function POST(request: Request) {
 
     // Optional immediate import of existing data rows inside the uploaded Excel
     let importedCount = 0;
+    let replacedCount = 0;
     let skippedDuplicates = 0;
     let cleanedDuplicates = 0;
     let importWarning: string | null = null;
@@ -630,6 +682,33 @@ export async function POST(request: Request) {
         [],
         parsed.categories
       );
+
+      // When replacing/updating a module workbook with syncReplaceRows, replace old portal rows
+      // cleanly before inserting the new sheet rows so dashboards reflect exact updated Excel data as-it-is.
+      if (isIntentionalReplace && syncReplaceRows && validation.isValid) {
+        const allModuleCatIds = Array.from(
+          new Set([...oldModCategories.map((c) => c.id), ...parsed.categories.map((c) => c.id)])
+        );
+        const scopedDeptIds = isHodUser
+          ? [membership.department_id!]
+          : allocatedDepartmentIds.length > 0
+          ? allocatedDepartmentIds
+          : singleTargetDept
+          ? [singleTargetDept]
+          : null;
+        const clearRes = await clearReplacedCategoryRecords({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.role,
+          categoryIds: allModuleCatIds,
+          cycleId,
+          departmentIds: scopedDeptIds,
+        });
+        replacedCount = clearRes.cleared;
+        if (clearRes.error && !importWarning) {
+          importWarning = clearRes.error;
+        }
+      }
 
       for (const sheetRes of validation.sheetResults) {
         if (sheetRes.errors.length > 0 && !importWarning) {
@@ -698,6 +777,7 @@ export async function POST(request: Request) {
       categories: parsed.categories,
       sheetSummaries: parsed.sheetSummaries,
       importedCount,
+      replacedCount,
       skippedDuplicates,
       cleanedDuplicates,
       importWarning,

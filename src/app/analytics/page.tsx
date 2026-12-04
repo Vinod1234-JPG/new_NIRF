@@ -56,6 +56,10 @@ export default function AnalyticsPage() {
     member &&
     member.role !== "developer";
 
+  const moduleEvalSignature = modules
+    .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
+    .join("|");
+
   useEffect(() => {
     if (!isAuthorized || modules.length === 0) {
       setEvalReports([]);
@@ -78,7 +82,7 @@ export default function AnalyticsPage() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthorized, modules.length, activeCycleId, activeDepartmentId]);
+  }, [isAuthorized, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, activeDepartmentId]);
 
   const showDeptTags =
     (member?.role === "super_admin" || member?.role === "dean") && !activeDepartmentId;

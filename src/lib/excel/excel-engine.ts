@@ -379,7 +379,11 @@ function normalizeOptionValue(raw: string, options: string[]): string | null {
   return null;
 }
 
-function parseSingleNumberToken(token: string, isSalaryField: boolean): number | null {
+function parseSingleNumberToken(
+  token: string,
+  isSalaryField: boolean,
+  allowNegative = false
+): number | null {
   const cleaned = token
     .replace(/[₹$]/g, "")
     .replace(/\b(rs\.?|inr)\b/gi, "")
@@ -390,7 +394,7 @@ function parseSingleNumberToken(token: string, isSalaryField: boolean): number |
   const lpaMatch = cleaned.match(/^([\d.]+)\s*(lpa|lac|lacs|lakh|lakhs|ctc)$/i);
   if (lpaMatch) {
     const val = Number(lpaMatch[1]);
-    if (!Number.isFinite(val) || val < 0) return null;
+    if (!Number.isFinite(val) || (!allowNegative && val < 0)) return null;
     if (lpaMatch[2].toLowerCase() === "ctc") {
       return val < 100 ? Math.round(val * 100000) : val;
     }
@@ -400,13 +404,13 @@ function parseSingleNumberToken(token: string, isSalaryField: boolean): number |
   const kMatch = cleaned.match(/^([\d.]+)\s*k$/i);
   if (kMatch) {
     const val = Number(kMatch[1]);
-    if (!Number.isFinite(val) || val < 0) return null;
+    if (!Number.isFinite(val) || (!allowNegative && val < 0)) return null;
     return Math.round(val * 1000);
   }
 
   const numOnly = cleaned.replace(/\s*(yrs?|years?)\s*$/i, "").trim();
   const num = Number(numOnly);
-  if (!Number.isFinite(num) || num < 0) return null;
+  if (!Number.isFinite(num) || (!allowNegative && num < 0)) return null;
   if (isSalaryField && num > 0 && num < 100) {
     // Handles values like "8.3" entered in lakhs in GMS Median Salary
     return Math.round(num * 100000);
@@ -416,7 +420,8 @@ function parseSingleNumberToken(token: string, isSalaryField: boolean): number |
 
 function normalizeNumberValue(
   raw: string,
-  isSalaryField = false
+  isSalaryField = false,
+  allowNegative = false
 ): { ok: boolean; value: number | null } {
   const trimmed = raw.trim();
   if (!trimmed || EMPTY_PLACEHOLDERS.has(trimmed.toLowerCase())) {
@@ -427,7 +432,7 @@ function normalizeNumberValue(
     // Handle parenthesized range/amount like "Based on Performance (3.5 - 4 LPA)"
     const parenMatch = trimmed.match(/\(([^)]*\d[^)]*)\)/);
     if (parenMatch) {
-      const inner = normalizeNumberValue(parenMatch[1], true);
+      const inner = normalizeNumberValue(parenMatch[1], true, allowNegative);
       if (inner.ok && inner.value !== null) {
         return inner;
       }
@@ -445,14 +450,14 @@ function normalizeNumberValue(
     if (suffixMatch && !/(lpa|lac|lacs|lakh|lakhs|k)$/i.test(leftToken)) {
       leftToken = `${leftToken} ${suffixMatch[1]}`;
     }
-    const leftVal = parseSingleNumberToken(leftToken, isSalaryField);
-    const rightVal = parseSingleNumberToken(rangeMatch[2].trim(), isSalaryField);
+    const leftVal = parseSingleNumberToken(leftToken, isSalaryField, allowNegative);
+    const rightVal = parseSingleNumberToken(rangeMatch[2].trim(), isSalaryField, allowNegative);
     if (leftVal !== null && rightVal !== null) {
       return { ok: true, value: Math.round((leftVal + rightVal) / 2) };
     }
   }
 
-  const parsed = parseSingleNumberToken(trimmed, isSalaryField);
+  const parsed = parseSingleNumberToken(trimmed, isSalaryField, allowNegative);
   if (parsed === null) return { ok: false, value: null };
   return { ok: true, value: parsed };
 }
@@ -520,13 +525,13 @@ function validateWorksheetRows(
 
         if (field.type === "number") {
           const isSalary = /salary|ctc/i.test(field.label);
-          const numRes = normalizeNumberValue(rawText, isSalary);
+          const numRes = normalizeNumberValue(rawText, isSalary, Boolean(category.isCustom));
           if (!numRes.ok) {
             rejectedCount++;
             errors.push({
               sheet: targetSheet.name,
               coordinate: `${field.key}${rowNumber}`,
-              message: `Invalid non-negative numeric value "${rawText}" for "${field.label}".`,
+              message: `Invalid numeric value "${rawText}" for "${field.label}".`,
             });
             return;
           }
@@ -628,7 +633,9 @@ function validateWorksheetRows(
     } else {
       if (authorizedDepartmentCode && deptField && rawRowDept) {
         rowDept = authorizedDepartmentCode;
-        rowValues[deptField.key] = authorizedDepartmentCode;
+        if (!category?.isCustom) {
+          rowValues[deptField.key] = authorizedDepartmentCode;
+        }
       }
       addedCount++;
       previewRows.push({
@@ -1367,7 +1374,7 @@ export class ExcelEngine {
         detectWorksheetHeaderStructure(ws);
       const headerRowObj = ws.getRow(bestHeaderRow);
       const fields: Field[] = [];
-      const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 500);
+      const sampleEnd = Math.min(ws.rowCount, bestHeaderRow + 5000);
 
       let mainTableDataRows = 0;
       for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
@@ -1422,7 +1429,7 @@ export class ExcelEngine {
           totalSamples++;
           if (sv instanceof Date) {
             dateHits++;
-          } else if (typeof sv === "number" && Number.isFinite(sv) && sv >= 0) {
+          } else if (typeof sv === "number" && Number.isFinite(sv)) {
             numHits++;
           } else if (
             !EMPTY_PLACEHOLDERS.has(stext.toLowerCase()) &&
