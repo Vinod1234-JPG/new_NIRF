@@ -1144,4 +1144,118 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(sumB5.formula).toBe("'RD Student Origin'!M10");
     expect(sumB5.result).toBe(10);
   });
+
+  it("never drops Academic Peer Contacts ('Department / discipline'), SS PhD Data ('MRF' + 'CSE'), or dept aliases on import", async () => {
+    const wb = new ExcelJS.Workbook();
+    const wsPeer = wb.addWorksheet("Academic Peer Contacts");
+    wsPeer.getRow(4).values = [
+      "Contact ID",
+      "Name",
+      "Designation",
+      "Institution",
+      "Department / discipline",
+      "Institution type",
+      "Status",
+    ];
+    wsPeer.getRow(5).values = [
+      { text: "peer1@example.edu", hyperlink: "mailto:peer1@example.edu" },
+      "Dr. Suresh L",
+      "Professor and HOD",
+      "RNS Institute of Technology",
+      "Education",
+      "Engineering college",
+      "Verified",
+    ];
+
+    const wsPhd = wb.addWorksheet("SS PhD Data");
+    wsPhd.getRow(4).values = [
+      "Sl. No.",
+      "Department / Research Centre",
+      "Scholar",
+      "Mode",
+      "Programme",
+      "Include",
+    ];
+    wsPhd.getRow(5).values = [1, "MRF", "Scholar 01", "Part-time", "CSE", "Yes"];
+
+    const wsFac = wb.addWorksheet("Faculty Master");
+    wsFac.getRow(4).values = ["Sl. No.", "Department (Administrative Mapping)", "Faculty Name"];
+    wsFac.getRow(5).values = [1, "CSE-AI&ML", "Prof. Alpha"];
+    wsFac.getRow(6).values = [2, "Dean-Academics", "Dr. Dean"];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "PR_MIX",
+      moduleName: "PR and TLR Mix",
+      weight: 20,
+      scope: "verified-department-and-category-assignment",
+      filename: "PR_MIX.xlsx",
+    });
+
+    const peerCat = parsed.categories.find((c) => c.name === "Academic Peer Contacts")!;
+    expect(peerCat.fields.find((f) => f.label === "Department / discipline")?.department).toBe(false);
+
+    // Pre-existing DB snapshots that previously marked "Department / discipline" as department: true must self-heal
+    const sanitized = extractCustomModulesFromConfigRows([
+      {
+        value: {
+          kind: "custom_modules",
+          modules: [parsed.module],
+          categories: [
+            {
+              ...peerCat,
+              fields: peerCat.fields.map((f) =>
+                f.label === "Department / discipline" ? { ...f, department: true } : f
+              ),
+            },
+          ],
+        },
+      },
+    ]);
+    expect(sanitized.categories[0]?.fields.find((f) => f.label === "Department / discipline")?.department).toBe(false);
+
+    const depts = [
+      { id: "d-cse", code: "CSE", name: "Computer Science & Engineering" },
+      { id: "d-aiml", code: "AIML", name: "Artificial Intelligence & Machine Learning" },
+    ];
+
+    // Academic Peer Contacts routes cleanly with zero dropped rows
+    const peerVal = await ExcelEngine.validateImport(buf, "PR_MIX", null, peerCat.id, null, parsed.categories);
+    expect(peerVal.addedCount).toBe(1);
+    expect(
+      resolveDepartmentTargetsForRow(peerVal.previewRows[0]!.values, undefined, depts, true)
+    ).toHaveLength(2);
+
+    // SS PhD Data with B="MRF", E="CSE" passes HOD validation for CSE and routes to CSE under All Departments
+    const phdCat = parsed.categories.find((c) => c.name === "SS PhD Data")!;
+    const phdHodVal = await ExcelEngine.validateImport(
+      buf,
+      "PR_MIX",
+      "CSE",
+      phdCat.id,
+      "Computer Science & Engineering",
+      parsed.categories
+    );
+    expect(phdHodVal.isValid).toBe(true);
+    expect(phdHodVal.addedCount).toBe(1);
+    const phdDeptKey = phdCat.fields.find((f) => f.department)?.key;
+    expect(
+      resolveDepartmentTargetsForRow(phdHodVal.previewRows[0]!.values, phdDeptKey, depts, true)
+    ).toEqual([
+      {
+        departmentId: "d-cse",
+        values: expect.objectContaining({ B: "MRF", E: "CSE" }),
+      },
+    ]);
+
+    // Faculty Master resolves aliases (CSE-AI&ML -> AIML) and retains unmatched institutional entries (Dean-Academics -> null)
+    const facCat = parsed.categories.find((c) => c.name === "Faculty Master")!;
+    const facDeptKey = facCat.fields.find((f) => f.department)?.key;
+    expect(
+      resolveDepartmentTargetsForRow({ A: 1, B: "CSE-AI&ML", C: "Prof. Alpha" }, facDeptKey, depts, true)
+    ).toEqual([{ departmentId: "d-aiml", values: { A: 1, B: "CSE-AI&ML", C: "Prof. Alpha" } }]);
+    expect(
+      resolveDepartmentTargetsForRow({ A: 2, B: "Dean-Academics", C: "Dr. Dean" }, facDeptKey, depts, true)
+    ).toEqual([{ departmentId: null, values: { A: 2, B: "Dean-Academics", C: "Dr. Dean" } }]);
+  });
 });

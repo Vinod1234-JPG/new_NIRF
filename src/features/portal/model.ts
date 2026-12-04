@@ -57,9 +57,28 @@ export type PortalModule = {
   departmentIds?:string[];
 };
 
+const DEPT_CANONICAL_ALIASES: Array<[RegExp, string[]]> = [
+  [/^(cse[\s_-]*(\(|\/)?\s*(ai\s*&\s*ml|aiml)\)?|ai\s*&\s*ml|ai|aiml|artificial\s+intelligence.*)$/i, ["aiml", "artificial intelligence"]],
+  [/^(cse[\s_-]*(\(|\/)?\s*(ds|data\s+science)\)?|ds|data\s+science)$/i, ["ds", "data science"]],
+  [/^(csbs|cse[\s_-]*(bs|business\s+systems))$/i, ["csbs", "business systems"]],
+  [/^(iot|cse[\s_-]*iot|icb)$/i, ["iot", "internet of things"]],
+  [/^(ce|computer\s+engineering)$/i, ["ce", "computer engineering"]],
+  [/^(ise|information\s+science.*)$/i, ["ise", "information science"]],
+  [/^(ece|electronics\s+and\s+communication.*)$/i, ["ece", "electronics and communication"]],
+  [/^(me|mech|mechanical.*)$/i, ["me", "mechanical"]],
+  [/^(cv|civil.*)$/i, ["cv", "civil"]],
+  [/^(phy|physics)$/i, ["phy", "physics"]],
+  [/^(chem|chemistry)$/i, ["chem", "chemistry"]],
+  [/^(math|maths|mathematics)$/i, ["math", "maths", "mathematics"]],
+];
+
 /** Normalizes a department label for resilient matching across Excel workbooks and DB departments. */
 export function normalizeDepartmentLabel(value: string): string {
-  return value
+  const withoutCampusSuffix = value.replace(
+    /\s*\/\s*(maharaja\s+institute.*|mitm|mit\s+mysore)\s*$/i,
+    ""
+  );
+  return withoutCampusSuffix
     .replace(/&/g, " and ")
     .replace(/\bengg\.?\b/gi, "engineering")
     .replace(/\bdept\.?\b/gi, "department")
@@ -83,8 +102,8 @@ export function matchesAuthorizedDepartment(
   if (normRaw === `${normCode} research centre` || normRaw === `${normCode} research center`) {
     return true;
   }
-  if (authName) {
-    const normAuthName = normalizeDepartmentLabel(authName);
+  const normAuthName = authName ? normalizeDepartmentLabel(authName) : "";
+  if (normAuthName) {
     if (normRaw === normAuthName) return true;
     if (
       normRaw === `${normAuthName} research centre` ||
@@ -104,6 +123,15 @@ export function matchesAuthorizedDepartment(
   const compactCode = normCode.replace(/\s+/g, "");
   if (compactRaw === compactCode) return true;
   if (normRaw.startsWith(`${normCode} `)) return true;
+
+  for (const [pattern, targets] of DEPT_CANONICAL_ALIASES) {
+    if (pattern.test(rawDept.trim()) || pattern.test(normRaw)) {
+      const targetHit = targets.some(
+        (t) => normCode === t || (normAuthName && normAuthName.includes(t))
+      );
+      if (targetHit) return true;
+    }
+  }
   return false;
 }
 

@@ -33,6 +33,22 @@ export function getAdminSupabaseClient(): SupabaseClient | null {
   return createSupabaseAdmin(url, serviceKey);
 }
 
+function sanitizeSnapshotCategories(rawCats: Category[]): Category[] {
+  return rawCats.map((cat) => {
+    if (!Array.isArray(cat.fields)) return cat;
+    const hasNonOwningDiscipline = cat.fields.some(
+      (f) => f.department && /\bdiscipline\b/i.test(f.label)
+    );
+    if (!hasNonOwningDiscipline) return cat;
+    return {
+      ...cat,
+      fields: cat.fields.map((f) =>
+        f.department && /\bdiscipline\b/i.test(f.label) ? { ...f, department: false } : f
+      ),
+    };
+  });
+}
+
 export function extractCustomModulesFromConfigRows(
   rows: Array<{ id?: number; value: Record<string, unknown>; created_at?: string }>
 ): {
@@ -55,7 +71,9 @@ export function extractCustomModulesFromConfigRows(
         latestCustom = {
           kind: "custom_modules",
           modules: Array.isArray(val.modules) ? (val.modules as PortalModule[]) : [],
-          categories: Array.isArray(val.categories) ? (val.categories as Category[]) : [],
+          categories: sanitizeSnapshotCategories(
+            Array.isArray(val.categories) ? (val.categories as Category[]) : []
+          ),
           updatedAt: String(val.updatedAt || row.created_at || ""),
         };
       }
@@ -90,7 +108,9 @@ export async function loadCustomModulesSnapshot(
     const val = data[0].value as Record<string, unknown>;
     return {
       modules: Array.isArray(val?.modules) ? (val.modules as PortalModule[]) : [],
-      categories: Array.isArray(val?.categories) ? (val.categories as Category[]) : [],
+      categories: sanitizeSnapshotCategories(
+        Array.isArray(val?.categories) ? (val.categories as Category[]) : []
+      ),
     };
   }
 
@@ -236,28 +256,44 @@ export interface SimpleDepartmentRef {
   name: string;
 }
 
-/** Resolve target department IDs for a workbook row when importing into "__ALL__" departments. */
+/** Resolve target department IDs for a workbook row when importing into "__ALL__" or scoped departments. */
 export function resolveDepartmentTargetsForRow(
   rowValues: Record<string, unknown>,
   departmentFieldKey: string | undefined,
   departments: SimpleDepartmentRef[],
   preserveRawDeptText = false
-): Array<{ departmentId: string; values: Record<string, unknown> }> {
+): Array<{ departmentId: string | null; values: Record<string, unknown> }> {
   if (departments.length === 0) return [];
+
+  const findMatchedDept = (candidate: string): SimpleDepartmentRef | undefined => {
+    const normalized = candidate.toLowerCase();
+    return (
+      departments.find(
+        (d) =>
+          d.code.toLowerCase() === normalized ||
+          d.name.toLowerCase() === normalized
+      ) ||
+      departments.find((d) =>
+        matchesAuthorizedDepartment(candidate, d.code, d.name)
+      )
+    );
+  };
 
   if (departmentFieldKey) {
     const rawDept = String(rowValues[departmentFieldKey] ?? "").trim();
     if (rawDept) {
-      const normalized = rawDept.toLowerCase();
-      const matched =
-        departments.find(
-          (d) =>
-            d.code.toLowerCase() === normalized ||
-            d.name.toLowerCase() === normalized
-        ) ||
-        departments.find((d) =>
-          matchesAuthorizedDepartment(rawDept, d.code, d.name)
-        );
+      let matched = findMatchedDept(rawDept);
+      // Secondary fallback: sheets like SS PhD Data put "MRF" in "Department / Research Centre"
+      // and put "CSE" / department name in a Programme column.
+      if (!matched) {
+        for (const [k, v] of Object.entries(rowValues)) {
+          if (k === departmentFieldKey || typeof v !== "string") continue;
+          const alt = v.trim();
+          if (!alt || alt.length > 80) continue;
+          matched = findMatchedDept(alt);
+          if (matched) break;
+        }
+      }
       if (matched) {
         return [
           {
@@ -268,13 +304,22 @@ export function resolveDepartmentTargetsForRow(
           },
         ];
       }
+      if (preserveRawDeptText) {
+        if (departments.length === 1) {
+          return [{ departmentId: departments[0].id, values: rowValues }];
+        }
+        return [{ departmentId: null, values: rowValues }];
+      }
       return [];
     }
   }
 
   return departments.map((d) => ({
     departmentId: d.id,
-    values: departmentFieldKey ? { ...rowValues, [departmentFieldKey]: d.code } : rowValues,
+    values:
+      !preserveRawDeptText && departmentFieldKey
+        ? { ...rowValues, [departmentFieldKey]: d.code }
+        : rowValues,
   }));
 }
 

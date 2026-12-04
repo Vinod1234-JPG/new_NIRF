@@ -797,7 +797,8 @@ function validateWorksheetRows(
     // SS PhD Data: Research Centre "MRF" rows list the department in Column E (Research Programme / Discipline)
     if (
       !isAuthorizedMatch &&
-      category?.id === "tlr-ss-phd-data" &&
+      (category?.id === "tlr-ss-phd-data" ||
+        /ss\s*phd\s*data/i.test(category?.name || targetSheet.name)) &&
       authorizedDepartmentCode &&
       /^(mrf|mitm|research\s*centre|mit\s*mysore)$/i.test(rawRowDept)
     ) {
@@ -1728,7 +1729,7 @@ export class ExcelEngine {
         }
 
         const isVerificationOrMetaDeptHeader =
-          /\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source)\b/i.test(
+          /\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source|discipline)\b/i.test(
             label
           );
         const isPrimaryDeptHeader =
