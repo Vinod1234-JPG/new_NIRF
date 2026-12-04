@@ -341,6 +341,15 @@ export function CategoryModuleWorkspace({
   ]);
 
   useEffect(() => {
+    setFormCycleId(activeCycleId || cycles[0]?.id || "");
+    setRecords([]);
+    setTotalRecords(0);
+    setModuleEval(null);
+    setDistribution([]);
+    setPage(0);
+  }, [activeCycleId, activeDepartmentId, cycles]);
+
+  useEffect(() => {
     void loadCategoryData();
   }, [loadCategoryData]);
 
@@ -491,7 +500,11 @@ export function CategoryModuleWorkspace({
         );
         body.set("module", effectiveModuleCode);
         body.set("category", activeCategory.id);
-        body.set("cycle", formCycleId || activeCycleId || cycles[0]?.id || "");
+        const targetImportCycle = formCycleId || activeCycleId || "";
+        if (!targetImportCycle) {
+          throw new Error("Select a Target Assessment Cycle before importing.");
+        }
+        body.set("cycle", targetImportCycle);
         body.set("department", member?.department_id || activeDepartmentId || "");
         body.set("file", buffered.blob, buffered.name);
         return body;
@@ -854,6 +867,7 @@ export function CategoryModuleWorkspace({
               type="button"
               onClick={() => {
                 setImportScope("workbook");
+                setFormCycleId(activeCycleId || cycles[0]?.id || "");
                 setImportError(null);
                 setImportPreview(null);
                 setImportOpen(true);
@@ -871,6 +885,7 @@ export function CategoryModuleWorkspace({
                 type="button"
                 onClick={() => {
                   setImportScope("category");
+                  setFormCycleId(activeCycleId || cycles[0]?.id || "");
                   setImportError(null);
                   setImportPreview(null);
                   setImportOpen(true);

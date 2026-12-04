@@ -135,22 +135,11 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return NextResponse.json({ data: [] });
       }
-      const [result, customSnapshot, assignRes] = await Promise.all([
-        fetchAllRecordsPaginated<{
-          category_id: string;
-          department_id: string | null;
-          records: number;
-          last_updated: string;
-        }>(
-          (from, to) =>
-            client
-              .rpc("nirf_overview", {
-                p_cycle: cycle,
-                p_department: department,
-              })
-              .range(from, to),
-          50000
-        ),
+      const [rpcRes, customSnapshot, assignRes] = await Promise.all([
+        client.rpc("nirf_overview", {
+          p_cycle: cycle,
+          p_department: department,
+        }),
         loadCustomModulesSnapshot(client),
         membership.role === "coordinator"
           ? client
@@ -159,9 +148,58 @@ export async function GET(request: Request) {
               .eq("user_id", membership.user_id)
           : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
       ]);
-      if (result.error) {
-        return fail("Unable to load scoped analytics. Check database setup.", 503);
+
+      let overviewRows: Array<{
+        category_id: string;
+        department_id: string | null;
+        records: number;
+        last_updated: string;
+      }> = [];
+
+      if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length < 1000) {
+        overviewRows = rpcRes.data as typeof overviewRows;
+      } else {
+        const recAggRes = await fetchAllRecordsPaginated<{
+          category_id: string;
+          department_id: string | null;
+          updated_at: string;
+        }>((from, to) => {
+          let q = client
+            .from("nirf_records")
+            .select("category_id,department_id,updated_at")
+            .is("deleted_at", null)
+            .range(from, to);
+          if (cycle) q = q.eq("cycle_id", cycle);
+          if (department) q = q.eq("department_id", department);
+          return q;
+        }, 50000);
+        if (recAggRes.error) {
+          return fail("Unable to load scoped analytics. Check database setup.", 503);
+        }
+        const groupedMap = new Map<
+          string,
+          { category_id: string; department_id: string | null; records: number; last_updated: string }
+        >();
+        for (const r of recAggRes.data || []) {
+          const key = `${r.category_id}::${r.department_id || "INST"}`;
+          const cur = groupedMap.get(key);
+          if (cur) {
+            cur.records += 1;
+            if (r.updated_at && r.updated_at > cur.last_updated) {
+              cur.last_updated = r.updated_at;
+            }
+          } else {
+            groupedMap.set(key, {
+              category_id: r.category_id,
+              department_id: r.department_id || null,
+              records: 1,
+              last_updated: r.updated_at || "",
+            });
+          }
+        }
+        overviewRows = Array.from(groupedMap.values());
       }
+
       const assignedIds =
         membership.role === "coordinator"
           ? (assignRes.data || []).map((a) => a.category_id)
@@ -179,13 +217,11 @@ export async function GET(request: Request) {
               department
             )
           : scopedSnapshot;
-      const rows = Array.isArray(result.data)
-        ? filterOverviewByVisibleCategories(
-            result.data as Array<{ category_id: string; department_id?: string | null }>,
-            adminDeptScoped.categories,
-            department
-          )
-        : [];
+      const rows = filterOverviewByVisibleCategories(
+        overviewRows,
+        adminDeptScoped.categories,
+        department
+      );
       return NextResponse.json({ data: rows });
     }
 
@@ -249,7 +285,7 @@ export async function GET(request: Request) {
             if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
             return recQuery;
           },
-          20000
+          50000
         );
         const grouped: Record<
           string,
@@ -372,14 +408,64 @@ export async function GET(request: Request) {
       const result = await query
         .order("created_at", { ascending: false })
         .range(page * 20, page * 20 + 19);
-      return result.error
-        ? fail("Activity could not be loaded.", 503)
-        : NextResponse.json({ data: result.data, total: result.count });
+      if (result.error) {
+        return fail("Activity could not be loaded.", 503);
+      }
+      let rows = (result.data || []) as Array<{
+        id: number;
+        actor_id: string;
+        actor_role: string;
+        department_id: string | null;
+        category_id: string | null;
+        record_id: string | null;
+        action: string;
+        created_at: string;
+        revision: number | null;
+      }>;
+      if (cycle && rows.length > 0) {
+        const recIds = Array.from(
+          new Set(rows.map((r) => r.record_id).filter((id): id is string => Boolean(id)))
+        );
+        if (recIds.length > 0) {
+          const { data: recCycles } = await client
+            .from("nirf_records")
+            .select("id,cycle_id")
+            .in("id", recIds);
+          if (recCycles) {
+            const cycleByRecId = new Map(recCycles.map((rc) => [rc.id, rc.cycle_id]));
+            rows = rows.filter(
+              (r) => !r.record_id || cycleByRecId.get(r.record_id) === cycle
+            );
+          }
+        }
+      }
+      return NextResponse.json({ data: rows, total: result.count });
     }
 
     if (action === "evidence") {
       if (membership.role === "developer") {
         return fail("Developer cannot inspect institutional evidence.", 403);
+      }
+      if (cycle || department) {
+        let query = client
+          .from("nirf_evidence")
+          .select(
+            "id,record_id,name,storage_path,created_by,created_at,nirf_records!inner(cycle_id,department_id,deleted_at)"
+          )
+          .is("nirf_records.deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (cycle) query = query.eq("nirf_records.cycle_id", cycle);
+        if (department) query = query.eq("nirf_records.department_id", department);
+        const result = await query;
+        const rows = (result.data || []).map((row) => {
+          const { nirf_records: _r, ...rest } = row as typeof row & { nirf_records?: unknown };
+          void _r;
+          return rest;
+        });
+        return result.error
+          ? fail("Supporting evidence could not be loaded.", 503)
+          : NextResponse.json({ data: rows });
       }
       const result = await client
         .from("nirf_evidence")

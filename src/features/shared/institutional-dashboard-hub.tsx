@@ -181,11 +181,16 @@ export function InstitutionalDashboardHub({
     .join("|");
 
   useEffect(() => {
+    setExcelCycleId(activeCycleId || cycles[0]?.id || "");
+  }, [activeCycleId, cycles]);
+
+  useEffect(() => {
     if (!isAuthorizedForView || modules.length === 0) {
       setEvalReports([]);
       return;
     }
     let cancelled = false;
+    setEvalReports([]);
     setEvalLoading(true);
     const qs = new URLSearchParams({ action: "evaluate_all" });
     if (activeCycleId) qs.set("cycle", activeCycleId);
@@ -667,6 +672,10 @@ export function InstitutionalDashboardHub({
             : [];
 
         const isReplace = useCustomFields && excelReplaceExisting;
+        const targetUploadCycleId = excelCycleId || activeCycleId || "";
+        if (excelImportRows && !targetUploadCycleId) {
+          throw new Error("Select a specific target assessment cycle before importing rows.");
+        }
         const buildForm = () => {
           const form = new FormData();
           form.set("file", buffered.blob, buffered.name);
@@ -677,7 +686,7 @@ export function InstitutionalDashboardHub({
           form.set("importRows", String(excelImportRows));
           form.set("replaceExisting", String(isReplace));
           form.set("syncReplaceRows", String(isReplace && excelImportRows));
-          form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
+          form.set("cycleId", targetUploadCycleId);
           form.set(
             "departmentId",
             excelDeptId === "__MULTI__"
@@ -817,6 +826,8 @@ export function InstitutionalDashboardHub({
       const body = new FormData();
       body.set("operation", "export");
       body.set("category", firstCat.id);
+      if (activeCycleId) body.set("cycle", activeCycleId);
+      if (activeDepartmentId) body.set("department", activeDepartmentId);
       const res = await fetch("/api/portal/workbook", { method: "POST", body });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -2465,10 +2476,11 @@ export function InstitutionalDashboardHub({
                 Target Assessment Cycle
               </label>
               <select
-                value={excelCycleId || activeCycleId || cycles[0]?.id || ""}
+                value={excelCycleId}
                 onChange={(e) => setExcelCycleId(e.target.value)}
                 className="nirf-input min-h-[38px]"
               >
+                <option value="">Select assessment cycle</option>
                 {cycles.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

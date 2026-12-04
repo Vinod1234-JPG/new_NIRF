@@ -1286,4 +1286,50 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(aimlRes.addedCount).toBe(1);
     expect(aimlRes.sheetResults[0]?.previewRows[0]?.values.B).toBe("CSE");
   });
+
+  it("isolates formula evaluations and overview counts strictly per selected cycle with zero cross-cycle leakage", async () => {
+    const wb = new ExcelJS.Workbook();
+    const wsFru = wb.addWorksheet("FRU Data");
+    wsFru.getRow(4).values = [
+      "Financial Year",
+      "Capital Expenditure",
+      "Exclude building?",
+      "Operational Expenditure",
+      "Exclude hostel?",
+      "Engineering Student Count",
+      "Capital per Student",
+      "Operational per Student",
+    ];
+    wsFru.getRow(5).values = [
+      "FY1",
+      1000000,
+      "Yes",
+      500000,
+      "Yes",
+      100,
+      { formula: "IFERROR(B5/F5,0)", result: 10000 },
+      { formula: "IFERROR(D5/F5,0)", result: 5000 },
+    ];
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "TLR_CYC",
+      moduleName: "TLR Cycle Test",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "TLR_CYC.xlsx",
+    });
+
+    const fruCat = parsed.categories[0]!;
+    // Cycle 2025 has data -> calculated values reflect Cycle 2025 ONLY
+    const eval2025 = SafeExcelEvaluator.evaluateModule("TLR_CYC", parsed.categories, {
+      [fruCat.id]: [{ A: "FY1", B: 1000000, C: "Yes", D: 500000, E: "Yes", F: 100 }],
+    });
+    expect(eval2025.sheetRollups[0]?.recordCount).toBe(1);
+    expect(eval2025.formulaResults.find((r) => r.cell.startsWith("G"))?.value).toBe(10000);
+
+    // Cycle 2026 has 0 records -> must NOT leak Cycle 2025 records or cached template values
+    const eval2026 = SafeExcelEvaluator.evaluateModule("TLR_CYC", parsed.categories, {});
+    expect(eval2026.sheetRollups).toHaveLength(0);
+    expect(eval2026.calculatedCount).toBe(0);
+  });
 });

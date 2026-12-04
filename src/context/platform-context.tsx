@@ -123,6 +123,34 @@ interface PlatformContextType {
 
 const PlatformContext = createContext<PlatformContextType | undefined>(undefined);
 
+const CYCLE_STORAGE_KEY = "nirf_active_cycle_id";
+const DEPT_STORAGE_KEY = "nirf_active_dept_id";
+const ALL_CYCLES_SENTINEL = "__ALL__";
+
+function readRawStoredCycle(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(CYCLE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function resolveStoredCycleId(): string {
+  const raw = readRawStoredCycle();
+  if (!raw || raw === ALL_CYCLES_SENTINEL) return "";
+  return raw;
+}
+
+function readStoredDeptId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(DEPT_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
 export function PlatformProvider({
   children,
 }: {
@@ -136,8 +164,10 @@ export function PlatformProvider({
 
   const [departments, setDepartments] = useState<PortalDepartment[]>([]);
   const [cycles, setCycles] = useState<PortalCycle[]>([]);
-  const [activeCycleId, setActiveCycleId] = useState("");
-  const [activeDepartmentId, setActiveDepartmentId] = useState("");
+  const [activeCycleId, setActiveCycleIdState] = useState("");
+  const [activeDepartmentId, setActiveDepartmentIdState] = useState("");
+  const activeCycleIdRef = useRef("");
+  const activeDepartmentIdRef = useRef("");
   const [overview, setOverview] = useState<OverviewMetric[]>([]);
   const [auditLogs, setAuditLogs] = useState<ServerAuditEvent[]>([]);
   const [members, setMembers] = useState<Membership[]>([]);
@@ -154,6 +184,45 @@ export function PlatformProvider({
   const pathname = usePathname();
   const initializedRef = useRef(false);
   const lastAuthMemberRef = useRef<Membership | null>(null);
+
+  // Hydrate persisted cycle & department choices before initial fetch runs
+  useEffect(() => {
+    const savedCycle = resolveStoredCycleId();
+    const savedDept = readStoredDeptId();
+    if (savedCycle) {
+      activeCycleIdRef.current = savedCycle;
+      setActiveCycleIdState(savedCycle);
+    }
+    if (savedDept) {
+      activeDepartmentIdRef.current = savedDept;
+      setActiveDepartmentIdState(savedDept);
+    }
+  }, []);
+
+  const setActiveCycleId = useCallback((id: string) => {
+    activeCycleIdRef.current = id;
+    setActiveCycleIdState(id);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(CYCLE_STORAGE_KEY, id || ALL_CYCLES_SENTINEL);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+  }, []);
+
+  const setActiveDepartmentId = useCallback((id: string) => {
+    activeDepartmentIdRef.current = id;
+    setActiveDepartmentIdState(id);
+    if (typeof window !== "undefined") {
+      try {
+        if (id) window.localStorage.setItem(DEPT_STORAGE_KEY, id);
+        else window.localStorage.removeItem(DEPT_STORAGE_KEY);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+  }, []);
 
   const applyPaletteToDom = useCallback((palette: ThemePalette) => {
     if (typeof document !== "undefined") {
@@ -217,12 +286,21 @@ export function PlatformProvider({
       setAuthError(null);
       setSessionStatus("authenticated");
 
+      const currentCycleChoice =
+        activeCycleIdRef.current ||
+        (readRawStoredCycle() === ALL_CYCLES_SENTINEL ? "" : resolveStoredCycleId());
+      const currentDeptChoice =
+        activeMember.department_id ||
+        activeDepartmentIdRef.current ||
+        readStoredDeptId();
+
       if (activeMember.department_id) {
-        setActiveDepartmentId(activeMember.department_id);
+        activeDepartmentIdRef.current = activeMember.department_id;
+        setActiveDepartmentIdState(activeMember.department_id);
       }
 
-      const query = `&cycle=${encodeURIComponent(activeCycleId)}&department=${encodeURIComponent(
-        activeMember.department_id || activeDepartmentId
+      const query = `&cycle=${encodeURIComponent(currentCycleChoice)}&department=${encodeURIComponent(
+        currentDeptChoice
       )}`;
 
       const isPrivilegedAdmin =
@@ -240,14 +318,19 @@ export function PlatformProvider({
           ? fetch("/api/portal?action=members", { cache: "no-store" })
           : Promise.resolve(null),
         activeMember.role !== "developer"
-          ? fetch("/api/portal?action=evidence", { cache: "no-store" })
+          ? fetch(`/api/portal?action=evidence${query}`, { cache: "no-store" })
           : Promise.resolve(null),
       ]);
 
+      let resolvedCycleAfterBoot = currentCycleChoice;
+      let resolvedDeptAfterBoot = currentDeptChoice;
+
       if (bootRes.ok) {
         const boot = await bootRes.json();
-        setDepartments(boot.departments || []);
-        setCycles(boot.cycles || []);
+        const loadedDepts = (boot.departments || []) as PortalDepartment[];
+        const loadedCycles = (boot.cycles || []) as PortalCycle[];
+        setDepartments(loadedDepts);
+        setCycles(loadedCycles);
         setAssignments(boot.assignments || []);
         setConfigHistory(boot.configHistory || []);
         setDynamicModules(Array.isArray(boot.modules) ? boot.modules : []);
@@ -265,19 +348,81 @@ export function PlatformProvider({
             academicYear: boot.config.value.academicYear || prev.academicYear,
           }));
         }
+
+        // Validate persisted cycle choice against loaded DB cycles; default fresh sessions to latest cycle
+        const rawStoredCycle = readRawStoredCycle();
+        const isExplicitAllCycles = rawStoredCycle === ALL_CYCLES_SENTINEL;
+        const storedCycleExists =
+          Boolean(currentCycleChoice) &&
+          loadedCycles.some((c) => c.id === currentCycleChoice);
+        if (!isExplicitAllCycles && !storedCycleExists && loadedCycles.length > 0) {
+          resolvedCycleAfterBoot = loadedCycles[0].id;
+          setActiveCycleId(resolvedCycleAfterBoot);
+        } else if (storedCycleExists && activeCycleIdRef.current !== currentCycleChoice) {
+          setActiveCycleIdState(currentCycleChoice);
+          activeCycleIdRef.current = currentCycleChoice;
+        }
+
+        if (!activeMember.department_id && currentDeptChoice) {
+          const deptExists = loadedDepts.some((d) => d.id === currentDeptChoice);
+          if (!deptExists) {
+            resolvedDeptAfterBoot = "";
+            setActiveDepartmentId("");
+          }
+        }
       } else {
         const bootErr = await bootRes.json().catch(() => ({}));
         setDataError(bootErr.error || "Unable to bootstrap workspace.");
       }
 
-      if (ovRes && ovRes.ok) {
-        const ovData = await ovRes.json();
-        setOverview(ovData.data || []);
-      }
+      const scopeChangedAfterBoot =
+        resolvedCycleAfterBoot !== currentCycleChoice ||
+        resolvedDeptAfterBoot !== currentDeptChoice;
 
-      if (auditRes.ok) {
-        const aData = await auditRes.json();
-        setAuditLogs(aData.data || []);
+      if (scopeChangedAfterBoot) {
+        const syncedQuery = `&cycle=${encodeURIComponent(
+          resolvedCycleAfterBoot
+        )}&department=${encodeURIComponent(resolvedDeptAfterBoot)}`;
+        const [ov2, audit2, ev2] = await Promise.all([
+          activeMember.role !== "developer"
+            ? fetch(`/api/portal?action=overview${syncedQuery}`, { cache: "no-store" })
+            : Promise.resolve(null),
+          fetch(`/api/portal?action=audit&page=0${syncedQuery}`, { cache: "no-store" }),
+          activeMember.role !== "developer"
+            ? fetch(`/api/portal?action=evidence${syncedQuery}`, { cache: "no-store" })
+            : Promise.resolve(null),
+        ]);
+        if (ov2 && ov2.ok) {
+          const ovData = await ov2.json();
+          setOverview(ovData.data || []);
+        } else if (activeMember.role !== "developer") {
+          setOverview([]);
+        }
+        if (audit2.ok) {
+          const aData = await audit2.json();
+          setAuditLogs(aData.data || []);
+        }
+        if (ev2 && ev2.ok) {
+          const eData = await ev2.json();
+          setEvidence(eData.data || []);
+        }
+      } else {
+        if (ovRes && ovRes.ok) {
+          const ovData = await ovRes.json();
+          setOverview(ovData.data || []);
+        } else if (ovRes && !ovRes.ok) {
+          setOverview([]);
+        }
+
+        if (auditRes.ok) {
+          const aData = await auditRes.json();
+          setAuditLogs(aData.data || []);
+        }
+
+        if (evRes && evRes.ok) {
+          const eData = await evRes.json();
+          setEvidence(eData.data || []);
+        }
       }
 
       if (memRes && memRes.ok) {
@@ -285,17 +430,13 @@ export function PlatformProvider({
         setMembers(mData.data || []);
       }
 
-      if (evRes && evRes.ok) {
-        const eData = await evRes.json();
-        setEvidence(eData.data || []);
-      }
       initializedRef.current = bootRes.ok;
     } catch {
       setDataError("Unable to reach the backend service. Please retry.");
     } finally {
       setIsLoadingData(false);
     }
-  }, [activeCycleId, activeDepartmentId, applyPaletteToDom]);
+  }, [applyPaletteToDom, setActiveCycleId, setActiveDepartmentId]);
 
   useEffect(() => {
     if (pathname === "/") {
@@ -328,27 +469,43 @@ export function PlatformProvider({
     };
   }, [pathname, refreshWorkspace]);
 
-  // Lightweight scoped refresh when filters change (only re-fetches overview + audit, not session/bootstrap/members)
+  // Lightweight scoped refresh when filters change (re-fetches overview + audit + evidence strictly for selected cycle & dept)
   useEffect(() => {
     const activeMember = lastAuthMemberRef.current;
     if (!initializedRef.current || !activeMember) return;
     const query = `&cycle=${encodeURIComponent(activeCycleId)}&department=${encodeURIComponent(
       activeMember.department_id || activeDepartmentId
     )}`;
+    let cancelled = false;
+    if (activeMember.role !== "developer") {
+      setOverview([]);
+      setEvidence([]);
+    }
+    setAuditLogs([]);
     void Promise.all([
       activeMember.role !== "developer"
         ? fetch(`/api/portal?action=overview${query}`, { cache: "no-store" })
             .then((r) => (r.ok ? r.json() : null))
             .then((j) => {
-              if (j?.data) setOverview(j.data);
+              if (!cancelled && j?.data) setOverview(j.data);
             })
         : Promise.resolve(),
       fetch(`/api/portal?action=audit&page=0${query}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          if (j?.data) setAuditLogs(j.data);
+          if (!cancelled && j?.data) setAuditLogs(j.data);
         }),
+      activeMember.role !== "developer"
+        ? fetch(`/api/portal?action=evidence${query}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((j) => {
+              if (!cancelled && j?.data) setEvidence(j.data);
+            })
+        : Promise.resolve(),
     ]);
+    return () => {
+      cancelled = true;
+    };
   }, [activeCycleId, activeDepartmentId]);
 
   const signOut = async () => {

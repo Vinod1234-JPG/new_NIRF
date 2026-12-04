@@ -376,11 +376,32 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       {/* Bottom Summary Card */}
       <div className="pt-4 border-t border-border">
         <div className="rounded-[var(--r-md)] border border-border-strong bg-bg-2 p-4 space-y-2.5">
+          {member && (
+            <div className="md:hidden space-y-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-text-muted">
+                Active Cycle
+              </label>
+              <select
+                aria-label="Mobile Assessment Cycle"
+                value={activeCycleId}
+                onChange={(e) => setActiveCycleId(e.target.value)}
+                className="nirf-input min-h-[36px] text-xs font-semibold py-1"
+              >
+                <option value="">All Cycles</option>
+                {cycles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-accent-text">
-              {branding.academicYear}
+            <span className="text-xs font-bold text-accent-text truncate">
+              {cycles.find((c) => c.id === activeCycleId)?.name ||
+                (activeCycleId === "" && member ? "All Cycles" : branding.academicYear)}
             </span>
-            <span className="text-accent-display">
+            <span className="text-accent-display shrink-0">
               <PortalIcon name="lock" />
             </span>
           </div>

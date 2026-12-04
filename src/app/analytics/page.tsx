@@ -66,6 +66,7 @@ export default function AnalyticsPage() {
       return;
     }
     let cancelled = false;
+    setEvalReports([]);
     setEvalLoading(true);
     const qs = new URLSearchParams({ action: "evaluate_all" });
     if (activeCycleId) qs.set("cycle", activeCycleId);

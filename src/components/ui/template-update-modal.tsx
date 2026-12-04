@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { NirfModal } from "./nirf-ui";
 import { PortalIcon } from "@/components/landing/portal-theme";
+import { usePlatform } from "@/context/platform-context";
 import {
   postFormDataWithRetry,
   snapshotExcelFileAsBlob,
@@ -34,14 +35,22 @@ export function TemplateUpdateModal({
   onUpdated,
   cycleId = "",
 }: TemplateUpdateModalProps) {
+  const { cycles, activeCycleId } = usePlatform();
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [importRows, setImportRows] = useState(true);
   const [syncReplaceRows, setSyncReplaceRows] = useState(true);
+  const [selectedCycleId, setSelectedCycleId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submitLockRef = React.useRef(false);
+
+  useEffect(() => {
+    if (target) {
+      setSelectedCycleId(cycleId || activeCycleId || cycles[0]?.id || "");
+    }
+  }, [target, cycleId, activeCycleId, cycles]);
 
   const handleClose = () => {
     if (busy || submitLockRef.current) return;
@@ -64,6 +73,10 @@ export function TemplateUpdateModal({
     setBusy(true);
     setError(null);
     try {
+      const targetCycle = selectedCycleId || cycleId || activeCycleId || "";
+      if (importRows && !targetCycle) {
+        throw new Error("Select a Target Assessment Cycle before syncing worksheet rows.");
+      }
       const buffered = await snapshotExcelFileAsBlob(file);
       const buildForm = () => {
         const form = new FormData();
@@ -75,7 +88,7 @@ export function TemplateUpdateModal({
         form.set("weight", String(target.weight || 0));
         form.set("importRows", String(importRows));
         form.set("syncReplaceRows", String(importRows && syncReplaceRows));
-        if (cycleId) form.set("cycleId", cycleId);
+        if (targetCycle) form.set("cycleId", targetCycle);
         if (target.departmentIds && target.departmentIds.length > 0) {
           form.set("departmentIds", JSON.stringify(target.departmentIds));
         }
@@ -183,15 +196,34 @@ export function TemplateUpdateModal({
         </label>
 
         {importRows && (
-          <label className="flex items-center gap-2 pl-5 cursor-pointer text-text-muted font-medium">
-            <input
-              type="checkbox"
-              checked={syncReplaceRows}
-              onChange={(e) => setSyncReplaceRows(e.target.checked)}
-              className="accent-accent"
-            />
-            <span>Replace previous portal rows so dashboards show exact Excel data as-it-is</span>
-          </label>
+          <div className="space-y-3 pl-5">
+            <label className="flex items-center gap-2 cursor-pointer text-text-muted font-medium">
+              <input
+                type="checkbox"
+                checked={syncReplaceRows}
+                onChange={(e) => setSyncReplaceRows(e.target.checked)}
+                className="accent-accent"
+              />
+              <span>Replace previous portal rows so dashboards show exact Excel data as-it-is</span>
+            </label>
+            <div>
+              <label className="block font-bold mb-1 text-text-primary">
+                Target Assessment Cycle
+              </label>
+              <select
+                value={selectedCycleId}
+                onChange={(e) => setSelectedCycleId(e.target.value)}
+                className="nirf-input min-h-[38px]"
+              >
+                <option value="">Select assessment cycle</option>
+                {cycles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         )}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-border">
