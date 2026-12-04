@@ -544,26 +544,33 @@ export async function POST(request: Request) {
     const bucketName = process.env.SUPABASE_BUCKET_TEMPLATES || "original-templates";
     const storagePath = `custom-modules/${parsed.module.code}_${Date.now()}.xlsx`;
     try {
-      let { error: uploadErr } = await adminClient.storage
-        .from(bucketName)
-        .upload(storagePath, buffer, {
-          contentType:
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          upsert: true,
-        });
-      if (uploadErr && /not found|bucket/i.test(uploadErr.message)) {
-        await adminClient.storage
-          .createBucket(bucketName, { public: false, fileSizeLimit: 10485760 })
-          .catch(() => undefined);
-        const retry = await adminClient.storage
+      const uploadTask = (async () => {
+        let { error: uploadErr } = await adminClient.storage
           .from(bucketName)
           .upload(storagePath, buffer, {
             contentType:
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             upsert: true,
           });
-        uploadErr = retry.error;
-      }
+        if (uploadErr && /not found|bucket/i.test(uploadErr.message)) {
+          await adminClient.storage
+            .createBucket(bucketName, { public: false, fileSizeLimit: 10485760 })
+            .catch(() => undefined);
+          const retry = await adminClient.storage
+            .from(bucketName)
+            .upload(storagePath, buffer, {
+              contentType:
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              upsert: true,
+            });
+          uploadErr = retry.error;
+        }
+        return uploadErr;
+      })();
+      const timeoutTask = new Promise<{ message: string }>((resolve) =>
+        setTimeout(() => resolve({ message: "storage timeout" }), 5000)
+      );
+      const uploadErr = await Promise.race([uploadTask, timeoutTask]);
       if (!uploadErr) {
         parsed.module.storageBucket = bucketName;
         parsed.module.storagePath = storagePath;

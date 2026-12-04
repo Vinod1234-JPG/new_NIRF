@@ -27,6 +27,10 @@ import {
   formatFormulaDisplayValue,
   type ModuleEvaluationReport,
 } from "@/formula-engine/excel-evaluator";
+import {
+  postFormDataWithRetry,
+  snapshotExcelFileAsBlob,
+} from "@/lib/excel/upload-helper";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -472,24 +476,31 @@ export function CategoryModuleWorkspace({
     setImportError(null);
     try {
       const isWorkbook = importScope === "workbook";
-      const body = new FormData();
-      body.set(
-        "operation",
-        isWorkbook
-          ? commit
-            ? "commit-workbook"
-            : "preview-workbook"
-          : commit
-          ? "commit"
-          : "preview"
-      );
-      body.set("module", effectiveModuleCode);
-      body.set("category", activeCategory.id);
-      body.set("cycle", formCycleId || activeCycleId || cycles[0]?.id || "");
-      body.set("department", member?.department_id || activeDepartmentId || "");
-      body.set("file", importFile);
+      const buffered = await snapshotExcelFileAsBlob(importFile);
+      const buildForm = () => {
+        const body = new FormData();
+        body.set(
+          "operation",
+          isWorkbook
+            ? commit
+              ? "commit-workbook"
+              : "preview-workbook"
+            : commit
+            ? "commit"
+            : "preview"
+        );
+        body.set("module", effectiveModuleCode);
+        body.set("category", activeCategory.id);
+        body.set("cycle", formCycleId || activeCycleId || cycles[0]?.id || "");
+        body.set("department", member?.department_id || activeDepartmentId || "");
+        body.set("file", buffered.blob, buffered.name);
+        return body;
+      };
 
-      const res = await fetch("/api/portal/workbook", { method: "POST", body });
+      const res = await postFormDataWithRetry("/api/portal/workbook", buildForm, {
+        timeoutMs: 60000,
+        maxRetries: 1,
+      });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || "Workbook validation failed.");

@@ -23,6 +23,10 @@ import {
 } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
+import {
+  postFormDataWithRetry,
+  snapshotExcelFileAsBlob,
+} from "@/lib/excel/upload-helper";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -632,8 +636,13 @@ export function InstitutionalDashboardHub({
       const folderDeptMap = resolveFolderDeptMap(excelFiles);
       const batchMetas = computeBatchMeta(excelFiles, folderDeptMap);
 
+      const bufferedFiles = await Promise.all(
+        excelFiles.map((file) => snapshotExcelFileAsBlob(file))
+      );
+
       for (let idx = 0; idx < excelFiles.length; idx++) {
         const file = excelFiles[idx];
+        const buffered = bufferedFiles[idx];
         const autoMeta = batchMetas[idx];
         const useCustomFields = excelFiles.length === 1;
         const code = (useCustomFields ? excelCode.trim() : autoMeta.code).toUpperCase();
@@ -657,45 +666,55 @@ export function InstitutionalDashboardHub({
             ? [inferredFolderDept.id]
             : [];
 
-        const form = new FormData();
-        form.set("file", file);
-        form.set("code", code);
-        form.set("name", name);
-        form.set("weight", weight);
-        form.set("scope", excelScope);
         const isReplace = useCustomFields && excelReplaceExisting;
-        form.set("importRows", String(excelImportRows));
-        form.set("replaceExisting", String(isReplace));
-        form.set("syncReplaceRows", String(isReplace && excelImportRows));
-        form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
-        form.set(
-          "departmentId",
-          excelDeptId === "__MULTI__"
-            ? "__ALL__"
-            : inferredFolderDept?.id || excelDeptId || "__ALL__"
-        );
-        form.set("departmentIds", JSON.stringify(resolvedDeptIds));
+        const buildForm = () => {
+          const form = new FormData();
+          form.set("file", buffered.blob, buffered.name);
+          form.set("code", code);
+          form.set("name", name);
+          form.set("weight", weight);
+          form.set("scope", excelScope);
+          form.set("importRows", String(excelImportRows));
+          form.set("replaceExisting", String(isReplace));
+          form.set("syncReplaceRows", String(isReplace && excelImportRows));
+          form.set("cycleId", excelCycleId || activeCycleId || cycles[0]?.id || "");
+          form.set(
+            "departmentId",
+            excelDeptId === "__MULTI__"
+              ? "__ALL__"
+              : inferredFolderDept?.id || excelDeptId || "__ALL__"
+          );
+          form.set("departmentIds", JSON.stringify(resolvedDeptIds));
+          return form;
+        };
 
-        const res = await fetch("/api/portal/modules", {
-          method: "POST",
-          body: form,
-          signal: AbortSignal.timeout(60000),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          const errMsg = `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`;
-          if (excelFiles.length === 1) {
-            throw new Error(errMsg);
+        try {
+          const res = await postFormDataWithRetry("/api/portal/modules", buildForm, {
+            timeoutMs: 60000,
+            maxRetries: 1,
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const errMsg = `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`;
+            if (excelFiles.length === 1) {
+              throw new Error(errMsg);
+            }
+            failedFiles.push(errMsg);
+            continue;
           }
-          failedFiles.push(errMsg);
-          continue;
+          addedCodes.push(json.module.code);
+          totalSheets += Array.isArray(json.categories) ? json.categories.length : 0;
+          totalImported += Number(json.importedCount || 0);
+          totalSkipped += Number(json.skippedDuplicates || 0);
+          totalCleaned += Number(json.cleanedDuplicates || 0);
+          if (json.importWarning) warnings.push(`${file.name}: ${json.importWarning}`);
+        } catch (fileErr) {
+          const msg = fileErr instanceof Error ? fileErr.message : "Upload failed.";
+          if (excelFiles.length === 1) {
+            throw fileErr;
+          }
+          failedFiles.push(`${file.name}: ${msg}`);
         }
-        addedCodes.push(json.module.code);
-        totalSheets += Array.isArray(json.categories) ? json.categories.length : 0;
-        totalImported += Number(json.importedCount || 0);
-        totalSkipped += Number(json.skippedDuplicates || 0);
-        totalCleaned += Number(json.cleanedDuplicates || 0);
-        if (json.importWarning) warnings.push(`${file.name}: ${json.importWarning}`);
       }
 
       if (addedCodes.length === 0 && failedFiles.length > 0) {

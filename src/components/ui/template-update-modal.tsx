@@ -3,6 +3,10 @@
 import React, { useState } from "react";
 import { NirfModal } from "./nirf-ui";
 import { PortalIcon } from "@/components/landing/portal-theme";
+import {
+  postFormDataWithRetry,
+  snapshotExcelFileAsBlob,
+} from "@/lib/excel/upload-helper";
 
 export interface TemplateUpdateTarget {
   code: string;
@@ -60,23 +64,27 @@ export function TemplateUpdateModal({
     setBusy(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.set("file", file);
-      form.set("code", target.code);
-      form.set("updateTargetCode", target.code);
-      form.set("replaceExisting", "true");
-      form.set("name", name.trim() || target.name);
-      form.set("weight", String(target.weight || 0));
-      form.set("importRows", String(importRows));
-      form.set("syncReplaceRows", String(importRows && syncReplaceRows));
-      if (cycleId) form.set("cycleId", cycleId);
-      if (target.departmentIds && target.departmentIds.length > 0) {
-        form.set("departmentIds", JSON.stringify(target.departmentIds));
-      }
+      const buffered = await snapshotExcelFileAsBlob(file);
+      const buildForm = () => {
+        const form = new FormData();
+        form.set("file", buffered.blob, buffered.name);
+        form.set("code", target.code);
+        form.set("updateTargetCode", target.code);
+        form.set("replaceExisting", "true");
+        form.set("name", name.trim() || target.name);
+        form.set("weight", String(target.weight || 0));
+        form.set("importRows", String(importRows));
+        form.set("syncReplaceRows", String(importRows && syncReplaceRows));
+        if (cycleId) form.set("cycleId", cycleId);
+        if (target.departmentIds && target.departmentIds.length > 0) {
+          form.set("departmentIds", JSON.stringify(target.departmentIds));
+        }
+        return form;
+      };
 
-      const res = await fetch("/api/portal/modules", {
-        method: "POST",
-        body: form,
+      const res = await postFormDataWithRetry("/api/portal/modules", buildForm, {
+        timeoutMs: 60000,
+        maxRetries: 1,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
