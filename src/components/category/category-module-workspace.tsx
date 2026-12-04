@@ -701,7 +701,7 @@ export function CategoryModuleWorkspace({
     const spec = activeCategory?.formulaSpecs?.find(
       (sp) => sp.fieldKey === field.key
     );
-    if (raw !== undefined && raw !== "") {
+    if (raw !== undefined && raw !== null && raw !== "") {
       if (
         typeof raw === "number" &&
         (field.isPercent || spec?.isPercent || (Boolean(field.computed || spec) && /%|percentage/i.test(field.label)))
@@ -726,6 +726,37 @@ export function CategoryModuleWorkspace({
           expression: spec.expression,
           label: field.label,
         });
+      }
+    }
+    // Cell-level summary/dashboard formula resolution (e.g. TLR Dashboard C14..C33, OI Summary, etc.)
+    if (moduleEval?.formulaResults?.length && activeCategory) {
+      const colUpper = field.key.toUpperCase();
+      const sheetMatches = moduleEval.formulaResults.filter(
+        (fr) =>
+          fr.categoryId === activeCategory.id &&
+          fr.cell.replace(/[^A-Z]/gi, "").toUpperCase() === colUpper
+      );
+      let matchedFormula =
+        typeof rec.source_row === "number"
+          ? sheetMatches.find(
+              (fr) => Number(fr.cell.replace(/[^0-9]/g, "")) === rec.source_row
+            )
+          : undefined;
+      if (!matchedFormula) {
+        const descB = String(rec.values.B ?? "").trim().toLowerCase();
+        const descA = String(rec.values.A ?? "").trim().toLowerCase();
+        matchedFormula = sheetMatches.find((fr) => {
+          const fl = (fr.label || "").trim().toLowerCase();
+          return Boolean(fl) && (fl === descB || fl === descA);
+        });
+      }
+      if (
+        matchedFormula &&
+        matchedFormula.value !== null &&
+        matchedFormula.value !== undefined &&
+        matchedFormula.value !== ""
+      ) {
+        return matchedFormula.formattedValue;
       }
     }
     return "—";

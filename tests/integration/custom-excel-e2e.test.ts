@@ -1332,4 +1332,75 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(eval2026.sheetRollups).toHaveLength(0);
     expect(eval2026.calculatedCount).toBe(0);
   });
+
+  it("preserves TLR Dashboard FRU score row (R32) and evaluates formula-range 0s instead of Pending Inputs/dash", async () => {
+    const wb = new ExcelJS.Workbook();
+    const wsFru = wb.addWorksheet("FRU Data");
+    wsFru.getRow(4).values = [
+      "Financial Year",
+      "Capital Expenditure",
+      "Exclude building?",
+      "Operational Expenditure",
+      "Exclude hostel?",
+      "Engineering Student Count",
+      "Capital per Student",
+      "Operational per Student",
+    ];
+    wsFru.getRow(5).values = ["Previous FY 1", 0, "yes", 0, "yes", 0, { formula: "IFERROR(B5/F5,0)" }, { formula: "IFERROR(D5/F5,0)" }];
+    wsFru.getRow(6).values = ["Previous FY 2", 0, "yes", 0, "yes", 0, { formula: "IFERROR(B6/F6,0)" }, { formula: "IFERROR(D6/F6,0)" }];
+    wsFru.getRow(7).values = ["Previous FY 3", 0, "yes", 0, "yes", 0, { formula: "IFERROR(B7/F7,0)" }, { formula: "IFERROR(D7/F7,0)" }];
+    wsFru.getRow(9).values = ["BC – Average annual capital expenditure", { formula: "AVERAGE(G5:G7)" }, "Note"];
+    wsFru.mergeCells("C9:H9");
+    wsFru.getRow(11).values = ["FRU score", null, "Merged footer note on FRU Data"];
+    wsFru.mergeCells("C11:H11");
+
+    const wsDash = wb.addWorksheet("TLR Dashboard");
+    wsDash.getRow(4).values = ["TLR Component", "Primary data / indicator", "Consolidated value", "Marks available", "Score / status"];
+    wsDash.getRow(5).values = ["C. FQE", "FQE = FQ + FE", { formula: "IFERROR(0/1,0)" }, 20, "Calc"];
+    wsDash.getRow(6).values = ["D. FRU", "BC – capital expenditure/student", { formula: "'FRU Data'!B9" }, 30, "Avg"];
+    wsDash.getRow(7).values = ["FQE score", null, { formula: "C5" }, null, null];
+    wsDash.getRow(8).values = ["FRU score", null, { formula: "'FRU Data'!B9" }, null, null];
+    wsDash.getRow(9).values = ["TLR total (provisional)", null, { formula: "SUM(C7:C8)" }, null, null];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "TLR_FRU",
+      moduleName: "TLR FRU Zero Test",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "TLR_FRU.xlsx",
+    });
+
+    const fruCat = parsed.categories.find((c) => c.name === "FRU Data")!;
+    const dashCat = parsed.categories.find((c) => c.name === "TLR Dashboard")!;
+
+    const wbVal = await ExcelEngine.validateFullWorkbook(buf, "TLR_FRU", "super_admin", null, null, [], parsed.categories);
+    const fruSheet = wbVal.sheetResults.find((s) => s.sheetName === "FRU Data")!;
+    const dashSheet = wbVal.sheetResults.find((s) => s.sheetName === "TLR Dashboard")!;
+
+    // FRU Data ignores trailing calculation footer banner "FRU score", while TLR Dashboard keeps ALL 5 rows including "FRU score"
+    expect(fruSheet.addedCount).toBe(3);
+    expect(dashSheet.addedCount).toBe(5);
+    expect(dashSheet.previewRows.map((r) => r.values.A)).toEqual([
+      "C. FQE",
+      "D. FRU",
+      "FQE score",
+      "FRU score",
+      "TLR total (provisional)",
+    ]);
+
+    const rep = SafeExcelEvaluator.evaluateModule("TLR_FRU", parsed.categories, {
+      [fruCat.id]: fruSheet.previewRows.map((r) => ({ ...r.values, __sourceRow: r.rowIndex })),
+      [dashCat.id]: dashSheet.previewRows.map((r) => ({ ...r.values, __sourceRow: r.rowIndex })),
+    });
+    const c6 = rep.formulaResults.find((f) => f.sheet === "TLR Dashboard" && f.cell === "C6");
+    const c7 = rep.formulaResults.find((f) => f.sheet === "TLR Dashboard" && f.cell === "C7");
+    const c8 = rep.formulaResults.find((f) => f.sheet === "TLR Dashboard" && f.cell === "C8");
+    expect(c6?.value).toBe(0);
+    expect(c6?.formattedValue).toBe("0");
+    expect(c7?.value).toBe(0);
+    expect(c7?.formattedValue).toBe("0");
+    expect(c8?.value).toBe(0);
+    expect(c8?.formattedValue).toBe("0");
+  });
 });

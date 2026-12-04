@@ -136,7 +136,7 @@ const EMPTY_PLACEHOLDERS = new Set([
   "not applicable",
 ]);
 
-function isFooterOrNoteRow(row: ExcelJS.Row): boolean {
+function isFooterOrNoteRow(row: ExcelJS.Row, isSummarySheet = false): boolean {
   const c1 = extractRawCellText(row.getCell(1));
   const c2 = extractRawCellText(row.getCell(2));
   const c3 = extractRawCellText(row.getCell(3));
@@ -150,23 +150,30 @@ function isFooterOrNoteRow(row: ExcelJS.Row): boolean {
     return true;
   }
   const lower = c1.toLowerCase();
-  return (
+  if (
     lower.startsWith("method note") ||
     lower.startsWith("important") ||
     lower.startsWith("caution") ||
     lower.startsWith("note:") ||
     lower.startsWith("approved by") ||
     lower.startsWith("date of certification") ||
-    lower.startsWith("reporting period") ||
-    lower.startsWith("bc –") ||
-    lower.startsWith("bc -") ||
-    lower.startsWith("bo –") ||
-    lower.startsWith("bo -") ||
-    lower.startsWith("fru score") ||
-    lower.startsWith("fru =") ||
-    lower.startsWith("f(bc)") ||
-    lower.startsWith("f(bo)")
-  );
+    lower.startsWith("reporting period")
+  ) {
+    return true;
+  }
+  if (!isSummarySheet) {
+    return (
+      lower.startsWith("bc –") ||
+      lower.startsWith("bc -") ||
+      lower.startsWith("bo –") ||
+      lower.startsWith("bo -") ||
+      lower.startsWith("fru score") ||
+      lower.startsWith("fru =") ||
+      lower.startsWith("f(bc)") ||
+      lower.startsWith("f(bo)")
+    );
+  }
+  return false;
 }
 
 const DATE_STATUS_PLACEHOLDER_RE =
@@ -682,10 +689,15 @@ function validateWorksheetRows(
   const capacityLimit = category?.capacity || 1000;
   let parsedRows = 0;
 
+  const isSummaryCategory = Boolean(
+    category &&
+      (category.view === "mixed" || /dashboard|summary|denominator/i.test(category.name))
+  );
+
   targetSheet.eachRow((row, rowNumber) => {
     const headerRowThreshold = category?.headerRow ?? (category ? 4 : 3);
     if (rowNumber <= headerRowThreshold) return;
-    if (category && isFooterOrNoteRow(row)) return;
+    if (category && isFooterOrNoteRow(row, isSummaryCategory)) return;
 
     const rowValues: Record<string, string | number> = {};
     let hasAnySubstantiveValue = false;

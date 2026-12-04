@@ -528,29 +528,45 @@ export class SafeExcelEvaluator {
           const targetSheet = sheet || spec.sheet;
           const cat = catBySheet.get(targetSheet.trim().toLowerCase());
           const rows = cat ? recordsByCategoryId[cat.id] || [] : [];
-          if (rows.length > 0) {
-            return getRangeValues(targetSheet, c1, r1, c2, r2);
-          }
-          // Fallback to scanning formula cells on the same sheet when summary sheets reference summary cells
-          const out: CellValue[] = [];
           const colA = Math.min(colToNumber(c1), colToNumber(c2));
           const colB = Math.max(colToNumber(c1), colToNumber(c2));
           const rowA = Math.min(r1, r2);
-          const rowB = Math.min(Math.max(r1, r2), rowA + 200);
-          for (let r = rowA; r <= rowB; r++) {
+          const rowB = Math.min(Math.max(r1, r2), rowA + 1000);
+          const targetSheetLower = targetSheet.trim().toLowerCase();
+
+          let hasFormulaInRange = false;
+          for (let r = rowA; r <= rowB && !hasFormulaInRange; r++) {
             for (let c = colA; c <= colB; c++) {
-              const refKey = `${targetSheet.trim().toLowerCase()}!${numberToCol(c)}${r}`;
-              if (formulaMap.has(refKey)) {
-                const sub = resolveFormulaCell(
-                  targetSheet,
-                  `${numberToCol(c)}${r}`,
-                  nextVisiting
-                );
-                if (sub.value !== null && sub.value !== "") out.push(sub.value);
+              if (formulaMap.has(`${targetSheetLower}!${numberToCol(c)}${r}`)) {
+                hasFormulaInRange = true;
+                break;
               }
             }
           }
-          return out;
+
+          if (rows.length > 0 && !hasFormulaInRange) {
+            return getRangeValues(targetSheet, c1, r1, c2, r2);
+          }
+
+          if (hasFormulaInRange) {
+            const out: CellValue[] = [];
+            for (let r = rowA; r <= rowB; r++) {
+              for (let c = colA; c <= colB; c++) {
+                const colLetter = numberToCol(c);
+                const refKey = `${targetSheetLower}!${colLetter}${r}`;
+                if (formulaMap.has(refKey)) {
+                  const sub = resolveFormulaCell(targetSheet, `${colLetter}${r}`, nextVisiting);
+                  if (sub.value !== null && sub.value !== "") out.push(sub.value);
+                } else if (rows.length > 0) {
+                  const rawCell = getRecordCell(targetSheet, colLetter, r);
+                  if (rawCell !== null && rawCell !== "") out.push(rawCell);
+                }
+              }
+            }
+            return out;
+          }
+
+          return [];
         },
       };
 
