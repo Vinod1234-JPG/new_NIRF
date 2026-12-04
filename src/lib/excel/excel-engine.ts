@@ -790,6 +790,7 @@ function validateWorksheetRows(
 
     let isAuthorizedMatch =
       !authorizedDepartmentCode ||
+      Boolean(category?.isCustom) ||
       rowDept === "" ||
       rowDept === "INSTITUTIONAL" ||
       matchesAuthorizedDepartment(rowDept, authorizedDepartmentCode, authorizedDepartmentName);

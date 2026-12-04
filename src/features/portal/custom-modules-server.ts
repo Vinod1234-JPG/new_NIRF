@@ -375,21 +375,23 @@ export async function savePortalRecordServer(params: {
     deptName = deptRow.name;
   }
 
-  for (const field of category.fields) {
-    if (
-      field.department &&
-      !/\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source)\b/i.test(
-        field.label
-      ) &&
-      deptCode &&
-      values[field.key]
-    ) {
-      const rawDept = String(values[field.key]);
+  if (!category.isCustom) {
+    for (const field of category.fields) {
       if (
-        rawDept !== deptCode &&
-        !matchesAuthorizedDepartment(rawDept, deptCode, deptName)
+        field.department &&
+        !/\b(verified|verification|coordinator|remark|remarks|hod|contact|email|phone|reference|ref|document|source|discipline)\b/i.test(
+          field.label
+        ) &&
+        deptCode &&
+        values[field.key]
       ) {
-        return { error: "Department value does not match authorized scope" };
+        const rawDept = String(values[field.key]);
+        if (
+          rawDept !== deptCode &&
+          !matchesAuthorizedDepartment(rawDept, deptCode, deptName)
+        ) {
+          return { error: "Department value does not match authorized scope" };
+        }
       }
     }
   }

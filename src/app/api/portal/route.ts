@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import {
+  canWrite,
   filterModulesAndCategoriesForDepartment,
   filterOverviewByVisibleCategories,
   recordSchema,
@@ -467,6 +468,9 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     if (body.action === "save") {
+      if (!canWrite(membership.role)) {
+        return fail("Your role has read-only access.", 403);
+      }
       const category = await resolveCategoryMetadata(client, String(body.category || ""));
       if (!category) return fail("Unknown category");
       if (!(await isCategoryAllocatedToMembership(client, category, membership))) {
@@ -483,21 +487,43 @@ export async function POST(request: Request) {
       if (body.department && !uuid.safeParse(body.department).success)
         return fail("Choose a valid department.");
 
-      if (membership.role === "dean") {
-        const adminClient = getAdminSupabaseClient();
-        if (!adminClient) {
-          return fail(
-            "SUPABASE_SERVICE_ROLE_KEY is required for Dean institutional write access.",
-            503
-          );
+      const isDeptScopedRole =
+        membership.role === "department_admin" || membership.role === "coordinator";
+      if (isDeptScopedRole) {
+        if (!membership.department_id) {
+          return fail("Your account is missing an owning department assignment.", 403);
         }
+        if (category.scope !== "verified-department-and-category-assignment") {
+          return fail("Institutional categories are editable by Super Admin or Dean only.", 403);
+        }
+        if (membership.role === "coordinator") {
+          const { data: assignHit } = await client
+            .from("nirf_assignments")
+            .select("category_id")
+            .eq("user_id", membership.user_id)
+            .eq("category_id", category.id)
+            .maybeSingle();
+          if (!assignHit) {
+            return fail("This worksheet template is not assigned to your coordinator account.", 403);
+          }
+        }
+      }
+
+      const effectiveSaveDeptId = isDeptScopedRole
+        ? membership.department_id
+        : category.scope === "institutional"
+        ? null
+        : body.department || null;
+
+      const adminClient = getAdminSupabaseClient();
+      if (adminClient && (membership.role === "dean" || category.isCustom)) {
         const saved = await savePortalRecordServer({
           adminClient,
           userId: membership.user_id,
           actorRole: membership.role,
           category,
           cycleId: body.cycle,
-          departmentId: body.department || null,
+          departmentId: effectiveSaveDeptId,
           values: values.data,
           id: body.id || null,
           revision: body.revision || null,
@@ -513,11 +539,17 @@ export async function POST(request: Request) {
         }
         return NextResponse.json({ data: saved.data });
       }
+      if (membership.role === "dean" && !adminClient) {
+        return fail(
+          "SUPABASE_SERVICE_ROLE_KEY is required for Dean institutional write access.",
+          503
+        );
+      }
 
       const result = await client.rpc("nirf_save_record", {
         p_category: category.id,
         p_cycle: body.cycle,
-        p_department: body.department || null,
+        p_department: effectiveSaveDeptId,
         p_values: values.data,
         p_id: body.id || null,
         p_revision: body.revision || null,

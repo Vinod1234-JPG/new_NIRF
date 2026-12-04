@@ -108,7 +108,7 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(validation.addedCount).toBe(3);
     expect(validation.rejectedCount).toBe(0);
 
-    // Cross-department isolation check: ECE HOD must be blocked from CSE rows
+    // Uploaded custom modules accept rows regardless of cell department text (e.g. PhD in CSE working in ECE/AIML)
     const crossDeptCheck = await ExcelEngine.validateFullWorkbook(
       buf,
       "GO26",
@@ -118,8 +118,9 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
       [],
       parsed.categories
     );
-    expect(crossDeptCheck.isValid).toBe(false);
-    expect(crossDeptCheck.rejectedCount).toBe(3);
+    expect(crossDeptCheck.isValid).toBe(true);
+    expect(crossDeptCheck.rejectedCount).toBe(0);
+    expect(crossDeptCheck.addedCount).toBe(3);
 
     // Verify recordSchema accepts validated rows cleanly
     const schema = recordSchema(placementCat);
@@ -1257,5 +1258,32 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(
       resolveDepartmentTargetsForRow({ A: 2, B: "Dean-Academics", C: "Dr. Dean" }, facDeptKey, depts, true)
     ).toEqual([{ departmentId: null, values: { A: 2, B: "Dean-Academics", C: "Dr. Dean" } }]);
+
+    // AIML HOD/Coordinator uploading SS PhD Data where scholars did PhD in "CSE" accepts all rows under AIML verbatim
+    const wbAiml = new ExcelJS.Workbook();
+    const wsAimlPhd = wbAiml.addWorksheet("SS PhD Data");
+    wsAimlPhd.getRow(4).values = ["Sl. No.", "Department / Research Centre", "Scholar", "Mode", "Programme", "Include"];
+    wsAimlPhd.getRow(5).values = [1, "CSE", "Prof. Working in AIML", "Part-time", "CSE", "Yes"];
+    const aimlBuf = Buffer.from(await wbAiml.xlsx.writeBuffer());
+    const parsedAiml = await ExcelEngine.parseUploadedExcelModule(aimlBuf, {
+      moduleCode: "TLR_AIML",
+      moduleName: "TLR AIML",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "TLR_AIML.xlsx",
+    });
+    const aimlRes = await ExcelEngine.validateFullWorkbook(
+      aimlBuf,
+      "TLR_AIML",
+      "department_admin",
+      "AIML",
+      "Artificial Intelligence & Machine Learning",
+      [],
+      parsedAiml.categories
+    );
+    expect(aimlRes.isValid).toBe(true);
+    expect(aimlRes.rejectedCount).toBe(0);
+    expect(aimlRes.addedCount).toBe(1);
+    expect(aimlRes.sheetResults[0]?.previewRows[0]?.values.B).toBe("CSE");
   });
 });
