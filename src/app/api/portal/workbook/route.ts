@@ -172,10 +172,19 @@ export async function POST(request: Request) {
         for (const cat of exportCategories) {
           const catRows = rawRowsByCategory[cat.id];
           if (!catRows || catRows.length === 0) continue;
+          const isSummaryLike =
+            cat.view === "mixed" ||
+            ((cat.formulaSpecs?.length ?? 0) > 0 && /dashboard|summary|denominator/i.test(cat.name));
           scopedRecordsByCategory[cat.id] = sortRecordsSequentially(
             catRows,
             cat.fields
-          ).map((r) => r.values);
+          ).map((r) => {
+            const sr = (r as { source_row?: unknown }).source_row;
+            if (isSummaryLike && typeof sr === "number" && Number.isFinite(sr) && sr > 0) {
+              return { ...r.values, __sourceRow: sr } as Record<string, string | number>;
+            }
+            return r.values;
+          });
         }
       }
 

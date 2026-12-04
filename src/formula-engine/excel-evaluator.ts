@@ -286,6 +286,20 @@ function matchesCriteria(value: CellValue, criteria: CellValue): boolean {
 
 export class SafeExcelEvaluator {
   /**
+   * Safely evaluates an Excel formula expression against custom cell/range resolvers without eval().
+   */
+  static evaluateFormulaWithContext(
+    expression: string,
+    ctx: {
+      getCell: (sheet: string | null, col: string, row: number) => CellValue;
+      getRange: (sheet: string | null, c1: string, r1: number, c2: string, r2: number) => CellValue[];
+    }
+  ): CellValue {
+    const tokens = tokenizeFormula(expression);
+    return evaluateTokens(tokens, ctx);
+  }
+
+  /**
    * Evaluates a row-level computed column formula using current record row values.
    * For example, formula `G5/F5*100` captured at template row 5 resolves `G` and `F` from `rowValues`.
    */

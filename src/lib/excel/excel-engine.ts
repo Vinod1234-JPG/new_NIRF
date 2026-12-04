@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import crypto from "crypto";
+import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   categories,
   categoryById,
@@ -216,6 +217,200 @@ function resolveCellFormulaExpr(ws: ExcelJS.Worksheet, rawVal: unknown): string 
     }
   }
   return "";
+}
+
+function translateSharedFormulaExpr(
+  masterExpr: string,
+  masterRow: number,
+  masterCol: number,
+  targetRow: number,
+  targetCol: number
+): string {
+  const dRow = targetRow - masterRow;
+  const dCol = targetCol - masterCol;
+  if (dRow === 0 && dCol === 0) return masterExpr;
+  return masterExpr.replace(
+    /"(?:""|[^"])*"|'[^']*'!|(\$?)([A-Z]{1,3})(\$?)(\d+)\b/g,
+    (full, dollarCol, colLetters, dollarRow, rowDigits) => {
+      if (!colLetters) return full;
+      const colIdx = columnLettersToIndex(colLetters);
+      const rowNum = Number(rowDigits);
+      const nextCol = dollarCol ? colLetters : indexToColumnLetters(Math.max(1, colIdx + dCol));
+      const nextRow = dollarRow ? rowDigits : String(Math.max(1, rowNum + dRow));
+      return `${dollarCol}${nextCol}${dollarRow}${nextRow}`;
+    }
+  );
+}
+
+function resolveFormulaForCell(
+  ws: ExcelJS.Worksheet,
+  rawVal: unknown,
+  rowNum: number,
+  colNum: number
+): string {
+  if (!rawVal || typeof rawVal !== "object") return "";
+  if ("formula" in rawVal && typeof (rawVal as { formula?: unknown }).formula === "string") {
+    return (rawVal as { formula: string }).formula.trim();
+  }
+  if (
+    "sharedFormula" in rawVal &&
+    typeof (rawVal as { sharedFormula?: unknown }).sharedFormula === "string"
+  ) {
+    const masterCell = ws.getCell((rawVal as { sharedFormula: string }).sharedFormula);
+    const masterVal = masterCell.value;
+    if (
+      masterVal &&
+      typeof masterVal === "object" &&
+      "formula" in masterVal &&
+      typeof masterVal.formula === "string"
+    ) {
+      return translateSharedFormulaExpr(
+        masterVal.formula.trim(),
+        Number(masterCell.row) || rowNum,
+        Number(masterCell.col) || colNum,
+        rowNum,
+        colNum
+      );
+    }
+  }
+  return "";
+}
+
+function rowHasProtectedFooterOrRollup(
+  ws: ExcelJS.Worksheet,
+  row: ExcelJS.Row,
+  fieldColIndices: Set<number>
+): boolean {
+  if (isFooterOrNoteRow(row)) return true;
+  let hasRollupFormula = false;
+  row.eachCell((cell, colNumber) => {
+    if (!fieldColIndices.has(colNumber)) return;
+    const v = cell.value;
+    if (v && typeof v === "object" && ("formula" in v || "sharedFormula" in v)) {
+      const expr = resolveCellFormulaExpr(ws, v);
+      if (expr && hasMultiRowRangeRef(expr)) {
+        hasRollupFormula = true;
+      }
+    }
+  });
+  return hasRollupFormula;
+}
+
+type WorkbookScalar = string | number | boolean | null;
+
+function extractPlainScalarForFormula(v: unknown): WorkbookScalar {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "boolean") return v;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === "string") return v.trim() === "" ? null : v;
+  if (typeof v === "object" && "error" in v) return null;
+  const txt = extractTextFromValue(v);
+  return txt ? txt : null;
+}
+
+function recalculateWorkbookFormulas(workbook: ExcelJS.Workbook): void {
+  const wsByName = new Map<string, ExcelJS.Worksheet>();
+  for (const ws of workbook.worksheets) {
+    const lower = ws.name.trim().toLowerCase();
+    wsByName.set(lower, ws);
+    if (lower.length > 31 && !wsByName.has(lower.slice(0, 31))) {
+      wsByName.set(lower.slice(0, 31), ws);
+    }
+  }
+
+  const cache = new Map<string, WorkbookScalar>();
+  const visiting = new Set<string>();
+
+  const resolveCellValue = (
+    targetWs: ExcelJS.Worksheet,
+    colNum: number,
+    rowNum: number
+  ): WorkbookScalar => {
+    if (rowNum < 1 || colNum < 1) return null;
+    const key = `${targetWs.id}::${colNum}::${rowNum}`;
+    if (cache.has(key)) return cache.get(key) ?? null;
+
+    const rawVal = targetWs.getRow(rowNum).getCell(colNum).value;
+    const isFormula = Boolean(
+      rawVal && typeof rawVal === "object" && ("formula" in rawVal || "sharedFormula" in rawVal)
+    );
+    if (!isFormula) {
+      const scalar = extractPlainScalarForFormula(rawVal);
+      cache.set(key, scalar);
+      return scalar;
+    }
+
+    if (visiting.has(key)) {
+      return extractPlainScalarForFormula((rawVal as { result?: unknown }).result);
+    }
+
+    visiting.add(key);
+    let computed: WorkbookScalar = null;
+    try {
+      const expr = resolveFormulaForCell(targetWs, rawVal, rowNum, colNum);
+      if (expr) {
+        computed = SafeExcelEvaluator.evaluateFormulaWithContext(expr, {
+          getCell: (sheet, col, r) => {
+            const refWs = sheet ? wsByName.get(sheet.trim().toLowerCase()) : targetWs;
+            if (!refWs) return null;
+            return resolveCellValue(refWs, columnLettersToIndex(col), r);
+          },
+          getRange: (sheet, c1, r1, c2, r2) => {
+            const refWs = sheet ? wsByName.get(sheet.trim().toLowerCase()) : targetWs;
+            if (!refWs) return [];
+            const colStart = Math.min(columnLettersToIndex(c1), columnLettersToIndex(c2));
+            const colEnd = Math.max(columnLettersToIndex(c1), columnLettersToIndex(c2));
+            const minR = Math.max(1, Math.min(r1, r2));
+            const maxR = Math.min(Math.max(r1, r2), refWs.rowCount);
+            if (maxR < minR) return [];
+            const out: WorkbookScalar[] = [];
+            for (let r = minR; r <= maxR; r++) {
+              for (let c = colStart; c <= colEnd; c++) {
+                out.push(resolveCellValue(refWs, c, r));
+              }
+            }
+            return out;
+          },
+        });
+      }
+    } catch {
+      computed = null;
+    } finally {
+      visiting.delete(key);
+    }
+
+    cache.set(key, computed);
+    return computed;
+  };
+
+  for (const ws of workbook.worksheets) {
+    ws.eachRow((row, rowNum) => {
+      row.eachCell((cell, colNum) => {
+        const cv = cell.value;
+        if (!cv || typeof cv !== "object" || (!("formula" in cv) && !("sharedFormula" in cv))) {
+          return;
+        }
+        const computed = resolveCellValue(ws, colNum, rowNum);
+        const cleanedComputed =
+          typeof computed === "number" && Number.isFinite(computed)
+            ? Math.round(computed * 1e12) / 1e12
+            : computed;
+        const clone = { ...(cv as unknown as Record<string, unknown>) };
+        if (cleanedComputed !== null && cleanedComputed !== undefined) {
+          clone.result = cleanedComputed;
+        } else {
+          delete clone.result;
+        }
+        cell.value = clone as unknown as ExcelJS.CellValue;
+      });
+    });
+  }
+
+  workbook.calcProperties = {
+    ...(workbook.calcProperties || {}),
+    fullCalcOnLoad: true,
+  };
 }
 
 function isPureCrossSheetCellRef(expr: string): boolean {
@@ -1132,23 +1327,6 @@ export class ExcelEngine {
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
     const modCategories = pool.filter((c) => c.module === moduleCode);
 
-    if (options?.restrictToProvidedCategories && modCategories.length > 0) {
-      const allowedNames = new Set<string>();
-      for (const c of modCategories) {
-        const lower = c.name.trim().toLowerCase();
-        allowedNames.add(lower);
-        allowedNames.add(lower.slice(0, 31));
-      }
-      const toRemove = workbook.worksheets.filter(
-        (ws) => !allowedNames.has(ws.name.trim().toLowerCase())
-      );
-      if (toRemove.length < workbook.worksheets.length) {
-        for (const ws of toRemove) {
-          workbook.removeWorksheet(ws.id);
-        }
-      }
-    }
-
     if (options?.clearExistingDataRows) {
       const catBySheetName = new Map<string, Category>();
       for (const c of modCategories) {
@@ -1158,11 +1336,26 @@ export class ExcelEngine {
       }
       for (const ws of workbook.worksheets) {
         const catMeta = catBySheetName.get(ws.name.trim().toLowerCase());
-        if (!catMeta || catMeta.view === "guidance" || catMeta.view === "analytics") continue;
+        const isSummaryOrGuidance =
+          !catMeta ||
+          catMeta.view === "guidance" ||
+          catMeta.view === "analytics" ||
+          catMeta.view === "mixed" ||
+          ((catMeta.formulaSpecs?.length ?? 0) > 0 && /dashboard|summary|denominator/i.test(ws.name));
+        if (isSummaryOrGuidance) continue;
+
+        const fieldColIndices = new Set(catMeta.fields.map((f) => columnLettersToIndex(f.key)));
         const dataStartRow = (catMeta.headerRow ?? 4) + 1;
+        let footerSectionStarted = false;
+
         ws.eachRow((row, rowNumber) => {
-          if (rowNumber < dataStartRow) return;
-          row.eachCell((cell) => {
+          if (rowNumber < dataStartRow || footerSectionStarted) return;
+          if (rowHasProtectedFooterOrRollup(ws, row, fieldColIndices)) {
+            footerSectionStarted = true;
+            return;
+          }
+          row.eachCell((cell, colNumber) => {
+            if (!fieldColIndices.has(colNumber)) return;
             if (
               cell.value &&
               typeof cell.value === "object" &&
@@ -1188,8 +1381,41 @@ export class ExcelEngine {
       });
       if (!ws) continue;
 
-      let rowIdx = (cat.headerRow ?? 4) + 1;
+      const fieldColIndices = new Set(cat.fields.map((f) => columnLettersToIndex(f.key)));
+      const dataStartRow = (cat.headerRow ?? 4) + 1;
+      const isSummaryLike =
+        cat.view === "mixed" ||
+        ((cat.formulaSpecs?.length ?? 0) > 0 && /dashboard|summary|denominator/i.test(ws.name));
+
+      if (isSummaryLike) {
+        for (const recValues of rows) {
+          const sr = Number((recValues as Record<string, unknown>).__sourceRow);
+          if (!Number.isFinite(sr) || sr < dataStartRow) continue;
+          const targetRow = ws.getRow(Math.trunc(sr));
+          for (const field of cat.fields) {
+            if (field.computed) continue;
+            const cell = targetRow.getCell(columnLettersToIndex(field.key));
+            if (
+              cell.value &&
+              typeof cell.value === "object" &&
+              ("formula" in cell.value || "sharedFormula" in cell.value)
+            ) {
+              continue;
+            }
+            const val = recValues[field.key];
+            if (val !== undefined && val !== "") {
+              cell.value = val;
+            }
+          }
+        }
+        continue;
+      }
+
+      let rowIdx = dataStartRow;
       for (const recValues of rows) {
+        while (rowIdx <= ws.rowCount && rowHasProtectedFooterOrRollup(ws, ws.getRow(rowIdx), fieldColIndices)) {
+          rowIdx++;
+        }
         const targetRow = ws.getRow(rowIdx++);
         for (const field of cat.fields) {
           if (field.computed) continue;
@@ -1205,6 +1431,25 @@ export class ExcelEngine {
           if (val !== undefined && val !== "") {
             cell.value = val;
           }
+        }
+      }
+    }
+
+    recalculateWorkbookFormulas(workbook);
+
+    if (options?.restrictToProvidedCategories && modCategories.length > 0) {
+      const allowedNames = new Set<string>();
+      for (const c of modCategories) {
+        const lower = c.name.trim().toLowerCase();
+        allowedNames.add(lower);
+        allowedNames.add(lower.slice(0, 31));
+      }
+      const toRemove = workbook.worksheets.filter(
+        (ws) => !allowedNames.has(ws.name.trim().toLowerCase())
+      );
+      if (toRemove.length < workbook.worksheets.length) {
+        for (const ws of toRemove) {
+          workbook.removeWorksheet(ws.id);
         }
       }
     }

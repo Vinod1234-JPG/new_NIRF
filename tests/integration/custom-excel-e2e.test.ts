@@ -1000,4 +1000,148 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(plan.itemsToInsert).toHaveLength(2);
     expect(plan.itemsToInsert.map((i) => i.sourceRow)).toEqual([2, 3]);
   });
+
+  it("preserves floating RD calculation sidebars, summary sheet labels, and recalculates formula cached results on export", async () => {
+    const wb = new ExcelJS.Workbook();
+    const wsRd = wb.addWorksheet("RD Student Origin");
+    wsRd.getRow(1).values = ["RD - REGION DIVERSITY"];
+    wsRd.getRow(4).values = [
+      "USN",
+      "Department",
+      "Level",
+      "Year",
+      "Sem",
+      "Origin category",
+      "State/UT",
+      "Country",
+      "Basis/source",
+      "Document Reference",
+      null,
+      "RD calculations",
+    ];
+    wsRd.getRow(5).values = [
+      "4MH23CS001",
+      "CSE",
+      "UG",
+      "III",
+      "V",
+      "Indian",
+      "Haryana",
+      null,
+      "Permanent Residential Address",
+      "Criteria 4",
+      null,
+      "Total enrolled students",
+      { formula: "COUNTA(A5:A504)", result: 2 },
+    ];
+    wsRd.getRow(6).values = [
+      "4MH23CS002",
+      "CSE",
+      "UG",
+      "III",
+      "V",
+      "Indian",
+      "West Bengal",
+      null,
+      "Permanent Residential Address",
+      "Criteria 4",
+      null,
+      "Students from other Indian states/UTs",
+      { formula: 'COUNTIFS(F5:F504,"Indian",G5:G504,"<>",G5:G504,"<>Karnataka")', result: 2 },
+    ];
+    wsRd.getRow(7).values = [
+      null, null, null, null, null, null, null, null, null, null, null,
+      "Students from other countries",
+      { formula: 'COUNTIF(F5:F504,"Foreign")', result: 0 },
+    ];
+    wsRd.getRow(8).values = [
+      null, null, null, null, null, null, null, null, null, null, null,
+      "Indian state diversity fraction",
+      { formula: "IFERROR(M6/M5,0)", result: 1 },
+    ];
+    wsRd.getRow(9).values = [
+      null, null, null, null, null, null, null, null, null, null, null,
+      "Foreign student fraction",
+      { formula: "IFERROR(M7/M5,0)", result: 0 },
+    ];
+    wsRd.getRow(10).values = [
+      null, null, null, null, null, null, null, null, null, null, null,
+      "RD raw score before any official normalization",
+      { formula: "25*M8+5*M9", result: 25 },
+    ];
+    wsRd.getRow(12).getCell(12).value = "Validation";
+    wsRd.getRow(13).getCell(12).value = "Confirm whether the current NIRF cycle defines other states by domicile.";
+
+    const wsSummary = wb.addWorksheet("OI Summary");
+    wsSummary.getRow(1).values = ["OI Summary"];
+    wsSummary.getRow(4).values = ["Component / indicator", "Raw value / ratio", "Score", "Method / note"];
+    wsSummary.getRow(5).values = [
+      "RD - provisional raw score",
+      { formula: "'RD Student Origin'!M10", result: 25 },
+      null,
+      "25 * other-state + 5 * foreign",
+    ];
+
+    const templateBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(templateBuf, {
+      moduleCode: "CUST_OI",
+      moduleName: "OI Export Test",
+      weight: 10,
+      scope: "verified-department-and-category-assignment",
+      filename: "OI_EXPORT_TEST.xlsx",
+    });
+
+    const rdCat = parsed.categories.find((c) => c.name === "RD Student Origin")!;
+    const exportedBuf = await ExcelEngine.exportFromOfficialTemplate(
+      templateBuf,
+      "CUST_OI",
+      {
+        [rdCat.id]: [
+          { A: "4MH23CS001", B: "CSE", C: "UG", D: "III", E: "V", F: "Indian", G: "Karnataka", I: "Permanent Address", J: "Doc 1" },
+          { A: "4MH23CS002", B: "CSE", C: "UG", D: "III", E: "V", F: "Indian", G: "Haryana", I: "Permanent Address", J: "Doc 2" },
+          { A: "4MH23CS003", B: "CSE", C: "UG", D: "III", E: "V", F: "Foreign", H: "Nepal", I: "Passport", J: "Doc 3" },
+        ],
+      },
+      parsed.categories,
+      {
+        restrictToProvidedCategories: false,
+        clearExistingDataRows: true,
+      }
+    );
+
+    const outWb = new ExcelJS.Workbook();
+    await outWb.xlsx.load(new Uint8Array(exportedBuf).buffer);
+    const outRd = outWb.getWorksheet("RD Student Origin")!;
+    const outSummary = outWb.getWorksheet("OI Summary")!;
+
+    // Sidebar calculation labels and validation note must stay intact
+    expect(outRd.getRow(5).getCell(12).value).toBe("Total enrolled students");
+    expect(outRd.getRow(6).getCell(12).value).toBe("Students from other Indian states/UTs");
+    expect(outRd.getRow(7).getCell(12).value).toBe("Students from other countries");
+    expect(outRd.getRow(8).getCell(12).value).toBe("Indian state diversity fraction");
+    expect(outRd.getRow(9).getCell(12).value).toBe("Foreign student fraction");
+    expect(outRd.getRow(10).getCell(12).value).toBe("RD raw score before any official normalization");
+    expect(outRd.getRow(12).getCell(12).value).toBe("Validation");
+    expect(outRd.getRow(13).getCell(12).value).toBe(
+      "Confirm whether the current NIRF cycle defines other states by domicile."
+    );
+
+    // Exported formula cells must preserve formula strings AND update cached results live
+    const m5 = outRd.getRow(5).getCell(13).value as { formula: string; result?: number };
+    const m6 = outRd.getRow(6).getCell(13).value as { formula: string; result?: number };
+    const m7 = outRd.getRow(7).getCell(13).value as { formula: string; result?: number };
+    const m10 = outRd.getRow(10).getCell(13).value as { formula: string; result?: number };
+    expect(m5.formula).toBe("COUNTA(A5:A504)");
+    expect(m5.result).toBe(3);
+    expect(m6.result).toBe(1);
+    expect(m7.result).toBe(1);
+    expect(m10.result).toBe(10);
+
+    // Summary sheet labels and cross-sheet recalculated result must stay intact
+    expect(outSummary.getRow(5).getCell(1).value).toBe("RD - provisional raw score");
+    expect(outSummary.getRow(5).getCell(4).value).toBe("25 * other-state + 5 * foreign");
+    const sumB5 = outSummary.getRow(5).getCell(2).value as { formula: string; result?: number };
+    expect(sumB5.formula).toBe("'RD Student Origin'!M10");
+    expect(sumB5.result).toBe(10);
+  });
 });
