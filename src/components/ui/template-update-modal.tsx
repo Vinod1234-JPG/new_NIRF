@@ -36,8 +36,10 @@ export function TemplateUpdateModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const submitLockRef = React.useRef(false);
+
   const handleClose = () => {
-    if (busy) return;
+    if (busy || submitLockRef.current) return;
     setFile(null);
     setName("");
     setImportRows(false);
@@ -47,10 +49,12 @@ export function TemplateUpdateModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || busy) return;
     if (!target || !file) {
       setError("Choose the updated .xlsx template file first.");
       return;
     }
+    submitLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -77,10 +81,17 @@ export function TemplateUpdateModal({
       }
 
       const sheetCount = Array.isArray(json.categories) ? json.categories.length : 0;
+      const skipped = Number(json.skippedDuplicates || 0);
+      const cleaned = Number(json.cleanedDuplicates || 0);
+      const rowNotes = [
+        json.importedCount ? `${json.importedCount} new rows imported` : "",
+        skipped > 0 ? `${skipped} duplicate row(s) skipped` : "",
+        cleaned > 0 ? `${cleaned} pre-existing duplicate(s) removed` : "",
+      ].filter(Boolean);
       const msg = json.importWarning
         ? `Updated template for ${target.code} (${sheetCount} sheets). ${json.importWarning}`
         : `Updated template for ${target.code} (${sheetCount} worksheets${
-            json.importedCount ? `, ${json.importedCount} rows imported` : ""
+            rowNotes.length > 0 ? `, ${rowNotes.join(", ")}` : ""
           }). Now synced across all authorized dashboards.`;
       setFile(null);
       setName("");
@@ -90,6 +101,7 @@ export function TemplateUpdateModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update Excel template.");
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   };

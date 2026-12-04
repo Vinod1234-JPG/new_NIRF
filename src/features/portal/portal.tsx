@@ -1,9 +1,9 @@
 'use client';
 
-import {useEffect,useRef,useState,useCallback,FormEvent,ReactNode} from 'react';
+import {useEffect,useRef,useState,FormEvent,ReactNode} from 'react';
 import Link from 'next/link';
-import {usePathname,useSearchParams} from 'next/navigation';
-import {ArrowUpRight,ArrowRight,ArrowLeft,LayoutDashboard,Layers3,ChartNoAxesCombined,Users,Building2,History,Settings2,Search,Menu,X,Plus,Upload,Download,LogOut,ChevronDown,ChevronRight,GraduationCap,BookOpen,FlaskConical,Globe2,Handshake,ShieldCheck,Database,FileText,Check,RefreshCw,Eye,EyeOff,AlertCircle,FolderOpen,SlidersHorizontal,CalendarDays} from 'lucide-react';
+import {useSearchParams} from 'next/navigation';
+import {ArrowUpRight,ArrowRight,ArrowLeft,LayoutDashboard,Layers3,ChartNoAxesCombined,Users,Building2,History,Settings2,Search,Menu,X,Plus,Upload,Download,LogOut,ChevronDown,ChevronRight,GraduationCap,BookOpen,FlaskConical,Globe2,Handshake,ShieldCheck,Database,FileText,Check,RefreshCw,Eye,AlertCircle,FolderOpen,CalendarDays} from 'lucide-react';
 import {modules,categories,categoryById,canWrite,roleNames,rolePaths,roleDescriptions,roles,Role,Membership,RecordData,Category,recordSchema} from './model';
 import {createClient} from '@/lib/supabase/client';
 
@@ -22,7 +22,7 @@ function Empty({title,description,children}:{title:string;description:string;chi
 function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{const d=ref.current;d?.showModal();return()=>d?.close()},[]);return <dialog ref={ref} onCancel={onClose} className="portal-dialog" aria-label={title}><header><div><span className="eyebrow">NIRF WORKSPACE</span><h2>{title}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={20}/></button></header>{children}</dialog>}
 
 export function Portal({categoryId}:{categoryId?:string}) {
- const pathname=usePathname();const params=useSearchParams();const view=params.get('view')||'overview';const moduleCode=params.get('module');
+ const params=useSearchParams();const view=params.get('view')||'overview';const moduleCode=params.get('module');
  const category=categoryId?categoryById(categoryId):undefined;
  const [member,setMember]=useState<Membership|null>(null);const [sessionReady,setSessionReady]=useState(false);
  const [departments,setDepartments]=useState<Department[]>([]);const [cycles,setCycles]=useState<Cycle[]>([]);const [config,setConfig]=useState<Config|null>(null);

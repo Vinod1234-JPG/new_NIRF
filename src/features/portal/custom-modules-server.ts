@@ -351,6 +351,32 @@ export async function savePortalRecordServer(params: {
 
   if (!id) {
     if (deleted) return { error: "Cannot delete a missing record" };
+
+    // Double-submit idempotency guard: if the same user submitted an identical row in the last 15s, return it instead of duplicating
+    const targetSig = canonicalRecordSignature(values);
+    const windowIso = new Date(Date.now() - 15000).toISOString();
+    let recentQuery = adminClient
+      .from("nirf_records")
+      .select("*")
+      .eq("category_id", category.id)
+      .eq("cycle_id", cycleId)
+      .eq("created_by", userId)
+      .is("deleted_at", null)
+      .gte("created_at", windowIso)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    recentQuery =
+      departmentId === null
+        ? recentQuery.is("department_id", null)
+        : recentQuery.eq("department_id", departmentId);
+    const { data: recentRows } = await recentQuery;
+    const duplicateHit = (recentRows || []).find(
+      (r) => canonicalRecordSignature((r.values as Record<string, unknown>) || {}) === targetSig
+    );
+    if (duplicateHit) {
+      return { data: duplicateHit as Record<string, unknown> };
+    }
+
     const { data, error } = await adminClient
       .from("nirf_records")
       .insert({
@@ -548,9 +574,179 @@ export async function fetchAllRecordsPaginated<T = Record<string, unknown>>(
   return { data: all, error: null };
 }
 
+/** Canonical deterministic fingerprint for a row's non-empty field values (prevents duplicate imports). */
+export function canonicalRecordSignature(values: Record<string, unknown>): string {
+  const entries = Object.keys(values || {})
+    .sort()
+    .map((k) => {
+      const v = values[k];
+      if (v === null || v === undefined || v === "") return null;
+      const text = typeof v === "number" ? String(v) : String(v).trim();
+      return text === "" ? null : [k, text];
+    })
+    .filter((entry): entry is [string, string] => entry !== null);
+  return JSON.stringify(entries);
+}
+
+/**
+ * Pure multiset planner for idempotent bulk imports:
+ * - Skips incoming rows that already match existing DB rows (preventing 1,1,2,2 duplicates on re-import).
+ * - If DB already has MORE copies of an incoming signature than the Excel sheet itself, flags the extra
+ *   duplicate DB IDs for archival cleanup.
+ */
+export function planDeduplicatedBulkInsert<
+  TIncoming extends { departmentId: string | null; values: Record<string, unknown> },
+  TExisting extends { id: string; department_id: string | null; values: Record<string, unknown> }
+>(existingRows: TExisting[], incomingItems: TIncoming[]): {
+  itemsToInsert: TIncoming[];
+  skippedDuplicates: number;
+  excessDuplicateIds: string[];
+} {
+  const existingByKey = new Map<string, TExisting[]>();
+  for (const row of existingRows) {
+    const sig = canonicalRecordSignature(row.values || {});
+    if (!sig || sig === "[]") continue;
+    const key = `${row.department_id || "INST"}::${sig}`;
+    const list = existingByKey.get(key) || [];
+    list.push(row);
+    existingByKey.set(key, list);
+  }
+
+  const incomingCounts = new Map<string, number>();
+  for (const item of incomingItems) {
+    const sig = canonicalRecordSignature(item.values || {});
+    const key = `${item.departmentId || "INST"}::${sig}`;
+    incomingCounts.set(key, (incomingCounts.get(key) || 0) + 1);
+  }
+
+  const excessDuplicateIds: string[] = [];
+  for (const [key, inCount] of incomingCounts.entries()) {
+    const existingList = existingByKey.get(key);
+    if (existingList && existingList.length > inCount) {
+      for (let i = inCount; i < existingList.length; i++) {
+        excessDuplicateIds.push(existingList[i].id);
+      }
+      existingList.length = inCount;
+    }
+  }
+
+  const remainingExistingCounts = new Map<string, number>();
+  for (const [key, list] of existingByKey.entries()) {
+    remainingExistingCounts.set(key, list.length);
+  }
+
+  const itemsToInsert: TIncoming[] = [];
+  let skippedDuplicates = 0;
+
+  for (const item of incomingItems) {
+    const sig = canonicalRecordSignature(item.values || {});
+    const key = `${item.departmentId || "INST"}::${sig}`;
+    const avail = remainingExistingCounts.get(key) || 0;
+    if (avail > 0) {
+      remainingExistingCounts.set(key, avail - 1);
+      skippedDuplicates++;
+    } else {
+      itemsToInsert.push(item);
+    }
+  }
+
+  return { itemsToInsert, skippedDuplicates, excessDuplicateIds };
+}
+
+/**
+ * Finds and soft-archives duplicate active nirf_records with identical normalized values within the same
+ * (category_id, cycle_id, department_id) scope, keeping the earliest record cleanly.
+ */
+export async function deduplicatePortalRecords(params: {
+  adminClient: SupabaseClient;
+  userId: string;
+  actorRole: string;
+  categoryIds: string[];
+  cycleId?: string | null;
+  departmentId?: string | null;
+}): Promise<{ removed: number; groupsCleaned: number; error: string | null }> {
+  const { adminClient, userId, actorRole, categoryIds, cycleId, departmentId } = params;
+  const uniqueCatIds = Array.from(new Set(categoryIds.filter(Boolean)));
+  if (uniqueCatIds.length === 0) return { removed: 0, groupsCleaned: 0, error: null };
+
+  const { data: rows, error } = await fetchAllRecordsPaginated<{
+    id: string;
+    category_id: string;
+    cycle_id: string;
+    department_id: string | null;
+    values: Record<string, unknown>;
+    source_row: number | null;
+    created_at: string;
+  }>((from, to) => {
+    let q = adminClient
+      .from("nirf_records")
+      .select("id,category_id,cycle_id,department_id,values,source_row,created_at")
+      .in("category_id", uniqueCatIds)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+    if (cycleId) q = q.eq("cycle_id", cycleId);
+    if (departmentId) q = q.eq("department_id", departmentId);
+    return q;
+  });
+
+  if (error) return { removed: 0, groupsCleaned: 0, error };
+
+  const seen = new Map<string, string>();
+  const duplicateIds: string[] = [];
+  const affectedGroups = new Set<string>();
+
+  for (const row of rows) {
+    const sig = canonicalRecordSignature(row.values || {});
+    if (!sig || sig === "[]") continue;
+    const scopeKey = `${row.category_id}::${row.cycle_id}::${row.department_id || "INST"}::${sig}`;
+    if (!seen.has(scopeKey)) {
+      seen.set(scopeKey, row.id);
+    } else {
+      duplicateIds.push(row.id);
+      affectedGroups.add(scopeKey);
+    }
+  }
+
+  if (duplicateIds.length === 0) {
+    return { removed: 0, groupsCleaned: 0, error: null };
+  }
+
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < duplicateIds.length; i += 200) {
+    const chunk = duplicateIds.slice(i, i + 200);
+    const { error: updErr } = await adminClient
+      .from("nirf_records")
+      .update({ deleted_at: nowIso, updated_by: userId, updated_at: nowIso })
+      .in("id", chunk);
+    if (updErr) {
+      return { removed: i, groupsCleaned: affectedGroups.size, error: updErr.message };
+    }
+  }
+
+  await adminClient
+    .from("nirf_audit")
+    .insert({
+      actor_id: userId,
+      actor_role: actorRole,
+      department_id: departmentId || null,
+      category_id: uniqueCatIds.length === 1 ? uniqueCatIds[0] : null,
+      action: "records.deduplicated",
+      after_values: { removed: duplicateIds.length, groups: affectedGroups.size },
+    })
+    .then(
+      () => undefined,
+      () => undefined
+    );
+
+  return { removed: duplicateIds.length, groupsCleaned: affectedGroups.size, error: null };
+}
+
 /**
  * Bulk-inserts validated rows in exact Excel sheet order with monotonically increasing created_at
- * timestamps so tables without a Sl. No. column always preserve original workbook sequence.
+ * timestamps, using multiset canonical deduplication so re-importing the same workbook or double-clicking
+ * never creates duplicate rows while healing any existing duplicate copies in scope.
  */
 export async function bulkInsertPortalRecordsOrdered(params: {
   adminClient: SupabaseClient;
@@ -559,22 +755,109 @@ export async function bulkInsertPortalRecordsOrdered(params: {
   category: Category;
   cycleId: string;
   items: Array<{ departmentId: string | null; values: Record<string, unknown> }>;
-}): Promise<{ inserted: number; error: string | null }> {
+}): Promise<{
+  inserted: number;
+  skippedDuplicates: number;
+  cleanedExcess: number;
+  error: string | null;
+}> {
   const { adminClient, userId, actorRole, category, cycleId, items } = params;
-  if (items.length === 0) return { inserted: 0, error: null };
+  if (items.length === 0) {
+    return { inserted: 0, skippedDuplicates: 0, cleanedExcess: 0, error: null };
+  }
+
+  const normalizedItems = items.map((item) => ({
+    departmentId: category.scope === "institutional" ? null : item.departmentId,
+    values: item.values,
+  }));
+
+  const targetDeptIds = Array.from(
+    new Set(
+      normalizedItems
+        .map((i) => i.departmentId)
+        .filter((d): d is string => Boolean(d))
+    )
+  );
+  const needsNullDept = normalizedItems.some((i) => i.departmentId === null);
+
+  const { data: existingRows, error: loadErr } = await fetchAllRecordsPaginated<{
+    id: string;
+    department_id: string | null;
+    values: Record<string, unknown>;
+    created_at: string;
+  }>((from, to) => {
+    let q = adminClient
+      .from("nirf_records")
+      .select("id,department_id,values,created_at")
+      .eq("category_id", category.id)
+      .eq("cycle_id", cycleId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to);
+
+    if (category.scope === "institutional" || (needsNullDept && targetDeptIds.length === 0)) {
+      q = q.is("department_id", null);
+    } else if (!needsNullDept && targetDeptIds.length === 1) {
+      q = q.eq("department_id", targetDeptIds[0]);
+    } else if (!needsNullDept && targetDeptIds.length > 1) {
+      q = q.in("department_id", targetDeptIds);
+    }
+    return q;
+  });
+
+  if (loadErr) {
+    return { inserted: 0, skippedDuplicates: 0, cleanedExcess: 0, error: loadErr };
+  }
+
+  const { itemsToInsert, skippedDuplicates, excessDuplicateIds } =
+    planDeduplicatedBulkInsert(existingRows, normalizedItems);
+
+  let cleanedExcess = 0;
+  if (excessDuplicateIds.length > 0) {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < excessDuplicateIds.length; i += 200) {
+      const chunk = excessDuplicateIds.slice(i, i + 200);
+      const { error: delErr } = await adminClient
+        .from("nirf_records")
+        .update({ deleted_at: nowIso, updated_by: userId, updated_at: nowIso })
+        .in("id", chunk);
+      if (!delErr) cleanedExcess += chunk.length;
+    }
+  }
+
+  if (itemsToInsert.length === 0) {
+    if (cleanedExcess > 0) {
+      await adminClient
+        .from("nirf_audit")
+        .insert({
+          actor_id: userId,
+          actor_role: actorRole,
+          department_id: normalizedItems[0]?.departmentId || null,
+          category_id: category.id,
+          action: "records.deduplicated",
+          after_values: { removed: cleanedExcess, skippedDuplicates },
+        })
+        .then(
+          () => undefined,
+          () => undefined
+        );
+    }
+    return { inserted: 0, skippedDuplicates, cleanedExcess, error: null };
+  }
 
   const baseMs = Date.now();
   const chunkSize = 100;
   let inserted = 0;
 
-  for (let offset = 0; offset < items.length; offset += chunkSize) {
-    const slice = items.slice(offset, offset + chunkSize);
+  for (let offset = 0; offset < itemsToInsert.length; offset += chunkSize) {
+    const slice = itemsToInsert.slice(offset, offset + chunkSize);
     const rows = slice.map((item, idx) => {
       const ts = new Date(baseMs + (offset + idx) * 5).toISOString();
       return {
         category_id: category.id,
         cycle_id: cycleId,
-        department_id: category.scope === "institutional" ? null : item.departmentId,
+        department_id: item.departmentId,
         values: item.values,
         created_by: userId,
         updated_by: userId,
@@ -585,7 +868,7 @@ export async function bulkInsertPortalRecordsOrdered(params: {
 
     const { error } = await adminClient.from("nirf_records").insert(rows);
     if (error) {
-      return { inserted, error: error.message };
+      return { inserted, skippedDuplicates, cleanedExcess, error: error.message };
     }
     inserted += slice.length;
   }
@@ -595,14 +878,15 @@ export async function bulkInsertPortalRecordsOrdered(params: {
     .insert({
       actor_id: userId,
       actor_role: actorRole,
-      department_id: items[0]?.departmentId || null,
+      department_id: itemsToInsert[0]?.departmentId || null,
       category_id: category.id,
       action: "workbook.imported",
+      after_values: { inserted, skippedDuplicates, cleanedExcess },
     })
     .then(
       () => undefined,
       () => undefined
     );
 
-  return { inserted, error: null };
+  return { inserted, skippedDuplicates, cleanedExcess, error: null };
 }

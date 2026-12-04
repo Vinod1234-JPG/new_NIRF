@@ -602,12 +602,16 @@ export function InstitutionalDashboardHub({
     }
   };
 
+  const uploadLockRef = React.useRef(false);
+
   const handleUploadExcelModule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadLockRef.current || busy) return;
     if (excelFiles.length === 0) {
       setExcelError("Choose at least one valid .xlsx Excel file or folder.");
       return;
     }
+    uploadLockRef.current = true;
     setBusy(true);
     setExcelError(null);
     setBanner(null);
@@ -616,6 +620,8 @@ export function InstitutionalDashboardHub({
     try {
       let totalSheets = 0;
       let totalImported = 0;
+      let totalSkipped = 0;
+      let totalCleaned = 0;
       const addedCodes: string[] = [];
       const warnings: string[] = [];
       const failedFiles: string[] = [];
@@ -681,6 +687,8 @@ export function InstitutionalDashboardHub({
         addedCodes.push(json.module.code);
         totalSheets += Array.isArray(json.categories) ? json.categories.length : 0;
         totalImported += Number(json.importedCount || 0);
+        totalSkipped += Number(json.skippedDuplicates || 0);
+        totalCleaned += Number(json.cleanedDuplicates || 0);
         if (json.importWarning) warnings.push(`${file.name}: ${json.importWarning}`);
       }
 
@@ -701,15 +709,22 @@ export function InstitutionalDashboardHub({
           ? `${addedCodes.slice(0, 6).join(", ")} +${addedCodes.length - 6} more`
           : addedCodes.join(", ");
       const summaryIssues = [...failedFiles, ...warnings];
+      const dupNote = [
+        totalImported ? `${totalImported} rows imported` : "",
+        totalSkipped > 0 ? `${totalSkipped} duplicates skipped` : "",
+        totalCleaned > 0 ? `${totalCleaned} old duplicates removed` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
       setBanner({
         tone: summaryIssues.length > 0 ? "error" : "success",
         text:
           summaryIssues.length > 0
             ? `Added ${addedCodes.length} module(s) (${previewCodes}, ${totalSheets} worksheets${
-                totalImported ? `, ${totalImported} rows imported` : ""
+                dupNote ? `, ${dupNote}` : ""
               }). Notice (${summaryIssues.length}): ${summaryIssues.slice(0, 2).join(" | ")}`
             : `Added ${addedCodes.length} Excel module(s) (${previewCodes}, ${totalSheets} worksheets${
-                totalImported ? `, ${totalImported} rows imported` : ""
+                dupNote ? `, ${dupNote}` : ""
               }). Now live on all dashboards.`,
       });
       await refreshWorkspace();
@@ -718,6 +733,7 @@ export function InstitutionalDashboardHub({
         err instanceof Error ? err.message : "Excel module upload failed."
       );
     } finally {
+      uploadLockRef.current = false;
       setUploadProgress(null);
       setBusy(false);
     }

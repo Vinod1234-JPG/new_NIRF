@@ -126,8 +126,15 @@ export function formatFormulaDisplayValue(
   return String(val);
 }
 
-function formatComputedValue(val: CellValue): string {
-  return formatFormulaDisplayValue(val);
+function isExcelTruthy(val: CellValue): boolean {
+  if (val === null || val === undefined || val === false || val === 0 || val === "") {
+    return false;
+  }
+  if (typeof val === "string") {
+    const s = val.trim().toLowerCase();
+    if (!s || s === "false" || s === "0") return false;
+  }
+  return true;
 }
 
 /**
@@ -349,27 +356,75 @@ export class SafeExcelEvaluator {
       catBySheet.set(lower.slice(0, 31), cat);
     }
 
-    // Index formulas by sheet!cell for inter-cell summary resolution
+    // Index formulas by sheet!cell (full & 31-char sheet names) and index row-computed column formulas
     const formulaMap = new Map<string, FormulaSpec>();
+    const rowComputedByCat = new Map<string, Map<string, FormulaSpec>>();
     for (const cat of moduleCategories) {
+      const sheetLower = cat.name.trim().toLowerCase();
+      const rowMap = new Map<string, FormulaSpec>();
       for (const spec of cat.formulaSpecs || []) {
-        const key = `${cat.name.trim().toLowerCase()}!${spec.cell.replace(/\$/g, "").toUpperCase()}`;
-        formulaMap.set(key, spec);
+        if (spec.fieldKey) {
+          rowMap.set(spec.fieldKey, spec);
+        }
+        if (spec.cell) {
+          const cleanCell = spec.cell.replace(/\$/g, "").toUpperCase();
+          formulaMap.set(`${sheetLower}!${cleanCell}`, spec);
+          if (sheetLower.length > 31) {
+            formulaMap.set(`${sheetLower.slice(0, 31)}!${cleanCell}`, spec);
+          }
+        }
+      }
+      if (rowMap.size > 0) {
+        rowComputedByCat.set(cat.id, rowMap);
+      }
+    }
+
+    // Build source_row index per sheet so formulas like C27 work even when blank spacer rows exist above
+    const rowsBySourceRow = new Map<string, Map<number, Record<string, string | number>>>();
+    for (const cat of moduleCategories) {
+      const rows = recordsByCategoryId[cat.id] || [];
+      const rowMap = new Map<number, Record<string, string | number>>();
+      for (const r of rows) {
+        const sr = Number((r as Record<string, unknown>).__sourceRow);
+        if (Number.isFinite(sr) && sr > 0 && !rowMap.has(sr)) {
+          rowMap.set(sr, r);
+        }
+      }
+      if (rowMap.size > 0) {
+        rowsBySourceRow.set(cat.id, rowMap);
       }
     }
 
     const cache = new Map<string, { value: CellValue; status: FormulaEvalStatus; error?: string }>();
 
+    const readCellOrComputedFromRow = (
+      cat: Category,
+      rowObj: Record<string, string | number> | undefined,
+      col: string
+    ): CellValue => {
+      if (!rowObj) return null;
+      const direct = rowObj[col];
+      if (direct !== undefined && direct !== "") return direct;
+      const compSpec = rowComputedByCat.get(cat.id)?.get(col);
+      if (compSpec) {
+        return SafeExcelEvaluator.evaluateRowFormula(compSpec.expression, rowObj, compSpec.rowIndex);
+      }
+      return direct !== undefined ? direct : null;
+    };
+
     const getRecordCell = (sheetName: string, col: string, rowNum: number): CellValue => {
       const cat = catBySheet.get(sheetName.trim().toLowerCase());
       if (!cat) return null;
+      const bySr = rowsBySourceRow.get(cat.id)?.get(rowNum);
+      if (bySr) {
+        return readCellOrComputedFromRow(cat, bySr, col);
+      }
       const startRow = (cat.headerRow ?? 4) + 1;
       const recIndex = rowNum - startRow;
       if (recIndex < 0) return null;
       const rows = recordsByCategoryId[cat.id] || [];
       if (recIndex >= rows.length) return null;
-      const val = rows[recIndex]?.[col];
-      return val !== undefined ? val : null;
+      return readCellOrComputedFromRow(cat, rows[recIndex], col);
     };
 
     const getRangeValues = (
@@ -383,18 +438,33 @@ export class SafeExcelEvaluator {
       if (!cat) return [];
       const rows = recordsByCategoryId[cat.id] || [];
       if (rows.length === 0) return [];
-      const startRow = (cat.headerRow ?? 4) + 1;
       const colStart = Math.min(colToNumber(c1), colToNumber(c2));
       const colEnd = Math.max(colToNumber(c1), colToNumber(c2));
-      const rowFrom = Math.max(0, Math.min(r1, r2) - startRow);
-      const rowTo = Math.min(rows.length - 1, Math.max(r1, r2) - startRow);
+      const minR = Math.min(r1, r2);
+      const maxR = Math.max(r1, r2);
+      const bySr = rowsBySourceRow.get(cat.id);
 
       const vals: CellValue[] = [];
+      if (bySr && bySr.size > 0) {
+        for (let rNum = minR; rNum <= maxR; rNum++) {
+          const rowObj = bySr.get(rNum);
+          if (!rowObj) continue;
+          for (let ci = colStart; ci <= colEnd; ci++) {
+            const v = readCellOrComputedFromRow(cat, rowObj, numberToCol(ci));
+            if (v !== null && v !== "") vals.push(v);
+          }
+        }
+        return vals;
+      }
+
+      const startRow = (cat.headerRow ?? 4) + 1;
+      const rowFrom = Math.max(0, minR - startRow);
+      const rowTo = Math.min(rows.length - 1, maxR - startRow);
+
       for (let ri = rowFrom; ri <= rowTo; ri++) {
         for (let ci = colStart; ci <= colEnd; ci++) {
-          const key = numberToCol(ci);
-          const v = rows[ri]?.[key];
-          if (v !== undefined && v !== "") vals.push(v);
+          const v = readCellOrComputedFromRow(cat, rows[ri], numberToCol(ci));
+          if (v !== null && v !== "") vals.push(v);
         }
       }
       return vals;
@@ -505,34 +575,68 @@ export class SafeExcelEvaluator {
     const formulaResults: EvaluatedFormulaResult[] = [];
     for (const cat of moduleCategories) {
       for (const spec of cat.formulaSpecs || []) {
-        // Row-template column formulas are evaluated per row directly; also show a sheet aggregate when data exists
+        // Row-template column formulas are evaluated per row directly; show aggregate average or dominant categorical summary
         if (spec.fieldKey) {
           const rows = recordsByCategoryId[cat.id] || [];
-          const computedVals = rows
-            .map((r) => SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex))
+          const rawVals = rows.map((r) =>
+            SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex)
+          );
+          const computedNums = rawVals
             .map((v) => toNumeric(v))
             .filter((n): n is number => n !== null);
-          const hasData = rows.length > 0 && computedVals.length > 0;
-          const avg = hasData
-            ? Math.round((computedVals.reduce((s, n) => s + n, 0) / computedVals.length) * 100) /
-              100
-            : null;
-          formulaResults.push({
-            categoryId: cat.id,
-            sheet: cat.name,
-            cell: `${spec.fieldKey} (rows)`,
-            label: spec.label || `Column ${spec.fieldKey} average`,
-            expression: spec.expression,
-            value: avg,
-            formattedValue: hasData
-              ? `${formatFormulaDisplayValue(avg, {
-                  isPercent: spec.isPercent,
-                  expression: spec.expression,
-                  label: spec.label,
-                })} (avg of ${computedVals.length})`
-              : "Pending Inputs",
-            status: hasData ? "CALCULATED" : "PENDING_INPUTS",
-          });
+          const nonEmptyStrings = rawVals
+            .filter((v): v is string | boolean => v !== null && v !== "" && toNumeric(v) === null)
+            .map((v) => (typeof v === "boolean" ? (v ? "Yes" : "No") : String(v).trim()))
+            .filter(Boolean);
+
+          if (rows.length > 0 && computedNums.length > 0) {
+            const avg =
+              Math.round((computedNums.reduce((s, n) => s + n, 0) / computedNums.length) * 100) /
+              100;
+            formulaResults.push({
+              categoryId: cat.id,
+              sheet: cat.name,
+              cell: `${spec.fieldKey} (rows)`,
+              label: spec.label || `Column ${spec.fieldKey} average`,
+              expression: spec.expression,
+              value: avg,
+              formattedValue: `${formatFormulaDisplayValue(avg, {
+                isPercent: spec.isPercent,
+                expression: spec.expression,
+                label: spec.label,
+              })} (avg of ${computedNums.length})`,
+              status: "CALCULATED",
+            });
+          } else if (rows.length > 0 && nonEmptyStrings.length > 0) {
+            const counts = new Map<string, number>();
+            for (const s of nonEmptyStrings) {
+              counts.set(s, (counts.get(s) || 0) + 1);
+            }
+            const top = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0];
+            formulaResults.push({
+              categoryId: cat.id,
+              sheet: cat.name,
+              cell: `${spec.fieldKey} (rows)`,
+              label: spec.label || `Column ${spec.fieldKey}`,
+              expression: spec.expression,
+              value: top[0],
+              formattedValue: `${nonEmptyStrings.length} row(s) (${counts.size} group${
+                counts.size === 1 ? "" : "s"
+              }; top: ${top[0]} · ${top[1]})`,
+              status: "CALCULATED",
+            });
+          } else {
+            formulaResults.push({
+              categoryId: cat.id,
+              sheet: cat.name,
+              cell: `${spec.fieldKey} (rows)`,
+              label: spec.label || `Column ${spec.fieldKey} average`,
+              expression: spec.expression,
+              value: null,
+              formattedValue: "Pending Inputs",
+              status: "PENDING_INPUTS",
+            });
+          }
           continue;
         }
 
@@ -789,7 +893,7 @@ function evaluateTokens(tokens: Token[], ctx: EvalContext): CellValue {
 
     if (fn === "IF") {
       const args = parseArgsList();
-      return args[0] ? (args[1] ?? null) : (args[2] ?? null);
+      return isExcelTruthy(args[0] ?? null) ? (args[1] ?? null) : (args[2] ?? null);
     }
 
     if (fn === "IFERROR") {
@@ -824,9 +928,9 @@ function evaluateTokens(tokens: Token[], ctx: EvalContext): CellValue {
       const n = toNumeric(args[0]);
       return n === null || n < 0 ? null : Math.sqrt(n);
     }
-    if (fn === "AND") return args.every(Boolean);
-    if (fn === "OR") return args.some(Boolean);
-    if (fn === "NOT") return !args[0];
+    if (fn === "AND") return args.every((a) => isExcelTruthy(a));
+    if (fn === "OR") return args.some((a) => isExcelTruthy(a));
+    if (fn === "NOT") return !isExcelTruthy(args[0] ?? null);
     if (fn === "ISBLANK") return args[0] === null || args[0] === "";
     if (fn === "ISNUMBER") return toNumeric(args[0]) !== null;
     return null;

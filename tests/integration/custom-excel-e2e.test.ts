@@ -21,8 +21,10 @@ import {
   formatFormulaDisplayValue,
 } from "@/formula-engine/excel-evaluator";
 import {
+  canonicalRecordSignature,
   extractCustomModulesFromConfigRows,
   filterSnapshotForMembership,
+  planDeduplicatedBulkInsert,
   resolveDepartmentTargetsForRow,
 } from "@/features/portal/custom-modules-server";
 
@@ -777,5 +779,135 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     expect(hodImport.isValid).toBe(true);
     expect(hodImport.addedCount).toBe(50);
     expect(hodImport.rejectedCount).toBe(0);
+  });
+
+  it("prevents duplicate row inserts on re-upload/re-import and heals pre-existing [1, 1, 2, 2] duplicates", () => {
+    const incoming = [
+      { departmentId: "dept-aiml", values: { A: "1", B: "AIML", C: "B.E. CSE", F: 60 } },
+      { departmentId: "dept-aiml", values: { A: "2", B: "AIML", C: "B.E. CSE", F: 60 } },
+    ];
+
+    // 1. Fresh DB -> inserts both rows
+    const freshPlan = planDeduplicatedBulkInsert([], incoming);
+    expect(freshPlan.itemsToInsert).toHaveLength(2);
+    expect(freshPlan.skippedDuplicates).toBe(0);
+    expect(freshPlan.excessDuplicateIds).toEqual([]);
+
+    // 2. Identical DB already populated (key order / spacing / string-vs-number differences normalized)
+    const exactExisting = [
+      { id: "id-1", department_id: "dept-aiml", values: { F: "60", A: 1, C: " B.E. CSE ", B: "AIML" } },
+      { id: "id-2", department_id: "dept-aiml", values: { A: 2, B: "AIML", C: "B.E. CSE", F: 60 } },
+    ];
+    expect(canonicalRecordSignature(exactExisting[0].values)).toBe(
+      canonicalRecordSignature(incoming[0].values)
+    );
+    const reimportPlan = planDeduplicatedBulkInsert(exactExisting, incoming);
+    expect(reimportPlan.itemsToInsert).toHaveLength(0);
+    expect(reimportPlan.skippedDuplicates).toBe(2);
+    expect(reimportPlan.excessDuplicateIds).toEqual([]);
+
+    // 3. Pre-existing [1, 1, 2, 2] DB state -> skips inserting & archives the 2 extra duplicate IDs
+    const duplicatedExisting = [
+      { id: "row-1a", department_id: "dept-aiml", values: { A: 1, B: "AIML", C: "B.E. CSE", F: 60 } },
+      { id: "row-1b", department_id: "dept-aiml", values: { A: 1, B: "AIML", C: "B.E. CSE", F: 60 } },
+      { id: "row-2a", department_id: "dept-aiml", values: { A: 2, B: "AIML", C: "B.E. CSE", F: 60 } },
+      { id: "row-2b", department_id: "dept-aiml", values: { A: 2, B: "AIML", C: "B.E. CSE", F: 60 } },
+    ];
+    const healPlan = planDeduplicatedBulkInsert(duplicatedExisting, incoming);
+    expect(healPlan.itemsToInsert).toHaveLength(0);
+    expect(healPlan.skippedDuplicates).toBe(2);
+    expect(healPlan.excessDuplicateIds).toEqual(["row-1b", "row-2b"]);
+  });
+
+  it("evaluates cross-sheet FRU/FSR/FQE Dashboard & categorical string formulas and preserves sharedFormula on export", async () => {
+    const wb = new ExcelJS.Workbook();
+
+    const ugpg = wb.addWorksheet("SS UG-PG Data");
+    ugpg.getRow(4).values = ["Sl. No.", "Department", "Intake"];
+    ugpg.getRow(5).values = [1, "CSE", 120];
+    ugpg.getRow(6).values = [2, "CSE", 60];
+
+    const phd = wb.addWorksheet("SS PhD Data");
+    phd.getRow(4).values = ["Sl. No.", "Department", "Counted?"];
+    phd.getRow(5).values = [1, "CSE", "Yes"];
+
+    const fac = wb.addWorksheet("Faculty Master");
+    fac.getRow(4).values = ["Sl. No.", "Department", "Experience (Yrs)", "Band"];
+    fac.getRow(5).values = [1, "CSE", 10, { formula: 'IF(C5<=8,"Up to 8 years","Above 8 years")', result: "Above 8 years" }];
+    fac.getRow(6).values = [2, "CSE", 4, { sharedFormula: "D5", result: "Up to 8 years" }];
+
+    const fsrLock = wb.addWorksheet("FSR Denominator_Locked");
+    fsrLock.getRow(4).values = ["Component", "Value"];
+    fsrLock.getRow(5).values = ["NT", { formula: "SUM('SS UG-PG Data'!C5:C10)", result: 180 }];
+    fsrLock.getRow(6).values = ["Np", { formula: "COUNTIF('SS PhD Data'!C5:C10,\"Yes\")", result: 1 }];
+    fsrLock.getRow(7).values = ["N", { formula: "SUM(B5:B6)", result: 181 }];
+
+    const fru = wb.addWorksheet("FRU Data");
+    fru.getRow(4).values = ["Year", "Capital Expenditure", "Students", "Cap/Student"];
+    fru.getRow(5).values = ["FY1", 200000, 100, { formula: "IFERROR(B5/C5,0)", result: 2000 }];
+    fru.getRow(6).values = ["FY2", 400000, 100, { formula: "IFERROR(B6/C6,0)", result: 4000 }];
+    fru.getRow(9).values = ["BC Avg", { formula: "AVERAGE(D5:D6)", result: 3000 }, null, null];
+
+    const dash = wb.addWorksheet("TLR Dashboard");
+    dash.getRow(4).values = ["Component", "Value"];
+    dash.getRow(5).values = ["N = NT + Np", { formula: "'FSR Denominator_Locked'!B7", result: 181 }];
+    dash.getRow(6).values = ["BC", { formula: "'FRU Data'!B9", result: 3000 }];
+    dash.getRow(7).values = ["Senior Faculty", { formula: "COUNTIF('Faculty Master'!D5:D20,\"Above 8 years\")", result: 1 }];
+    dash.getRow(8).values = ["Req Faculty Ref", { formula: "B12", result: 33 }];
+    dash.getRow(12).values = ["Req Faculty Input", 33];
+
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "TLR_TEST",
+      moduleName: "TLR E2E Test",
+      weight: 30,
+      scope: "verified-department-and-category-assignment",
+      filename: "1. TLR_Test.xlsx",
+    });
+
+    const fruCat = parsed.categories.find((c) => c.name === "FRU Data")!;
+    expect(fruCat.fields.find((f) => f.key === "B")?.computed).toBe(false);
+    expect(fruCat.fields.find((f) => f.key === "D")?.computed).toBe(true);
+
+    const facCat = parsed.categories.find((c) => c.name === "Faculty Master")!;
+    const dashCat = parsed.categories.find((c) => c.name === "TLR Dashboard")!;
+    const ugCat = parsed.categories.find((c) => c.name === "SS UG-PG Data")!;
+    const phdCat = parsed.categories.find((c) => c.name === "SS PhD Data")!;
+
+    const report = SafeExcelEvaluator.evaluateModule("TLR_TEST", parsed.categories, {
+      [ugCat.id]: [
+        { A: 1, B: "CSE", C: 120, __sourceRow: 5 },
+        { A: 2, B: "CSE", C: 60, __sourceRow: 6 },
+      ],
+      [phdCat.id]: [{ A: 1, B: "CSE", C: "Yes", __sourceRow: 5 }],
+      [facCat.id]: [
+        { A: 1, B: "CSE", C: 10, __sourceRow: 5 },
+        { A: 2, B: "CSE", C: 4, __sourceRow: 6 },
+      ],
+      [fruCat.id]: [
+        { A: "FY1", B: 200000, C: 100, __sourceRow: 5 },
+        { A: "FY2", B: 400000, C: 100, __sourceRow: 6 },
+      ],
+      [dashCat.id]: [{ A: "Req Faculty Input", B: 33, __sourceRow: 12 }],
+    });
+
+    expect(report.formulaResults.find((r) => r.sheet === "Faculty Master" && r.cell === "D (rows)")?.status).toBe("CALCULATED");
+    expect(report.formulaResults.find((r) => r.sheet === "TLR Dashboard" && r.cell === "B5")?.value).toBe(181);
+    expect(report.formulaResults.find((r) => r.sheet === "TLR Dashboard" && r.cell === "B6")?.value).toBe(3000);
+    expect(report.formulaResults.find((r) => r.sheet === "TLR Dashboard" && r.cell === "B7")?.value).toBe(1);
+    expect(report.formulaResults.find((r) => r.sheet === "TLR Dashboard" && r.cell === "B8")?.value).toBe(33);
+
+    // Export must keep sharedFormula cell D6 intact
+    const exported = await ExcelEngine.exportFromOfficialTemplate(
+      buf,
+      "TLR_TEST",
+      { [facCat.id]: [{ A: 1, B: "CSE", C: 10 }, { A: 2, B: "CSE", C: 4 }] },
+      parsed.categories
+    );
+    const outWb = new ExcelJS.Workbook();
+    // @ts-expect-error - Buffer compatibility
+    await outWb.xlsx.load(exported);
+    const d6 = outWb.getWorksheet("Faculty Master")!.getCell("D6").value as { sharedFormula?: string };
+    expect(d6?.sharedFormula).toBe("D5");
   });
 });

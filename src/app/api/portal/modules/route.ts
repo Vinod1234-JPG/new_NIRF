@@ -595,6 +595,8 @@ export async function POST(request: Request) {
 
     // Optional immediate import of existing data rows inside the uploaded Excel
     let importedCount = 0;
+    let skippedDuplicates = 0;
+    let cleanedDuplicates = 0;
     let importWarning: string | null = null;
     if (importRows && uuid.safeParse(cycleId).success) {
       const isAllDepartments =
@@ -677,6 +679,8 @@ export async function POST(request: Request) {
           items: saveItems,
         });
         importedCount += bulk.inserted;
+        skippedDuplicates += bulk.skippedDuplicates;
+        cleanedDuplicates += bulk.cleanedExcess;
         if (bulk.error && !importWarning) importWarning = bulk.error;
       }
     }
@@ -694,6 +698,8 @@ export async function POST(request: Request) {
       categories: parsed.categories,
       sheetSummaries: parsed.sheetSummaries,
       importedCount,
+      skippedDuplicates,
+      cleanedDuplicates,
       importWarning,
       modules: nextModules,
       allCategories: nextCategories,

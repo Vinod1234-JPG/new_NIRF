@@ -9,6 +9,7 @@ import {
 } from "@/features/portal/model";
 import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
+  deduplicatePortalRecords,
   extractCustomModulesFromConfigRows,
   fetchAllRecordsPaginated,
   filterSnapshotForMembership,
@@ -260,9 +261,10 @@ export async function GET(request: Request) {
         for (const cat of adminDeptScoped.categories) {
           const rows = grouped[cat.id];
           if (rows && rows.length > 0) {
-            recordsByCat[cat.id] = sortRecordsSequentially(rows, cat.fields).map(
-              (r) => r.values
-            );
+            recordsByCat[cat.id] = sortRecordsSequentially(rows, cat.fields).map((r) => ({
+              ...r.values,
+              ...(typeof r.source_row === "number" ? { __sourceRow: r.source_row } : {}),
+            }));
           }
         }
       }
@@ -638,6 +640,59 @@ export async function POST(request: Request) {
           after_values: { name: cycleName, year: cycleYear },
         });
         return NextResponse.json({ ok: true });
+      }
+
+      if (body.action === "dedupe") {
+        if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+          return fail("Only Super Admin, Dean, or Department HOD can clean duplicate rows.", 403);
+        }
+        const adminClient = getAdminSupabaseClient();
+        if (!adminClient) {
+          return fail("SUPABASE_SERVICE_ROLE_KEY is required to clean duplicate rows.", 503);
+        }
+        const snap = await loadCustomModulesSnapshot(adminClient);
+        const scoped = filterSnapshotForMembership(snap, membership);
+        const targetCategoryId = typeof body.category === "string" ? body.category.trim() : "";
+        const targetModuleCode =
+          typeof body.module === "string" ? body.module.trim().toUpperCase() : "";
+        const cycleId = typeof body.cycle === "string" && uuid.safeParse(body.cycle).success ? body.cycle : null;
+        const requestedDept =
+          typeof body.department === "string" && uuid.safeParse(body.department).success
+            ? body.department
+            : null;
+        const effectiveDeptId =
+          membership.role === "department_admin" ? membership.department_id : requestedDept;
+
+        const targetCatIds = targetCategoryId
+          ? scoped.categories
+              .filter((c) => c.id === targetCategoryId)
+              .map((c) => c.id)
+          : targetModuleCode
+          ? scoped.categories
+              .filter((c) => c.module === targetModuleCode)
+              .map((c) => c.id)
+          : scoped.categories.map((c) => c.id);
+
+        if (targetCatIds.length === 0) {
+          return fail("No accessible categories matched duplicate cleanup scope.", 404);
+        }
+
+        const dedupeRes = await deduplicatePortalRecords({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.role,
+          categoryIds: targetCatIds,
+          cycleId,
+          departmentId: effectiveDeptId,
+        });
+        if (dedupeRes.error) {
+          return fail(dedupeRes.error, 500);
+        }
+        return NextResponse.json({
+          ok: true,
+          removed: dedupeRes.removed,
+          groupsCleaned: dedupeRes.groupsCleaned,
+        });
       }
 
       const result = await client.rpc("nirf_admin_action", {

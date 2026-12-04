@@ -156,6 +156,11 @@ export function CategoryModuleWorkspace({
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [dedupeBusy, setDedupeBusy] = useState(false);
+  const saveLockRef = React.useRef(false);
+  const archiveLockRef = React.useRef(false);
+  const importLockRef = React.useRef(false);
+  const dedupeLockRef = React.useRef(false);
 
   useEffect(() => {
     if (!activeCategory) return;
@@ -356,6 +361,7 @@ export function CategoryModuleWorkspace({
 
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveLockRef.current || formBusy) return;
     setFormError(null);
 
     const effectiveCycle = editingRecord?.cycle_id || formCycleId;
@@ -377,6 +383,7 @@ export function CategoryModuleWorkspace({
       return;
     }
 
+    saveLockRef.current = true;
     setFormBusy(true);
     try {
       const res = await fetch("/api/portal", {
@@ -409,50 +416,58 @@ export function CategoryModuleWorkspace({
         err instanceof Error ? err.message : "Failed to save record."
       );
     } finally {
+      saveLockRef.current = false;
       setFormBusy(false);
     }
   };
 
   const handleArchiveRestore = async (rec: RecordData) => {
+    if (archiveLockRef.current) return;
     const confirmText = showArchived
       ? "Restore this archived record into active datasets?"
       : "Archive this record? It will be excluded from active metrics and exports but retained in audit history.";
     if (!window.confirm(confirmText)) return;
 
+    archiveLockRef.current = true;
     setActionBanner(null);
-    const res = await fetch("/api/portal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "save",
-        category: activeCategory.id,
-        cycle: rec.cycle_id,
-        department: rec.department_id,
-        values: rec.values,
-        id: rec.id,
-        revision: rec.revision,
-        deleted: !showArchived,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setActionBanner({
-        tone: "error",
-        text: json.error || "Unable to update record status.",
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          category: activeCategory.id,
+          cycle: rec.cycle_id,
+          department: rec.department_id,
+          values: rec.values,
+          id: rec.id,
+          revision: rec.revision,
+          deleted: !showArchived,
+        }),
       });
-      return;
+      const json = await res.json();
+      if (!res.ok) {
+        setActionBanner({
+          tone: "error",
+          text: json.error || "Unable to update record status.",
+        });
+        return;
+      }
+      setDetailRecord(null);
+      setActionBanner({
+        tone: "success",
+        text: showArchived ? "Record restored." : "Record archived and audited.",
+      });
+      await loadCategoryData();
+      await refreshWorkspace();
+    } finally {
+      archiveLockRef.current = false;
     }
-    setDetailRecord(null);
-    setActionBanner({
-      tone: "success",
-      text: showArchived ? "Record restored." : "Record archived and audited.",
-    });
-    await loadCategoryData();
-    await refreshWorkspace();
   };
 
   const handlePreviewOrCommitImport = async (commit: boolean) => {
-    if (!importFile) return;
+    if (!importFile || importLockRef.current || importBusy) return;
+    importLockRef.current = true;
     setImportBusy(true);
     setImportError(null);
     try {
@@ -468,7 +483,7 @@ export function CategoryModuleWorkspace({
           ? "commit"
           : "preview"
       );
-      body.set("module", moduleCode);
+      body.set("module", effectiveModuleCode);
       body.set("category", activeCategory.id);
       body.set("cycle", formCycleId || activeCycleId || cycles[0]?.id || "");
       body.set("department", member?.department_id || activeDepartmentId || "");
@@ -489,9 +504,19 @@ export function CategoryModuleWorkspace({
               .map((s: { sheetName: string; committed: number }) => `${s.sheetName}: ${s.committed}`)
               .join(", ")})`
           : ` into ${activeCategory.name}`;
+        const skipped = Number(json.skippedDuplicates || 0);
+        const cleaned = Number(json.cleanedDuplicates || 0);
+        const dupParts = [
+          skipped > 0 ? `${skipped} duplicate row(s) skipped` : "",
+          cleaned > 0 ? `${cleaned} old duplicate(s) removed` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
         setActionBanner({
           tone: "success",
-          text: `Imported ${json.committed} verified record(s)${sheetSummary}.`,
+          text: `Imported ${json.committed} verified record(s)${sheetSummary}${
+            dupParts ? ` · ${dupParts}` : ""
+          }.`,
         });
         await loadCategoryData();
         await refreshWorkspace();
@@ -503,6 +528,7 @@ export function CategoryModuleWorkspace({
         err instanceof Error ? err.message : "Failed to process Excel file."
       );
     } finally {
+      importLockRef.current = false;
       setImportBusy(false);
     }
   };
@@ -577,6 +603,71 @@ export function CategoryModuleWorkspace({
   const hasExplicitSerialCol = displayedFields.some((f) =>
     /^(sl|sr|s)\.?\s*no\.?$/i.test(f.label.trim())
   );
+
+  const duplicateCountInView = React.useMemo(() => {
+    if (showArchived || records.length < 2) return 0;
+    const seen = new Set<string>();
+    let dups = 0;
+    for (const r of records) {
+      const sig = JSON.stringify(
+        Object.keys(r.values || {})
+          .sort()
+          .map((k) => [k, String(r.values?.[k] ?? "").trim()])
+          .filter((pair) => pair[1] !== "")
+      );
+      const scopeSig = `${r.cycle_id}::${r.department_id || "INST"}::${sig}`;
+      if (seen.has(scopeSig)) dups++;
+      else seen.add(scopeSig);
+    }
+    return dups;
+  }, [records, showArchived]);
+
+  const canCleanDuplicates =
+    userCanWriteCategory &&
+    ["super_admin", "dean", "department_admin"].includes(role || "") &&
+    !showArchived &&
+    duplicateCountInView > 0;
+
+  const handleCleanDuplicates = async () => {
+    if (dedupeLockRef.current || dedupeBusy || !activeCategory) return;
+    dedupeLockRef.current = true;
+    setDedupeBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dedupe",
+          module: effectiveModuleCode,
+          category: activeCategory.id,
+          cycle: activeCycleId || undefined,
+          department: member?.department_id || activeDepartmentId || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || "Unable to remove duplicate rows.");
+      }
+      setActionBanner({
+        tone: "success",
+        text:
+          Number(json.removed || 0) > 0
+            ? `Removed ${json.removed} duplicate row(s) from ${activeCategory.name}.`
+            : `No duplicate rows remained in ${activeCategory.name}.`,
+      });
+      await loadCategoryData();
+      await refreshWorkspace();
+    } catch (err) {
+      setActionBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Failed to clean duplicate rows.",
+      });
+    } finally {
+      dedupeLockRef.current = false;
+      setDedupeBusy(false);
+    }
+  };
 
   const renderCellDisplayValue = (
     field: Category["fields"][number],
@@ -846,7 +937,7 @@ export function CategoryModuleWorkspace({
       <div className="nirf-card px-3 pt-2">
         <div
           role="tablist"
-          aria-label={`${moduleCode} source categories`}
+          aria-label={`${effectiveModuleCode} source categories`}
           className="flex items-center gap-1 overflow-x-auto"
         >
           {moduleCategories.map((cat, idx) => {
@@ -930,7 +1021,7 @@ export function CategoryModuleWorkspace({
             </div>
             <div>
               <h3 className="font-display text-lg font-semibold text-text-primary">
-                Source Guidance &amp; Ownership Rules ({moduleCode})
+                Source Guidance &amp; Ownership Rules ({effectiveModuleCode})
               </h3>
               <p className="text-xs sm:text-sm text-text-muted mt-1 leading-relaxed">
                 This Read Me worksheet establishes data collection boundaries for{" "}
@@ -1293,16 +1384,34 @@ export function CategoryModuleWorkspace({
                 </div>
               </div>
 
-              {userCanWriteCategory && (
-                <button
-                  type="button"
-                  onClick={openAddModal}
-                  className="nirf-btn nirf-btn-primary min-h-[38px] px-4 text-xs self-start md:self-auto"
-                >
-                  <PortalIcon name="doc" />
-                  <span>Add Record</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+                {canCleanDuplicates && (
+                  <button
+                    type="button"
+                    disabled={dedupeBusy}
+                    onClick={() => void handleCleanDuplicates()}
+                    className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs text-semantic-warning border-semantic-warning-border"
+                  >
+                    <PortalIcon name="shield" />
+                    <span>
+                      {dedupeBusy
+                        ? "Cleaning..."
+                        : `Remove ${duplicateCountInView} Duplicate${duplicateCountInView === 1 ? "" : "s"}`}
+                    </span>
+                  </button>
+                )}
+
+                {userCanWriteCategory && (
+                  <button
+                    type="button"
+                    onClick={openAddModal}
+                    className="nirf-btn nirf-btn-primary min-h-[38px] px-4 text-xs"
+                  >
+                    <PortalIcon name="doc" />
+                    <span>Add Record</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {recordsError && (
@@ -1751,12 +1860,12 @@ export function CategoryModuleWorkspace({
         onClose={() => setImportOpen(false)}
         title={
           importScope === "workbook"
-            ? `Multi-Sheet Workbook Import — ${moduleCode}`
+            ? `Multi-Sheet Workbook Import — ${effectiveModuleCode}`
             : `Staged XLSX Import — ${activeCategory.name}`
         }
         subtitle={
           importScope === "workbook"
-            ? `Validates and imports all authorized, writable worksheets in this ${moduleCode} .xlsx workbook.`
+            ? `Validates and imports all authorized, writable worksheets in this ${effectiveModuleCode} .xlsx workbook.`
             : "Upload original-format .xlsx workbook for schema and department validation before commit."
         }
         maxWidthClass="max-w-xl"
@@ -1790,7 +1899,7 @@ export function CategoryModuleWorkspace({
                       : "bg-panel-2 text-text-muted border-border hover:border-border-strong"
                   }`}
                 >
-                  All Writable Sheets ({moduleCode})
+                  All Writable Sheets ({effectiveModuleCode})
                 </button>
                 <button
                   type="button"

@@ -182,6 +182,22 @@ function isOle2CompoundBinary(buf: Buffer): boolean {
   );
 }
 
+function resolveSharedMasterRow(
+  ws: ExcelJS.Worksheet,
+  rawVal: unknown,
+  fallbackRow: number
+): number {
+  if (
+    rawVal &&
+    typeof rawVal === "object" &&
+    "sharedFormula" in rawVal &&
+    typeof (rawVal as { sharedFormula?: unknown }).sharedFormula === "string"
+  ) {
+    return Number(ws.getCell((rawVal as { sharedFormula: string }).sharedFormula).row) || fallbackRow;
+  }
+  return fallbackRow;
+}
+
 function resolveCellFormulaExpr(ws: ExcelJS.Worksheet, rawVal: unknown): string {
   if (!rawVal || typeof rawVal !== "object") return "";
   if ("formula" in rawVal && typeof (rawVal as { formula?: unknown }).formula === "string") {
@@ -202,6 +218,24 @@ function resolveCellFormulaExpr(ws: ExcelJS.Worksheet, rawVal: unknown): string 
 function isPureCrossSheetCellRef(expr: string): boolean {
   const clean = expr.trim().replace(/^=/, "");
   return /^(?:'[^']+'|[A-Za-z0-9_]+)!\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/i.test(clean);
+}
+
+function hasMultiRowRangeRef(expr: string): boolean {
+  const clean = expr.replace(/\$/g, "");
+  const re = /\b[A-Z]{1,3}(\d+):[A-Z]{1,3}(\d+)\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(clean)) !== null) {
+    if (m[1] !== m[2]) return true;
+  }
+  return false;
+}
+
+function isRowTemplateFormulaExpr(expr: string, rowIdx: number): boolean {
+  const clean = expr.trim().replace(/^=/, "").replace(/\$/g, "");
+  if (!clean) return false;
+  if (clean.includes("!") || hasMultiRowRangeRef(clean)) return false;
+  const rowRefs = Array.from(clean.matchAll(/\b[A-Z]{1,3}(\d+)\b/g), (m) => Number(m[1]));
+  return rowRefs.some((r) => r === rowIdx);
 }
 
 function assertSupportedXlsxBuffer(buf: Buffer): void {
@@ -930,9 +964,11 @@ export class ExcelEngine {
     const moduleCats = pool.filter((c) => c.module === expectedWorkbookCode);
 
     for (const ws of workbook.worksheets) {
-      const cat = moduleCats.find(
-        (c) => c.name.trim().toLowerCase() === ws.name.trim().toLowerCase()
-      );
+      const wLower = ws.name.trim().toLowerCase();
+      const cat = moduleCats.find((c) => {
+        const cLower = c.name.trim().toLowerCase();
+        return cLower === wLower || cLower.slice(0, 31) === wLower;
+      });
       if (!cat) {
         sheetResults.push({
           categoryId: "",
@@ -1148,7 +1184,11 @@ export class ExcelEngine {
         for (const field of cat.fields) {
           if (field.computed) continue;
           const cell = targetRow.getCell(columnLettersToIndex(field.key));
-          if (cell.value && typeof cell.value === "object" && "formula" in cell.value) {
+          if (
+            cell.value &&
+            typeof cell.value === "object" &&
+            ("formula" in cell.value || "sharedFormula" in cell.value)
+          ) {
             continue;
           }
           const val = recValues[field.key];
@@ -1350,16 +1390,24 @@ export class ExcelEngine {
         let totalSamples = 0;
         let hasFormula = false;
         let nonCrossSheetFormulaCount = 0;
+        let rowLevelFormulaCount = 0;
+        let nonFormulaValueCount = 0;
         let isPercentCol = false;
 
         for (let sr = bestHeaderRow + 1; sr <= sampleEnd; sr++) {
           const sCell = ws.getRow(sr).getCell(c);
           const sv = sCell.value;
-          if (sv && typeof sv === "object" && ("formula" in sv || "sharedFormula" in sv)) {
+          const isFormulaCell = Boolean(
+            sv && typeof sv === "object" && ("formula" in sv || "sharedFormula" in sv)
+          );
+          if (isFormulaCell) {
             hasFormula = true;
             const expr = resolveCellFormulaExpr(ws, sv);
             if (expr && !isPureCrossSheetCellRef(expr)) {
               nonCrossSheetFormulaCount++;
+            }
+            if (expr && isRowTemplateFormulaExpr(expr, resolveSharedMasterRow(ws, sv, sr))) {
+              rowLevelFormulaCount++;
             }
           }
           if (typeof sCell.numFmt === "string" && sCell.numFmt.includes("%")) {
@@ -1367,6 +1415,9 @@ export class ExcelEngine {
           }
           const stext = extractRawCellText(sCell);
           if (!stext) continue;
+          if (!isFormulaCell) {
+            nonFormulaValueCount++;
+          }
           hasColumnValues = true;
           totalSamples++;
           if (sv instanceof Date) {
@@ -1439,10 +1490,14 @@ export class ExcelEngine {
         const isEntityOrConsolidatedCol =
           ENTITY_OR_META_COLUMN_RE.test(label.trim()) ||
           /\b(id|consolidated)\b/i.test(label);
+        const isSummaryColSheet = /dashboard|summary/i.test(sheetName);
         const isComputedCol =
           hasFormula &&
           !isEntityOrConsolidatedCol &&
-          nonCrossSheetFormulaCount > 0;
+          nonCrossSheetFormulaCount > 0 &&
+          (isSummaryColSheet
+            ? nonFormulaValueCount === 0
+            : rowLevelFormulaCount > 0 && rowLevelFormulaCount >= nonFormulaValueCount);
 
         fields.push({
           key: colKey,
@@ -1495,10 +1550,12 @@ export class ExcelEngine {
 
             const colKey = indexToColumnLetters(colIdx);
             const fieldMeta = fields.find((f) => f.key === colKey);
+            const formulaMasterRow = resolveSharedMasterRow(ws, cv, rowIdx);
             const isDataRowComputed =
               !isSummarySheet &&
               rowIdx > bestHeaderRow &&
-              Boolean(fieldMeta?.computed);
+              Boolean(fieldMeta?.computed) &&
+              isRowTemplateFormulaExpr(rawExpr, formulaMasterRow);
 
             // Capture at most 1 template formula per computed data column to prevent JSON bloat
             if (isDataRowComputed) {

@@ -14,6 +14,9 @@ import {
   fetchAllRecordsPaginated,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  planDeduplicatedBulkInsert,
+  resolveDepartmentTargetsForRow,
+  type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 
@@ -357,7 +360,15 @@ export async function POST(request: Request) {
         }
 
         let committed = 0;
-        const sheetBreakdown: Array<{ sheetName: string; committed: number }> = [];
+        let skippedDuplicates = 0;
+        let cleanedDuplicates = 0;
+        const sheetBreakdown: Array<{
+          sheetName: string;
+          committed: number;
+          skippedDuplicates: number;
+          cleanedDuplicates: number;
+        }> = [];
+        let allDepartmentsCache: SimpleDepartmentRef[] | null = null;
 
         for (const sheetRes of wbValidation.sheetResults) {
           if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
@@ -390,7 +401,29 @@ export async function POST(request: Request) {
             );
           }
 
+          let resolvedBulkItems: Array<{ departmentId: string | null; values: Record<string, unknown> }> | null = null;
+          if (sheetCat.scope !== "institutional" && !targetDept) {
+            if (!bulkAdmin) {
+              return NextResponse.json(
+                { error: `${sheetRes.sheetName}: Select a department scope filter before importing a department-scoped workbook.` },
+                { status: 400 }
+              );
+            }
+            if (!allDepartmentsCache) {
+              const { data: dRows } = await bulkAdmin
+                .from("nirf_departments")
+                .select("id,code,name");
+              allDepartmentsCache = (dRows || []) as SimpleDepartmentRef[];
+            }
+            const deptFieldKey = sheetCat.fields.find((f) => f.department)?.key;
+            resolvedBulkItems = payloads.flatMap((p) =>
+              resolveDepartmentTargetsForRow(p.data, deptFieldKey, allDepartmentsCache || [])
+            );
+          }
+
           let sheetCommitted = 0;
+          let sheetSkipped = 0;
+          let sheetCleaned = 0;
           if (bulkAdmin) {
             const bulk = await bulkInsertPortalRecordsOrdered({
               adminClient: bulkAdmin,
@@ -398,10 +431,12 @@ export async function POST(request: Request) {
               actorRole: membership.role,
               category: sheetCat,
               cycleId,
-              items: payloads.map((p) => ({
-                departmentId: targetDept || null,
-                values: p.data,
-              })),
+              items:
+                resolvedBulkItems ||
+                payloads.map((p) => ({
+                  departmentId: targetDept || null,
+                  values: p.data,
+                })),
             });
             if (bulk.error) {
               return NextResponse.json(
@@ -410,14 +445,42 @@ export async function POST(request: Request) {
               );
             }
             sheetCommitted = bulk.inserted;
+            sheetSkipped = bulk.skippedDuplicates;
+            sheetCleaned = bulk.cleanedExcess;
             committed += bulk.inserted;
+            skippedDuplicates += bulk.skippedDuplicates;
+            cleanedDuplicates += bulk.cleanedExcess;
           } else {
-            for (const item of payloads) {
+            const existingRes = await fetchAllRecordsPaginated<{
+              id: string;
+              department_id: string | null;
+              values: Record<string, unknown>;
+            }>((from, to) => {
+              let q = client
+                .from("nirf_records")
+                .select("id,department_id,values")
+                .eq("category_id", sheetCat.id)
+                .eq("cycle_id", cycleId)
+                .is("deleted_at", null)
+                .range(from, to);
+              q = targetDept ? q.eq("department_id", targetDept) : q.is("department_id", null);
+              return q;
+            });
+            const incomingWithMeta = payloads.map((p) => ({
+              rowIndex: p.rowIndex,
+              departmentId: targetDept || null,
+              values: p.data,
+            }));
+            const plan = planDeduplicatedBulkInsert(existingRes.data, incomingWithMeta);
+            sheetSkipped = plan.skippedDuplicates;
+            skippedDuplicates += plan.skippedDuplicates;
+
+            for (const item of plan.itemsToInsert) {
               const saveRes = await client.rpc("nirf_save_record", {
                 p_category: sheetCat.id,
                 p_cycle: cycleId,
                 p_department: targetDept,
-                p_values: item.data,
+                p_values: item.values,
                 p_id: null,
                 p_revision: null,
                 p_delete: false,
@@ -433,10 +496,21 @@ export async function POST(request: Request) {
               committed++;
             }
           }
-          sheetBreakdown.push({ sheetName: sheetRes.sheetName, committed: sheetCommitted });
+          sheetBreakdown.push({
+            sheetName: sheetRes.sheetName,
+            committed: sheetCommitted,
+            skippedDuplicates: sheetSkipped,
+            cleanedDuplicates: sheetCleaned,
+          });
         }
 
-        return NextResponse.json({ ok: true, committed, sheetBreakdown });
+        return NextResponse.json({
+          ok: true,
+          committed,
+          skippedDuplicates,
+          cleanedDuplicates,
+          sheetBreakdown,
+        });
       }
 
       // Single-Category Import Path
@@ -509,6 +583,8 @@ export async function POST(request: Request) {
       }
 
       let committed = 0;
+      let skippedDuplicates = 0;
+      let cleanedDuplicates = 0;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
       const bulkAdminSingle = getAdminSupabaseClient();
       if (membership.role === "dean" && !bulkAdminSingle) {
@@ -534,13 +610,40 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: bulk.error }, { status: 409 });
         }
         committed = bulk.inserted;
+        skippedDuplicates = bulk.skippedDuplicates;
+        cleanedDuplicates = bulk.cleanedExcess;
       } else {
-        for (const item of validPayloads) {
+        const existingRes = await fetchAllRecordsPaginated<{
+          id: string;
+          department_id: string | null;
+          values: Record<string, unknown>;
+        }>((from, to) => {
+          let q = client
+            .from("nirf_records")
+            .select("id,department_id,values")
+            .eq("category_id", category.id)
+            .eq("cycle_id", cycleId)
+            .is("deleted_at", null)
+            .range(from, to);
+          q = targetDept ? q.eq("department_id", targetDept) : q.is("department_id", null);
+          return q;
+        });
+        const plan = planDeduplicatedBulkInsert(
+          existingRes.data,
+          validPayloads.map((p) => ({
+            rowIndex: p.rowIndex,
+            departmentId: targetDept || null,
+            values: p.data,
+          }))
+        );
+        skippedDuplicates = plan.skippedDuplicates;
+
+        for (const item of plan.itemsToInsert) {
           const saveRes = await client.rpc("nirf_save_record", {
             p_category: category.id,
             p_cycle: cycleId,
             p_department: targetDept,
-            p_values: item.data,
+            p_values: item.values,
             p_id: null,
             p_revision: null,
             p_delete: false,
@@ -556,7 +659,7 @@ export async function POST(request: Request) {
         }
       }
 
-      return NextResponse.json({ ok: true, committed });
+      return NextResponse.json({ ok: true, committed, skippedDuplicates, cleanedDuplicates });
     }
 
     return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });

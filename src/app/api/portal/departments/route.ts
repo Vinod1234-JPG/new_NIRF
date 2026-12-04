@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import {
+  fetchAllRecordsPaginated,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   saveCustomModulesSnapshot,
@@ -213,11 +214,23 @@ export async function POST(request: Request) {
       }
 
       if (parsed.data.force) {
-        const { data: deptRecs } = await adminClient
-          .from("nirf_records")
-          .select("id")
-          .eq("department_id", parsed.data.id);
-        const recIds = (deptRecs || []).map((r) => r.id);
+        const { data: deptRecs, error: deptRecsErr } = await fetchAllRecordsPaginated<{ id: string }>(
+          (from, to) =>
+            adminClient
+              .from("nirf_records")
+              .select("id")
+              .eq("department_id", parsed.data.id)
+              .order("id", { ascending: true })
+              .range(from, to),
+          50000
+        );
+        if (deptRecsErr) {
+          return NextResponse.json(
+            { error: `Failed to inspect department records before delete: ${deptRecsErr}` },
+            { status: 500 }
+          );
+        }
+        const recIds = deptRecs.map((r) => r.id);
         if (recIds.length > 0) {
           for (let i = 0; i < recIds.length; i += 100) {
             await adminClient
