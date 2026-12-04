@@ -240,7 +240,8 @@ export interface SimpleDepartmentRef {
 export function resolveDepartmentTargetsForRow(
   rowValues: Record<string, unknown>,
   departmentFieldKey: string | undefined,
-  departments: SimpleDepartmentRef[]
+  departments: SimpleDepartmentRef[],
+  preserveRawDeptText = false
 ): Array<{ departmentId: string; values: Record<string, unknown> }> {
   if (departments.length === 0) return [];
 
@@ -261,7 +262,9 @@ export function resolveDepartmentTargetsForRow(
         return [
           {
             departmentId: matched.id,
-            values: { ...rowValues, [departmentFieldKey]: matched.code },
+            values: preserveRawDeptText
+              ? rowValues
+              : { ...rowValues, [departmentFieldKey]: matched.code },
           },
         ];
       }
@@ -827,7 +830,7 @@ export async function bulkInsertPortalRecordsOrdered(params: {
   actorRole: string;
   category: Category;
   cycleId: string;
-  items: Array<{ departmentId: string | null; values: Record<string, unknown> }>;
+  items: Array<{ departmentId: string | null; values: Record<string, unknown>; sourceRow?: number | null }>;
 }): Promise<{
   inserted: number;
   skippedDuplicates: number;
@@ -842,6 +845,10 @@ export async function bulkInsertPortalRecordsOrdered(params: {
   const normalizedItems = items.map((item) => ({
     departmentId: category.scope === "institutional" ? null : item.departmentId,
     values: item.values,
+    sourceRow:
+      typeof item.sourceRow === "number" && Number.isFinite(item.sourceRow) && item.sourceRow > 0
+        ? Math.trunc(item.sourceRow)
+        : null,
   }));
 
   const targetDeptIds = Array.from(
@@ -857,11 +864,12 @@ export async function bulkInsertPortalRecordsOrdered(params: {
     id: string;
     department_id: string | null;
     values: Record<string, unknown>;
+    source_row: number | null;
     created_at: string;
   }>((from, to) => {
     let q = adminClient
       .from("nirf_records")
-      .select("id,department_id,values,created_at")
+      .select("id,department_id,values,source_row,created_at")
       .eq("category_id", category.id)
       .eq("cycle_id", cycleId)
       .is("deleted_at", null)
@@ -885,6 +893,14 @@ export async function bulkInsertPortalRecordsOrdered(params: {
 
   const { itemsToInsert, skippedDuplicates, excessDuplicateIds } =
     planDeduplicatedBulkInsert(existingRows, normalizedItems);
+
+  const excessSet = new Set(excessDuplicateIds);
+  const usedSourceRows = new Set<string>();
+  for (const r of existingRows) {
+    if (!excessSet.has(r.id) && typeof r.source_row === "number") {
+      usedSourceRows.add(`${r.department_id || "INST"}::${r.source_row}`);
+    }
+  }
 
   let cleanedExcess = 0;
   if (excessDuplicateIds.length > 0) {
@@ -927,11 +943,20 @@ export async function bulkInsertPortalRecordsOrdered(params: {
     const slice = itemsToInsert.slice(offset, offset + chunkSize);
     const rows = slice.map((item, idx) => {
       const ts = new Date(baseMs + (offset + idx) * 5).toISOString();
+      let sourceRowValue: number | null = null;
+      if (item.sourceRow !== null) {
+        const srKey = `${item.departmentId || "INST"}::${item.sourceRow}`;
+        if (!usedSourceRows.has(srKey)) {
+          usedSourceRows.add(srKey);
+          sourceRowValue = item.sourceRow;
+        }
+      }
       return {
         category_id: category.id,
         cycle_id: cycleId,
         department_id: item.departmentId,
         values: item.values,
+        ...(sourceRowValue !== null ? { source_row: sourceRowValue } : {}),
         created_by: userId,
         updated_by: userId,
         created_at: ts,

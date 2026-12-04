@@ -169,8 +169,10 @@ export function PlatformProvider({
     [applyPaletteToDom]
   );
 
-  const refreshWorkspace = useCallback(async () => {
-    setIsLoadingData(true);
+  const refreshWorkspace = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setIsLoadingData(true);
+    }
     setDataError(null);
     try {
       const sessionRes = await fetch("/api/portal?action=session", {
@@ -304,6 +306,26 @@ export function PlatformProvider({
     if (!initializedRef.current) {
       void refreshWorkspace();
     }
+  }, [pathname, refreshWorkspace]);
+
+  // Continuously sync dashboard/module state when returning to or focusing a tab
+  useEffect(() => {
+    if (pathname === "/") return;
+    let lastSyncAt = Date.now();
+    const triggerSilentRefresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!initializedRef.current || !lastAuthMemberRef.current) return;
+      const now = Date.now();
+      if (now - lastSyncAt < 8000) return;
+      lastSyncAt = now;
+      void refreshWorkspace({ silent: true });
+    };
+    window.addEventListener("focus", triggerSilentRefresh);
+    document.addEventListener("visibilitychange", triggerSilentRefresh);
+    return () => {
+      window.removeEventListener("focus", triggerSilentRefresh);
+      document.removeEventListener("visibilitychange", triggerSilentRefresh);
+    };
   }, [pathname, refreshWorkspace]);
 
   // Lightweight scoped refresh when filters change (only re-fetches overview + audit, not session/bootstrap/members)

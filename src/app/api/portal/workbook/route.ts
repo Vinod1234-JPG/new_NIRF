@@ -401,7 +401,11 @@ export async function POST(request: Request) {
             );
           }
 
-          let resolvedBulkItems: Array<{ departmentId: string | null; values: Record<string, unknown> }> | null = null;
+          let resolvedBulkItems: Array<{
+            departmentId: string | null;
+            values: Record<string, unknown>;
+            sourceRow?: number | null;
+          }> | null = null;
           if (sheetCat.scope !== "institutional" && !targetDept) {
             if (!bulkAdmin) {
               return NextResponse.json(
@@ -417,7 +421,9 @@ export async function POST(request: Request) {
             }
             const deptFieldKey = sheetCat.fields.find((f) => f.department)?.key;
             resolvedBulkItems = payloads.flatMap((p) =>
-              resolveDepartmentTargetsForRow(p.data, deptFieldKey, allDepartmentsCache || [])
+              resolveDepartmentTargetsForRow(p.data, deptFieldKey, allDepartmentsCache || [], true).map(
+                (t) => ({ ...t, sourceRow: p.rowIndex })
+              )
             );
           }
 
@@ -436,6 +442,7 @@ export async function POST(request: Request) {
                 payloads.map((p) => ({
                   departmentId: targetDept || null,
                   values: p.data,
+                  sourceRow: p.rowIndex,
                 })),
             });
             if (bulk.error) {
@@ -604,6 +611,7 @@ export async function POST(request: Request) {
           items: validPayloads.map((p) => ({
             departmentId: targetDept || null,
             values: p.data,
+            sourceRow: p.rowIndex,
           })),
         });
         if (bulk.error) {

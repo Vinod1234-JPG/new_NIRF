@@ -142,7 +142,10 @@ function isFooterOrNoteRow(row: ExcelJS.Row): boolean {
   const c4 = extractRawCellText(row.getCell(4));
   const c5 = extractRawCellText(row.getCell(5));
   // Merged horizontal note/footer cells across columns (e.g. Quality QP row 13, FRU Data rows 9-11 & 17)
-  if ((c1 && c1 === c2 && c1 === c3) || (c3 && c3 === c4 && c3 === c5 && c3.length > 20)) {
+  if (
+    (c1 && c1 === c2 && c1 === c3 && (row.getCell(1).isMerged || c1.length > 15)) ||
+    (c3 && c3 === c4 && c3 === c5 && c3.length > 20)
+  ) {
     return true;
   }
   const lower = c1.toLowerCase();

@@ -729,22 +729,27 @@ export async function POST(request: Request) {
         }
 
         const deptFieldKey = sheetCat.fields.find((f) => f.department)?.key;
-        const saveItems: Array<{ departmentId: string | null; values: Record<string, unknown> }> = [];
+        const saveItems: Array<{
+          departmentId: string | null;
+          values: Record<string, unknown>;
+          sourceRow?: number | null;
+        }> = [];
         for (const row of sheetRes.previewRows) {
           if (row.status !== "valid") continue;
           const ok = schema.safeParse(row.values);
           if (!ok.success) continue;
 
           if (isInstitutional) {
-            saveItems.push({ departmentId: null, values: ok.data });
+            saveItems.push({ departmentId: null, values: ok.data, sourceRow: row.rowIndex });
           } else {
             const targets = resolveDepartmentTargetsForRow(
               ok.data,
               deptFieldKey,
-              targetDepartmentsList
+              targetDepartmentsList,
+              true
             );
             for (const t of targets) {
-              saveItems.push(t);
+              saveItems.push({ ...t, sourceRow: row.rowIndex });
             }
           }
         }

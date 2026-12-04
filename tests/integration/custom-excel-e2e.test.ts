@@ -945,4 +945,59 @@ describe("End-to-End Dynamic Admin Excel Module Lifecycle", () => {
     const schema = recordSchema(cat);
     expect(schema.safeParse(validated.previewRows[0]!.values).success).toBe(true);
   });
+
+  it("preserves raw department text, short repeated cells (e.g. 0|0|0), and sourceRow metadata for as-it-is ingestion", async () => {
+    const depts = [
+      { id: "dept-ece", code: "ECE", name: "Electronics & Communication Engineering" },
+    ];
+    const resolvedVerbatim = resolveDepartmentTargetsForRow(
+      { A: "1", B: "Electronics & Communication Engineering" },
+      "B",
+      depts,
+      true
+    );
+    expect(resolvedVerbatim).toHaveLength(1);
+    expect(resolvedVerbatim[0]?.departmentId).toBe("dept-ece");
+    expect(resolvedVerbatim[0]?.values.B).toBe("Electronics & Communication Engineering");
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("As-Is Matrix");
+    ws.addRow(["Sl. No.", "Col A", "Col B", "Col C"]);
+    ws.addRow([1, 0, 0, 0]);
+    ws.addRow([2, "CSE", "CSE", "CSE"]);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "CUST_ASIS",
+      moduleName: "As-Is Matrix",
+      weight: 10,
+      scope: "institutional",
+      filename: "AS_IS_TEST.xlsx",
+    });
+    const val = await ExcelEngine.validateImport(
+      buf,
+      "CUST_ASIS",
+      null,
+      parsed.categories[0]!.id,
+      null,
+      parsed.categories
+    );
+    expect(val.isValid).toBe(true);
+    expect(val.addedCount).toBe(2);
+    expect(val.previewRows.map((r) => r.values.A)).toEqual([1, 2]);
+    expect(val.previewRows[0]?.values.B).toBe("0");
+    expect(val.previewRows[0]?.values.C).toBe("0");
+    expect(val.previewRows[1]?.values.B).toBe("CSE");
+
+    const plan = planDeduplicatedBulkInsert(
+      [],
+      val.previewRows.map((r) => ({
+        departmentId: null,
+        values: r.values,
+        sourceRow: r.rowIndex,
+      }))
+    );
+    expect(plan.itemsToInsert).toHaveLength(2);
+    expect(plan.itemsToInsert.map((i) => i.sourceRow)).toEqual([2, 3]);
+  });
 });

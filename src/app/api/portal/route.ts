@@ -135,10 +135,21 @@ export async function GET(request: Request) {
         return NextResponse.json({ data: [] });
       }
       const [result, customSnapshot, assignRes] = await Promise.all([
-        client.rpc("nirf_overview", {
-          p_cycle: cycle,
-          p_department: department,
-        }),
+        fetchAllRecordsPaginated<{
+          category_id: string;
+          department_id: string | null;
+          records: number;
+          last_updated: string;
+        }>(
+          (from, to) =>
+            client
+              .rpc("nirf_overview", {
+                p_cycle: cycle,
+                p_department: department,
+              })
+              .range(from, to),
+          50000
+        ),
         loadCustomModulesSnapshot(client),
         membership.role === "coordinator"
           ? client
@@ -323,7 +334,7 @@ export async function GET(request: Request) {
             .order("id", { ascending: true })
             .range(from, to);
         },
-        10000
+        50000
       );
       if (result.error) {
         return fail("Records could not be loaded.", 503);

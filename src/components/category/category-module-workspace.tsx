@@ -678,7 +678,10 @@ export function CategoryModuleWorkspace({
       (sp) => sp.fieldKey === field.key
     );
     if (raw !== undefined && raw !== "") {
-      if (typeof raw === "number" && (field.isPercent || spec?.isPercent || /%|percentage/i.test(field.label))) {
+      if (
+        typeof raw === "number" &&
+        (field.isPercent || spec?.isPercent || (Boolean(field.computed || spec) && /%|percentage/i.test(field.label)))
+      ) {
         return formatFormulaDisplayValue(raw, {
           isPercent: field.isPercent || spec?.isPercent,
           expression: spec?.expression,
