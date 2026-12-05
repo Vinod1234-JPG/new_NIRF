@@ -493,15 +493,42 @@ export function PlatformProvider({
       if (document.visibilityState !== "visible") return;
       if (!initializedRef.current || !lastAuthMemberRef.current) return;
       const now = Date.now();
-      if (now - lastSyncAt < 15000) return;
+      if (now - lastSyncAt < 3000) return;
       lastSyncAt = now;
       void refreshWorkspace({ silent: true });
     };
     window.addEventListener("focus", triggerSilentRefresh);
     document.addEventListener("visibilitychange", triggerSilentRefresh);
+
+    let authUnsub: (() => void) | null = null;
+    try {
+      const supabase = createClient();
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "SIGNED_OUT") {
+          initializedRef.current = false;
+          lastAuthMemberRef.current = null;
+          setMember(null);
+          setSessionStatus("unauthenticated");
+          return;
+        }
+        if (
+          (event === "SIGNED_IN" || event === "USER_UPDATED") &&
+          session?.user?.id &&
+          lastAuthMemberRef.current &&
+          lastAuthMemberRef.current.user_id !== session.user.id
+        ) {
+          void refreshWorkspace();
+        }
+      });
+      authUnsub = () => sub.subscription.unsubscribe();
+    } catch {
+      // ignore if supabase client is mocked/unconfigured
+    }
+
     return () => {
       window.removeEventListener("focus", triggerSilentRefresh);
       document.removeEventListener("visibilitychange", triggerSilentRefresh);
+      authUnsub?.();
     };
   }, [pathname, refreshWorkspace]);
 

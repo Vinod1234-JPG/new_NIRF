@@ -957,7 +957,9 @@ export function CategoryModuleWorkspace({
               >
                 <PortalIcon name="shield" />
                 <span>
-                  {member?.role === "department_admin" || member?.role === "coordinator"
+                  {member?.role === "coordinator"
+                    ? "Back to Coordinator Space"
+                    : member?.role === "department_admin"
                     ? "Back to Department Dashboard"
                     : "Go to Admin Dashboard"}
                 </span>
@@ -972,6 +974,26 @@ export function CategoryModuleWorkspace({
               <span>View Analytics</span>
             </Link>
           </div>
+          {sessionStatus === "authenticated" &&
+            (member?.role === "coordinator" || member?.role === "department_admin") &&
+            modules.length > 0 && (
+              <div className="pt-4 border-t border-border max-w-xl mx-auto space-y-2">
+                <p className="text-xs font-semibold text-text-muted">
+                  Open an Excel module assigned to your department:
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {modules.slice(0, 6).map((m) => (
+                    <Link
+                      key={m.code}
+                      href={`/workbooks/${encodeURIComponent(m.code)}`}
+                      className="px-2.5 py-1 rounded-full border border-border bg-panel-2 hover:border-border-strong text-xs font-mono font-bold text-accent-text"
+                    >
+                      {m.code}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
         </div>
       </div>
     );

@@ -140,6 +140,12 @@ export function DepartmentAdminHub() {
         }),
       });
       const json = await res.json();
+      if (res.status === 401) {
+        void refreshWorkspace();
+        throw new Error(
+          json.error || "Session expired or changed in another tab. Please sign in again."
+        );
+      }
       if (!res.ok) throw new Error(json.error || "Failed to invite coordinator.");
 
       if (json.activationLink && !json.emailDispatched) {
@@ -199,6 +205,10 @@ export function DepartmentAdminHub() {
         }),
       });
       const json = await res.json();
+      if (res.status === 401) {
+        void refreshWorkspace();
+        throw new Error(json.error || "Session expired. Please sign in again.");
+      }
       if (!res.ok) throw new Error(json.error || "Assignment rejected.");
       setAssignMemberId(null);
       setBanner({
