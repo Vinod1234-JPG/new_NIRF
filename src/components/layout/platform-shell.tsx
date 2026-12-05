@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -11,6 +11,11 @@ import {
   roleNames,
   rolePaths,
 } from "@/features/portal/model";
+import {
+  buildRecordCountByCategoryMap,
+  getModuleUpdateStatus,
+} from "@/features/portal/update-status";
+import { updatePillClass } from "@/components/ui/update-status-badge";
 import {
   usePortalTheme,
   PortalIcon,
@@ -32,6 +37,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     setActiveCycleId,
     activeDepartmentId,
     setActiveDepartmentId,
+    overview,
     branding,
     modules,
     categories,
@@ -43,6 +49,16 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     isLoadingData,
     dataError,
   } = usePlatform();
+
+  const effectiveDeptScopeId =
+    member?.role === "department_admin" || member?.role === "coordinator"
+      ? member.department_id
+      : activeDepartmentId || null;
+
+  const countsByCategory = useMemo(
+    () => buildRecordCountByCategoryMap(overview, effectiveDeptScopeId),
+    [overview, effectiveDeptScopeId]
+  );
 
   const { theme, toggleTheme } = usePortalTheme();
 
@@ -130,13 +146,18 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const showDeptTagsInNav =
     (role === "super_admin" || role === "dean") && !activeDepartmentId;
 
-  const navWorkbooks = modules.map((m) => ({
-    code: m.code,
-    name: formatModuleDisplayName(m, departments, showDeptTagsInNav),
-    weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
-    sheets: m.count,
-    href: `/workbooks/${encodeURIComponent(m.code)}`,
-  }));
+  const navWorkbooks = modules.map((m) => {
+    const modCats = categories.filter((c) => c.module === m.code);
+    const updateStatus = getModuleUpdateStatus(modCats, countsByCategory);
+    return {
+      code: m.code,
+      name: formatModuleDisplayName(m, departments, showDeptTagsInNav),
+      weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
+      sheets: m.count,
+      href: `/workbooks/${encodeURIComponent(m.code)}`,
+      updateStatus,
+    };
+  });
 
   const navGovernance = (
     [
@@ -316,13 +337,25 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                         </span>
                         <span className="truncate">{item.name}</span>
                       </div>
-                      <span
-                        className={`text-xs font-bold tabular-nums shrink-0 ${
-                          isActive ? "text-accent-text" : "text-text-muted"
-                        }`}
-                      >
-                        {item.weight}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {member && item.updateStatus.totalCount > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${updatePillClass(
+                              item.updateStatus.state
+                            )}`}
+                            title={`${item.updateStatus.label} (${item.updateStatus.updatedCount}/${item.updateStatus.totalCount} sheets updated)`}
+                          >
+                            {item.updateStatus.updatedCount}/{item.updateStatus.totalCount}
+                          </span>
+                        )}
+                        <span
+                          className={`text-xs font-bold tabular-nums ${
+                            isActive ? "text-accent-text" : "text-text-muted"
+                          }`}
+                        >
+                          {item.weight}
+                        </span>
+                      </div>
                     </Link>
                   );
                 })}

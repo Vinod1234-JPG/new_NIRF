@@ -1,9 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
+import {
+  buildRecordCountByCategoryMap,
+  getCategoryUpdateStatus,
+  getCoordinatorUpdateStatus,
+  isWritableWorksheetCategory,
+} from "@/features/portal/update-status";
+import {
+  UpdateStatusBadge,
+  UpdateStatusLegend,
+  updateSurfaceClass,
+} from "@/components/ui/update-status-badge";
 
 export function CoordinatorWorkspace() {
   const {
@@ -11,6 +22,8 @@ export function CoordinatorWorkspace() {
     backendConfigured,
     member,
     departments,
+    cycles,
+    activeCycleId,
     overview,
     assignments,
     auditLogs,
@@ -26,6 +39,7 @@ export function CoordinatorWorkspace() {
     (member?.role === "coordinator" || member?.role === "department_admin");
 
   const dept = departments.find((d) => d.id === member?.department_id);
+  const activeCycleName = cycles.find((c) => c.id === activeCycleId)?.name;
   const myAssignedIds = assignments
     .filter((a) => a.user_id === member?.user_id)
     .map((a) => a.category_id);
@@ -37,6 +51,24 @@ export function CoordinatorWorkspace() {
           (c) => c.scope === "verified-department-and-category-assignment"
         )
       : categories.filter((c) => myAssignedIds.includes(c.id));
+
+  const countsByCategory = useMemo(
+    () => buildRecordCountByCategoryMap(overview, member?.department_id),
+    [overview, member?.department_id]
+  );
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+  const overallCoordStatus = useMemo(
+    () =>
+      getCoordinatorUpdateStatus(
+        visibleCategories.map((c) => c.id),
+        categoryMap,
+        countsByCategory
+      ),
+    [visibleCategories, categoryMap, countsByCategory]
+  );
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
@@ -168,13 +200,23 @@ export function CoordinatorWorkspace() {
       {/* Assigned Categories Grid */}
       <div className="nirf-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-text-primary">
-              Your Assigned Source Categories ({visibleCategories.length})
-            </h2>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-semibold text-text-primary">
+                Your Assigned Source Categories ({visibleCategories.length})
+              </h2>
+              {isAuthorizedCoord && visibleCategories.length > 0 && (
+                <UpdateStatusBadge
+                  status={overallCoordStatus}
+                  showCounts
+                  noun="sheets"
+                />
+              )}
+            </div>
             <p className="text-xs text-text-muted">
               Open any category to inspect existing records, import XLSX data, or add/edit via structured forms
             </p>
+            <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
           {visibleCategories.length > 6 && (
             <input
@@ -204,22 +246,28 @@ export function CoordinatorWorkspace() {
                 return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
               })
               .map((cat) => {
-              const count = overview
-                .filter((o) => o.category_id === cat.id)
-                .reduce((s, o) => s + Number(o.records || 0), 0);
+              const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+              const isWritable = isWritableWorksheetCategory(cat);
               return (
                 <div
                   key={cat.id}
-                  className="nirf-card nirf-card-interactive bg-panel-2 p-5 flex flex-col justify-between"
+                  className={`nirf-card nirf-card-interactive p-5 flex flex-col justify-between ${
+                    isWritable
+                      ? updateSurfaceClass(catStatus.state)
+                      : "bg-panel-2"
+                  }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2 mb-2">
                       <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                         {cat.module}
                       </span>
-                      <span className="text-xs font-bold text-text-muted tabular-nums">
-                        {count} records
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isWritable && <UpdateStatusBadge status={catStatus} />}
+                        <span className="text-xs font-bold text-text-muted tabular-nums">
+                          {catStatus.recordCount} rec
+                        </span>
+                      </div>
                     </div>
                     <h3 className="text-sm font-bold text-text-primary">
                       {cat.name}

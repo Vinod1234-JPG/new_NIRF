@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -11,6 +11,19 @@ import {
 } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
+import {
+  buildRecordCountByCategoryMap,
+  getCategoryUpdateStatus,
+  getCoordinatorUpdateStatus,
+  getModuleUpdateStatus,
+  isWritableWorksheetCategory,
+} from "@/features/portal/update-status";
+import {
+  UpdateStatusBadge,
+  UpdateStatusLegend,
+  updatePillClass,
+  updateSurfaceClass,
+} from "@/components/ui/update-status-badge";
 
 export function DepartmentAdminHub() {
   const {
@@ -36,10 +49,20 @@ export function DepartmentAdminHub() {
     sessionStatus === "authenticated" && member?.role === "department_admin";
 
   const dept = departments.find((d) => d.id === member?.department_id);
+  const activeCycleName = cycles.find((c) => c.id === activeCycleId)?.name;
   const deptCategories = categories.filter(
     (c) => c.scope === "verified-department-and-category-assignment"
   );
   const deptCoordinators = members.filter((m) => m.role === "coordinator");
+
+  const countsByCategory = useMemo(
+    () => buildRecordCountByCategoryMap(overview, member?.department_id),
+    [overview, member?.department_id]
+  );
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [assignMemberId, setAssignMemberId] = useState<string | null>(null);
@@ -372,13 +395,14 @@ export function DepartmentAdminHub() {
       {/* Coordinators Table */}
       <div className="nirf-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
+          <div className="space-y-1.5">
             <h2 className="font-display text-lg font-semibold text-text-primary">
               Department NIRF Coordinators
             </h2>
             <p className="text-xs text-text-muted">
               Coordinators inherit your department ID automatically and access only assigned categories
             </p>
+            <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
           {isAuthorizedHod && (
             <button
@@ -407,7 +431,8 @@ export function DepartmentAdminHub() {
                 <tr>
                   <th>Coordinator</th>
                   <th>Assigned Categories</th>
-                  <th>Status</th>
+                  <th>Update Status</th>
+                  <th>Account</th>
                   <th className="text-right">Actions</th>
                 </tr>
               </thead>
@@ -415,6 +440,11 @@ export function DepartmentAdminHub() {
                 {deptCoordinators.map((c) => {
                   const userAssignments = assignments.filter(
                     (a) => a.user_id === c.user_id
+                  );
+                  const coordStatus = getCoordinatorUpdateStatus(
+                    userAssignments.map((a) => a.category_id),
+                    categoryMap,
+                    countsByCategory
                   );
                   return (
                     <tr key={c.user_id}>
@@ -424,18 +454,41 @@ export function DepartmentAdminHub() {
                       <td>
                         <div className="flex flex-wrap gap-1">
                           {userAssignments.length === 0 ? (
-                            <span className="text-text-muted">None assigned</span>
+                            <span className="px-2 py-0.5 rounded border border-semantic-error-border bg-semantic-error-bg text-semantic-error font-semibold text-xs">
+                              None assigned
+                            </span>
                           ) : (
-                            userAssignments.map((a) => (
-                              <span
-                                key={a.category_id}
-                                className="px-2 py-0.5 rounded bg-panel-2 border border-border text-accent-text font-semibold text-xs"
-                              >
-                                {categoryById(a.category_id)?.name || a.category_id}
-                              </span>
-                            ))
+                            userAssignments.map((a) => {
+                              const cat = categoryById(a.category_id);
+                              const catStatus = getCategoryUpdateStatus(
+                                a.category_id,
+                                countsByCategory
+                              );
+                              return (
+                                <span
+                                  key={a.category_id}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-semibold text-xs ${updatePillClass(
+                                    catStatus.state
+                                  )}`}
+                                  title={`${cat?.name || a.category_id}: ${catStatus.label} (${catStatus.recordCount} rec)`}
+                                >
+                                  <span>{cat?.name || a.category_id}</span>
+                                  <span className="font-mono text-[10px] opacity-85">
+                                    ({catStatus.recordCount})
+                                  </span>
+                                </span>
+                              );
+                            })
                           )}
                         </div>
+                      </td>
+                      <td>
+                        <UpdateStatusBadge
+                          status={coordStatus}
+                          showCounts
+                          noun="sheets"
+                          unassignedLabel="Not Updated"
+                        />
                       </td>
                       <td>
                         <span
@@ -490,6 +543,7 @@ export function DepartmentAdminHub() {
                 Ordered modules allocated to {dept?.code || "your department"}. Update templates dedicated to your department or open worksheets to import/edit records.
               </p>
             </div>
+            <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
 
           {modules.length === 0 ? (
@@ -500,9 +554,7 @@ export function DepartmentAdminHub() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
               {modules.map((m) => {
                 const modCats = categories.filter((c) => c.module === m.code);
-                const modRecords = overview
-                  .filter((o) => categoryById(o.category_id)?.module === m.code)
-                  .reduce((s, r) => s + Number(r.records || 0), 0);
+                const modStatus = getModuleUpdateStatus(modCats, countsByCategory);
                 const canHodUpdate =
                   Array.isArray(m.departmentIds) &&
                   m.departmentIds.length === 1 &&
@@ -510,23 +562,30 @@ export function DepartmentAdminHub() {
                 return (
                   <div
                     key={m.code}
-                    className="p-4 rounded-[var(--r-sm)] border border-border bg-panel-2 flex flex-col justify-between gap-3 text-xs"
+                    className={`p-4 rounded-[var(--r-sm)] border flex flex-col justify-between gap-3 text-xs ${updateSurfaceClass(
+                      modStatus.state
+                    )}`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                           {m.code}
                         </span>
-                        <span className="text-[11px] font-semibold text-text-muted tabular-nums">
-                          {modCats.length} sheets · {modRecords} rec
-                        </span>
+                        <UpdateStatusBadge
+                          status={modStatus}
+                          showCounts
+                          noun="sheets"
+                        />
                       </div>
                       <p className="font-bold text-text-primary text-sm truncate">
                         {m.name}
                       </p>
-                      <p className="font-mono text-[11px] text-text-muted truncate">
-                        {m.filename}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-text-muted">
+                        <span className="font-mono truncate">{m.filename}</span>
+                        <span className="font-semibold shrink-0 tabular-nums">
+                          {modStatus.recordCount} rec
+                        </span>
+                      </div>
                     </div>
                     <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                       <Link
@@ -603,23 +662,31 @@ export function DepartmentAdminHub() {
               return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
             })
             .map((cat) => {
-            const count = overview
-              .filter((o) => o.category_id === cat.id)
-              .reduce((s, o) => s + Number(o.records || 0), 0);
+            const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+            const isWritable = isWritableWorksheetCategory(cat);
             return (
               <Link
                 key={cat.id}
                 href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
-                className="nirf-card nirf-card-interactive bg-panel-2 p-4 flex flex-col justify-between"
+                className={`nirf-card nirf-card-interactive p-4 flex flex-col justify-between ${
+                  isWritable && isAuthorizedHod
+                    ? updateSurfaceClass(catStatus.state)
+                    : "bg-panel-2"
+                }`}
               >
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
                     <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                       {cat.module}
                     </span>
-                    <span className="text-xs font-bold text-text-muted tabular-nums">
-                      {isAuthorizedHod ? `${count} records` : "Open"}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {isAuthorizedHod && isWritable && (
+                        <UpdateStatusBadge status={catStatus} />
+                      )}
+                      <span className="text-xs font-bold text-text-muted tabular-nums">
+                        {isAuthorizedHod ? `${catStatus.recordCount} rec` : "Open"}
+                      </span>
+                    </div>
                   </div>
                   <h3 className="text-sm font-bold text-text-primary">
                     {cat.name}
@@ -826,6 +893,12 @@ export function DepartmentAdminHub() {
               allDeptIds.length > 0 &&
               allDeptIds.every((id) => assignCatIds.includes(id));
 
+            const coordPreviewStatus = getCoordinatorUpdateStatus(
+              assignCatIds,
+              categoryMap,
+              countsByCategory
+            );
+
             const toggleAllOptions = () => {
               setAssignCatIds(allSelected ? [] : allDeptIds);
             };
@@ -834,6 +907,7 @@ export function DepartmentAdminHub() {
             const groupedModules = modules
               .map((m) => ({
                 module: m,
+                allModCats: deptCategories.filter((c) => c.module === m.code),
                 cats: deptCategories.filter(
                   (c) =>
                     c.module === m.code &&
@@ -844,6 +918,21 @@ export function DepartmentAdminHub() {
 
             return (
               <>
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[var(--r-sm)] border border-border bg-panel-2">
+                  <UpdateStatusLegend cycleName={activeCycleName} />
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-text-muted">
+                      Coordinator Scope:
+                    </span>
+                    <UpdateStatusBadge
+                      status={coordPreviewStatus}
+                      showCounts
+                      noun="sheets"
+                      unassignedLabel="Not Assigned"
+                    />
+                  </div>
+                </div>
+
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-[var(--r-sm)] border border-border-strong bg-bg-2">
                   <label className="flex items-center gap-2 font-bold text-text-primary cursor-pointer">
                     <input
@@ -888,12 +977,16 @@ export function DepartmentAdminHub() {
                       No matching worksheets found for your department.
                     </p>
                   ) : (
-                    groupedModules.map(({ module: mod, cats }) => {
+                    groupedModules.map(({ module: mod, allModCats, cats }) => {
                       const modCatIds = cats.map((c) => c.id);
                       const modSelectedCount = modCatIds.filter((id) =>
                         assignCatIds.includes(id)
                       ).length;
                       const allModSelected = modSelectedCount === modCatIds.length;
+                      const modStatus = getModuleUpdateStatus(
+                        allModCats,
+                        countsByCategory
+                      );
 
                       const toggleModule = () => {
                         setAssignCatIds((prev) =>
@@ -906,9 +999,11 @@ export function DepartmentAdminHub() {
                       return (
                         <div
                           key={mod.code}
-                          className="rounded-[var(--r-sm)] border border-border bg-panel-2 overflow-hidden"
+                          className={`rounded-[var(--r-sm)] border overflow-hidden ${updateSurfaceClass(
+                            modStatus.state
+                          )}`}
                         >
-                          <div className="px-3 py-2.5 bg-bg-2 border-b border-border flex items-center justify-between gap-2">
+                          <div className="px-3 py-2.5 bg-bg-2 border-b border-border flex flex-wrap items-center justify-between gap-2">
                             <label className="flex items-center gap-2 font-bold text-text-primary cursor-pointer min-w-0">
                               <input
                                 type="checkbox"
@@ -921,36 +1016,67 @@ export function DepartmentAdminHub() {
                               </span>
                               <span className="truncate">{mod.name} (Module-wise)</span>
                             </label>
-                            <span className="text-[11px] font-bold text-text-muted tabular-nums shrink-0">
-                              {modSelectedCount}/{modCatIds.length}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <UpdateStatusBadge
+                                status={modStatus}
+                                showCounts
+                                noun="sheets"
+                              />
+                              <span className="text-[11px] font-bold text-text-muted tabular-nums">
+                                {modSelectedCount}/{modCatIds.length} sel
+                              </span>
+                            </div>
                           </div>
 
                           <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                             {cats.map((c) => {
                               const checked = assignCatIds.includes(c.id);
+                              const catStatus = getCategoryUpdateStatus(
+                                c.id,
+                                countsByCategory
+                              );
+                              const isWritable = isWritableWorksheetCategory(c);
                               return (
                                 <label
                                   key={c.id}
-                                  className={`flex items-center gap-2 px-2.5 py-2 rounded-[var(--r-sm)] border cursor-pointer transition-colors ${
+                                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[var(--r-sm)] border cursor-pointer transition-colors ${
+                                    isWritable
+                                      ? updateSurfaceClass(catStatus.state)
+                                      : "border-border bg-panel"
+                                  } ${
                                     checked
-                                      ? "border-border-strong bg-row-selected text-text-primary font-semibold"
-                                      : "border-border bg-panel hover:bg-row-hover text-text-muted"
+                                      ? "ring-1 ring-[var(--accent)] text-text-primary font-semibold"
+                                      : "text-text-muted hover:opacity-95"
                                   }`}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={(e) => {
-                                      setAssignCatIds((prev) =>
-                                        e.target.checked
-                                          ? Array.from(new Set([...prev, c.id]))
-                                          : prev.filter((id) => id !== c.id)
-                                      );
-                                    }}
-                                    className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
-                                  />
-                                  <span className="truncate">{c.name}</span>
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        setAssignCatIds((prev) =>
+                                          e.target.checked
+                                            ? Array.from(new Set([...prev, c.id]))
+                                            : prev.filter((id) => id !== c.id)
+                                        );
+                                      }}
+                                      className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
+                                    />
+                                    <span className="truncate">{c.name}</span>
+                                  </span>
+                                  {isWritable ? (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 tabular-nums ${updatePillClass(
+                                        catStatus.state
+                                      )}`}
+                                    >
+                                      {catStatus.label} · {catStatus.recordCount}
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 rounded border border-border bg-panel-2 text-[10px] font-semibold text-text-muted shrink-0">
+                                      Guide
+                                    </span>
+                                  )}
                                 </label>
                               );
                             })}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
@@ -11,12 +11,24 @@ import {
   inferDepartmentFromRelativePath,
   roleNames,
 } from "@/features/portal/model";
+import {
+  buildRecordCountByCategoryMap,
+  buildRecordCountByDepartmentMap,
+  getCoordinatorUpdateStatus,
+  getDepartmentUpdateStatus,
+  getModuleUpdateStatus,
+} from "@/features/portal/update-status";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
+import {
+  UpdateStatusBadge,
+  UpdateStatusLegend,
+  updateSurfaceClass,
+} from "@/components/ui/update-status-badge";
 import {
   TemplateUpdateModal,
   type TemplateUpdateTarget,
@@ -52,6 +64,7 @@ export function InstitutionalDashboardHub({
     overview,
     auditLogs,
     members,
+    assignments,
     modules,
     categories,
     categoryById,
@@ -64,6 +77,7 @@ export function InstitutionalDashboardHub({
   } = usePlatform();
 
   const chartTokens = useChartTokens();
+  const activeCycleName = cycles.find((c) => c.id === activeCycleId)?.name;
 
   const isSuperAdmin = mode === "super_admin";
   const isAuthorizedForView =
@@ -82,6 +96,20 @@ export function InstitutionalDashboardHub({
   const scopedAuditLogs = selectedScopeDept
     ? auditLogs.filter((l) => l.department_id === selectedScopeDept.id)
     : auditLogs;
+
+  const countsByCategory = useMemo(
+    () => buildRecordCountByCategoryMap(overview, selectedScopeDept?.id),
+    [overview, selectedScopeDept?.id]
+  );
+  const countsByDeptMap = useMemo(
+    () => buildRecordCountByDepartmentMap(overview),
+    [overview]
+  );
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+  const emptyCountMap = useMemo(() => new Map<string, number>(), []);
 
   const scoreStatus = getScoreStatus();
 
@@ -213,16 +241,7 @@ export function InstitutionalDashboardHub({
 
   const moduleStats = modules.map((m) => {
     const moduleCats = categories.filter((c) => c.module === m.code);
-    const inputCats = moduleCats.filter(
-      (c) => !["guidance", "analytics"].includes(c.view)
-    );
-    const moduleRows = overview.filter(
-      (o) => categoryById(o.category_id)?.module === m.code
-    );
-    const count = moduleRows.reduce((s, r) => s + Number(r.records || 0), 0);
-    const populated = new Set(
-      moduleRows.filter((r) => Number(r.records || 0) > 0).map((r) => r.category_id)
-    ).size;
+    const updateStatus = getModuleUpdateStatus(moduleCats, countsByCategory);
 
     return {
       code: m.code,
@@ -232,9 +251,10 @@ export function InstitutionalDashboardHub({
       filename: m.filename,
       departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
       totalCategories: moduleCats.length,
-      inputCategories: inputCats.length,
-      populatedCategories: populated,
-      records: count,
+      inputCategories: updateStatus.totalCount,
+      populatedCategories: updateStatus.updatedCount,
+      records: updateStatus.recordCount,
+      updateStatus,
     };
   });
 
@@ -1289,30 +1309,33 @@ export function InstitutionalDashboardHub({
         </div>
 
         <div className="lg:col-span-5 nirf-card p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold text-text-primary">
-              {selectedScopeDept
-                ? `${selectedScopeDept.code} Assigned Excel Dashboards (${moduleStats.length})`
-                : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
-            </h2>
-            <div className="flex items-center gap-3 shrink-0">
-              {canMutate && (modules.length > 0 || totalCommittedRecords > 0) && (
-                <button
-                  type="button"
-                  onClick={() => setRemoveAllOpen(true)}
-                  className="text-xs font-bold text-semantic-error hover:underline"
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold text-text-primary">
+                {selectedScopeDept
+                  ? `${selectedScopeDept.code} Assigned Excel Dashboards (${moduleStats.length})`
+                  : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
+              </h2>
+              <div className="flex items-center gap-3 shrink-0">
+                {canMutate && (modules.length > 0 || totalCommittedRecords > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setRemoveAllOpen(true)}
+                    className="text-xs font-bold text-semantic-error hover:underline"
+                  >
+                    Remove All (Excel + DB)
+                  </button>
+                )}
+                <Link
+                  href="/analytics"
+                  className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
                 >
-                  Remove All (Excel + DB)
-                </button>
-              )}
-              <Link
-                href="/analytics"
-                className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
-              >
-                <span>Analytics Center</span>
-                <PortalIcon name="arrow" />
-              </Link>
+                  <span>Analytics Center</span>
+                  <PortalIcon name="arrow" />
+                </Link>
+              </div>
             </div>
+            <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
 
           {moduleStats.length > 5 && (
@@ -1358,9 +1381,13 @@ export function InstitutionalDashboardHub({
                 .map((m) => (
                 <div
                   key={m.code}
-                  className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong transition-all space-y-2"
+                  className={`p-3.5 rounded-[var(--r-sm)] border hover:border-border-strong transition-all space-y-2 ${
+                    isAuthorizedForView
+                      ? updateSurfaceClass(m.updateStatus.state)
+                      : "border-border bg-panel-2"
+                  }`}
                 >
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between gap-2 text-xs">
                     <Link
                       href={`/workbooks/${encodeURIComponent(m.code)}`}
                       className="flex items-center gap-2 min-w-0 hover:underline"
@@ -1372,9 +1399,18 @@ export function InstitutionalDashboardHub({
                         {m.name}
                       </span>
                     </Link>
-                    <span className="font-semibold text-text-muted tabular-nums shrink-0">
-                      {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isAuthorizedForView && (
+                        <UpdateStatusBadge
+                          status={m.updateStatus}
+                          showCounts
+                          noun="sheets"
+                        />
+                      )}
+                      <span className="font-semibold text-text-muted tabular-nums">
+                        {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
                     <div className="flex items-center gap-2 min-w-0">
@@ -1452,7 +1488,7 @@ export function InstitutionalDashboardHub({
       {canMutate && (
         <div className="nirf-card p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
+            <div className="space-y-1.5">
               <h2 className="font-display text-lg font-semibold text-text-primary">
                 {selectedScopeDept
                   ? `${selectedScopeDept.code} Assigned Memberships (${scopedDirectoryMembers.length})`
@@ -1463,6 +1499,7 @@ export function InstitutionalDashboardHub({
                   ? `HODs and Coordinators provisioned for ${selectedScopeDept.code} — ${selectedScopeDept.name}`
                   : "Active Deans, HODs, and Coordinators provisioned via Supabase Auth"}
               </p>
+              <UpdateStatusLegend cycleName={activeCycleName} />
             </div>
             <button
               type="button"
@@ -1488,12 +1525,34 @@ export function InstitutionalDashboardHub({
                     <th>Full Name</th>
                     <th>Role</th>
                     <th>Department</th>
-                    <th>Status</th>
+                    <th>Update Status</th>
+                    <th>Account</th>
                     <th className="text-right">Access</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {scopedDirectoryMembers.map((m) => (
+                  {scopedDirectoryMembers.map((m) => {
+                    const deptCountMap = m.department_id
+                      ? countsByDeptMap.get(m.department_id) || emptyCountMap
+                      : countsByCategory;
+                    const memberUpdateStatus =
+                      m.role === "coordinator"
+                        ? getCoordinatorUpdateStatus(
+                            assignments
+                              .filter((a) => a.user_id === m.user_id)
+                              .map((a) => a.category_id),
+                            categoryMap,
+                            deptCountMap
+                          )
+                        : m.role === "department_admin" && m.department_id
+                        ? getDepartmentUpdateStatus(
+                            m.department_id,
+                            modules,
+                            categories,
+                            deptCountMap
+                          )
+                        : null;
+                    return (
                     <tr key={m.user_id}>
                       <td className="font-bold text-text-primary">
                         {m.full_name}
@@ -1502,6 +1561,22 @@ export function InstitutionalDashboardHub({
                       <td className="font-mono">
                         {departments.find((d) => d.id === m.department_id)
                           ?.code || "Institutional"}
+                      </td>
+                      <td>
+                        {memberUpdateStatus ? (
+                          <UpdateStatusBadge
+                            status={memberUpdateStatus}
+                            showCounts
+                            noun="sheets"
+                            unassignedLabel={
+                              m.role === "coordinator" ? "Not Updated" : undefined
+                            }
+                          />
+                        ) : (
+                          <span className="text-xs font-semibold text-text-muted">
+                            Institutional
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span
@@ -1557,7 +1632,8 @@ export function InstitutionalDashboardHub({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1614,6 +1690,7 @@ export function InstitutionalDashboardHub({
                   <tr>
                     <th>Code</th>
                     <th>Department Name</th>
+                    <th>Update Status</th>
                     <th className="text-right">Staff Accounts</th>
                     <th className="text-right">Records</th>
                     <th className="text-right">Actions</th>
@@ -1632,6 +1709,12 @@ export function InstitutionalDashboardHub({
                       const recCount = overview
                         .filter((o) => o.department_id === d.id)
                         .reduce((s, o) => s + Number(o.records || 0), 0);
+                      const deptStatus = getDepartmentUpdateStatus(
+                        d.id,
+                        modules,
+                        categories,
+                        countsByDeptMap.get(d.id) || emptyCountMap
+                      );
                       return (
                         <tr key={d.id}>
                           <td className="font-mono font-bold text-accent-text whitespace-nowrap">
@@ -1639,6 +1722,13 @@ export function InstitutionalDashboardHub({
                           </td>
                           <td className="font-semibold text-text-primary">
                             {d.name}
+                          </td>
+                          <td>
+                            <UpdateStatusBadge
+                              status={deptStatus}
+                              showCounts
+                              noun="sheets"
+                            />
                           </td>
                           <td className="text-right tabular-nums text-text-muted">
                             {staffCount}
@@ -2545,32 +2635,60 @@ export function InstitutionalDashboardHub({
             </label>
 
             <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-              <p className="font-bold text-text-muted uppercase tracking-wider text-[11px]">
-                Or restrict to specific department(s):
-              </p>
-              {departments.map((d) => {
-                const checked = allocateTarget.departmentIds.includes(d.id);
-                return (
-                  <label
-                    key={d.id}
-                    className="flex items-center gap-2.5 p-2 rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => {
-                        const next = e.target.checked
-                          ? Array.from(new Set([...allocateTarget.departmentIds, d.id]))
-                          : allocateTarget.departmentIds.filter((id) => id !== d.id);
-                        setAllocateTarget({ ...allocateTarget, departmentIds: next });
-                      }}
-                      className="h-4 w-4 accent-[var(--accent)]"
-                    />
-                    <span className="font-mono font-bold text-accent-text">{d.code}</span>
-                    <span className="text-text-primary truncate">{d.name}</span>
-                  </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <p className="font-bold text-text-muted uppercase tracking-wider text-[11px]">
+                  Or restrict to specific department(s):
+                </p>
+                <UpdateStatusLegend cycleName={activeCycleName} />
+              </div>
+              {(() => {
+                const modCats = categories.filter(
+                  (c) => c.module === allocateTarget.code
                 );
-              })}
+                return departments.map((d) => {
+                  const checked = allocateTarget.departmentIds.includes(d.id);
+                  const canCompareDept = !selectedScopeDept || selectedScopeDept.id === d.id;
+                  const deptModStatus = canCompareDept
+                    ? getModuleUpdateStatus(
+                        modCats,
+                        countsByDeptMap.get(d.id) || emptyCountMap
+                      )
+                    : null;
+                  return (
+                    <label
+                      key={d.id}
+                      className={`flex items-center justify-between gap-2.5 p-2 rounded-[var(--r-sm)] border hover:border-border-strong cursor-pointer ${
+                        deptModStatus
+                          ? updateSurfaceClass(deptModStatus.state)
+                          : "border-border bg-panel-2"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? Array.from(new Set([...allocateTarget.departmentIds, d.id]))
+                              : allocateTarget.departmentIds.filter((id) => id !== d.id);
+                            setAllocateTarget({ ...allocateTarget, departmentIds: next });
+                          }}
+                          className="h-4 w-4 accent-[var(--accent)] shrink-0"
+                        />
+                        <span className="font-mono font-bold text-accent-text shrink-0">{d.code}</span>
+                        <span className="text-text-primary truncate">{d.name}</span>
+                      </span>
+                      {deptModStatus && (
+                        <UpdateStatusBadge
+                          status={deptModStatus}
+                          showCounts
+                          noun="sheets"
+                        />
+                      )}
+                    </label>
+                  );
+                });
+              })()}
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-border">

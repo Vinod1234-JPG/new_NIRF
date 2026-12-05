@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useMemo, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
@@ -11,6 +11,12 @@ import {
   Category,
   RecordData,
 } from "@/features/portal/model";
+import {
+  buildRecordCountByCategoryMap,
+  getCategoryUpdateStatus,
+  isWritableWorksheetCategory,
+} from "@/features/portal/update-status";
+import { updatePillClass } from "@/components/ui/update-status-badge";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
@@ -59,12 +65,21 @@ export function CategoryModuleWorkspace({
     cycles,
     activeCycleId,
     activeDepartmentId,
+    overview,
     assignments,
     modules,
     categories,
     categoryById,
     refreshWorkspace,
   } = usePlatform();
+
+  const countsByCategory = useMemo(() => {
+    const scopeDept =
+      member?.role === "department_admin" || member?.role === "coordinator"
+        ? member.department_id
+        : activeDepartmentId || null;
+    return buildRecordCountByCategoryMap(overview, scopeDept);
+  }, [overview, member?.role, member?.department_id, activeDepartmentId]);
 
   const matchedInitialCat = initialCategoryId ? categoryById(initialCategoryId) : undefined;
   const effectiveModuleCode = moduleCode || matchedInitialCat?.module || modules[0]?.code || "";
@@ -1002,6 +1017,8 @@ export function CategoryModuleWorkspace({
         >
           {moduleCategories.map((cat, idx) => {
             const active = cat.id === activeCategory.id;
+            const isWritable = isWritableWorksheetCategory(cat);
+            const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
             return (
               <button
                 key={cat.id}
@@ -1018,19 +1035,30 @@ export function CategoryModuleWorkspace({
                 }`}
               >
                 <span>{cat.name}</span>
-                <span
-                  className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
-                    active
-                      ? "bg-badge-bg text-badge-fg"
-                      : "bg-panel-2 border border-border text-text-muted"
-                  }`}
-                >
-                  {cat.view === "guidance"
-                    ? "Guide"
-                    : cat.view === "analytics"
-                    ? "Metrics"
-                    : `${cat.fields.filter((f) => !f.computed).length} cols`}
-                </span>
+                {isWritable && member ? (
+                  <span
+                    className={`text-[11px] font-mono px-1.5 py-0.5 rounded border tabular-nums ${updatePillClass(
+                      catStatus.state
+                    )}`}
+                    title={`${catStatus.label} (${catStatus.recordCount} records)`}
+                  >
+                    {catStatus.isUpdated ? "Updated" : "Not Updated"} · {catStatus.recordCount}
+                  </span>
+                ) : (
+                  <span
+                    className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
+                      active
+                        ? "bg-badge-bg text-badge-fg"
+                        : "bg-panel-2 border border-border text-text-muted"
+                    }`}
+                  >
+                    {cat.view === "guidance"
+                      ? "Guide"
+                      : cat.view === "analytics"
+                      ? "Metrics"
+                      : `${cat.fields.filter((f) => !f.computed).length} cols`}
+                  </span>
+                )}
               </button>
             );
           })}

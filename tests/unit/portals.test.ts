@@ -1,6 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { ConfigurationEngine } from "@/features/developer/configuration-store";
 import { categories, modules, categoryById, recordSchema } from "@/features/portal/model";
+import {
+  buildRecordCountByCategoryMap,
+  buildRecordCountByDepartmentMap,
+  getCategoryUpdateStatus,
+  getCoordinatorUpdateStatus,
+  getDepartmentUpdateStatus,
+  getModuleUpdateStatus,
+} from "@/features/portal/update-status";
 
 describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation", () => {
   describe("Phase 04: Developer Portal Configuration Engine", () => {
@@ -61,6 +69,114 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       // Computed column T ('Teaching Experience Category') must not be accepted as raw input
       expect(schema.safeParse({ C: "Faculty Name", T: "Injected" }).success).toBe(false);
       expect(schema.safeParse({ B: "CSE", C: "Dr. Test Faculty" }).success).toBe(true);
+    });
+  });
+
+  describe("Cycle Update Status (Red Not Updated vs Blue Updated)", () => {
+    it("excludes guidance and analytics sheets when determining strict module Updated (Blue) status", () => {
+      const tlrCats = categories.filter((c) => c.module === "TLR");
+      const writableTlr = tlrCats.filter(
+        (c) => !["guidance", "analytics"].includes(c.view)
+      );
+      expect(writableTlr.length).toBeGreaterThan(0);
+
+      // 0 records -> Not Updated (Red)
+      const emptyCounts = buildRecordCountByCategoryMap([], "dept-cse");
+      const emptyStatus = getModuleUpdateStatus(tlrCats, emptyCounts);
+      expect(emptyStatus.state).toBe("not_updated");
+      expect(emptyStatus.isUpdated).toBe(false);
+      expect(emptyStatus.label).toBe("Not Updated");
+      expect(emptyStatus.updatedCount).toBe(0);
+      expect(emptyStatus.totalCount).toBe(writableTlr.length);
+
+      // Partial writable sheets updated -> still Not Updated (Red) under strict rule
+      const partialRows = [
+        { category_id: writableTlr[0].id, department_id: "dept-cse", records: 5 },
+      ];
+      const partialStatus = getModuleUpdateStatus(
+        tlrCats,
+        buildRecordCountByCategoryMap(partialRows, "dept-cse")
+      );
+      expect(partialStatus.isUpdated).toBe(false);
+      expect(partialStatus.state).toBe("not_updated");
+      expect(partialStatus.updatedCount).toBe(1);
+      expect(partialStatus.recordCount).toBe(5);
+
+      // All writable sheets updated -> Updated (Blue), even with guidance/analytics having 0 rows
+      const fullRows = writableTlr.map((c, i) => ({
+        category_id: c.id,
+        department_id: "dept-cse",
+        records: i + 1,
+      }));
+      const fullStatus = getModuleUpdateStatus(
+        tlrCats,
+        buildRecordCountByCategoryMap(fullRows, "dept-cse")
+      );
+      expect(fullStatus.isUpdated).toBe(true);
+      expect(fullStatus.state).toBe("updated");
+      expect(fullStatus.label).toBe("Updated");
+      expect(fullStatus.updatedCount).toBe(writableTlr.length);
+    });
+
+    it("tracks per-coordinator assigned sheet status and per-department scoping independently", () => {
+      const catMap = new Map(categories.map((c) => [c.id, c]));
+      const writable = categories
+        .filter((c) => !["guidance", "analytics"].includes(c.view))
+        .slice(0, 3);
+
+      const overviewRows = [
+        { category_id: writable[0].id, department_id: "dept-cse", records: 12 },
+        { category_id: writable[1].id, department_id: "dept-ece", records: 4 },
+      ];
+      const cseCounts = buildRecordCountByCategoryMap(overviewRows, "dept-cse");
+      const byDept = buildRecordCountByDepartmentMap(overviewRows);
+
+      // Unassigned coordinator -> Not Updated (Red)
+      const unassigned = getCoordinatorUpdateStatus([], catMap, cseCounts);
+      expect(unassigned.state).toBe("not_updated");
+      expect(unassigned.totalCount).toBe(0);
+
+      // Coordinator A assigned only writable[0] in CSE -> Updated (Blue)
+      const coordA = getCoordinatorUpdateStatus([writable[0].id], catMap, cseCounts);
+      expect(coordA.state).toBe("updated");
+      expect(coordA.isUpdated).toBe(true);
+      expect(coordA.recordCount).toBe(12);
+
+      // Coordinator B assigned writable[0] + writable[2] in CSE (writable[2] has 0 rows) -> Not Updated (Red)
+      const coordB = getCoordinatorUpdateStatus(
+        [writable[0].id, writable[2].id],
+        catMap,
+        cseCounts
+      );
+      expect(coordB.state).toBe("not_updated");
+      expect(coordB.updatedCount).toBe(1);
+      expect(coordB.totalCount).toBe(2);
+
+      // Single worksheet status isolation across departments
+      expect(getCategoryUpdateStatus(writable[0].id, cseCounts).state).toBe("updated");
+      expect(
+        getCategoryUpdateStatus(
+          writable[0].id,
+          byDept.get("dept-ece") || new Map<string, number>()
+        ).state
+      ).toBe("not_updated");
+
+      // Department-level status respects module departmentIds allocation
+      const customMods = modules.map((m) =>
+        m.code === "TLR" ? { ...m, departmentIds: ["dept-cse"] } : { ...m, departmentIds: ["dept-other"] }
+      );
+      const tlrWritable = categories.filter(
+        (c) => c.module === "TLR" && !["guidance", "analytics"].includes(c.view)
+      );
+      const fullTlrCounts = new Map(tlrWritable.map((c) => [c.id, 3]));
+      const cseDeptStatus = getDepartmentUpdateStatus(
+        "dept-cse",
+        customMods,
+        categories,
+        fullTlrCounts
+      );
+      expect(cseDeptStatus.state).toBe("updated");
+      expect(cseDeptStatus.updatedCount).toBe(tlrWritable.length);
     });
   });
 });
