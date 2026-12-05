@@ -1,10 +1,12 @@
 # Current blockers and limitations
 
-Updated 2026-11-25.
+Updated 2026-12-05.
 
-1. **Phase 0 Backend & Runtime Blocker**: Deno, Supabase CLI, and Docker are not installed on PATH in this environment, and `.env.local` points to `https://mock-local.supabase.co`. No live PostgreSQL database replay, Supabase Auth MFA enrollment, private Storage upload, or Supabase Edge execution has been run.
-2. **Restricted Department Export Security Gate**: `ExcelEngine.exportScopedWorkbook` and `/api/portal/workbook` intentionally fail closed (HTTP 422 / error) on departmental exports until a complete package-wide OOXML scrubbing proof covers shared strings, formulas, cached values, comments, and embedded parts. Institutional exports (`super_admin` / `dean`) read the immutable original templates from `References/Excels/`.
-3. **Database Migrations 000004–000006 Not Applied**: Canonical dashboard-first migrations (`20261124000004_dashboard_portal.sql`, `20261124000005_source_categories.sql`, `20261125000006_decommission_legacy_workflow.sql`) exist in `supabase/migrations/`, but remain unapplied until a real Supabase project is connected.
-4. **Source Formula Issues Preserved Immutable**: Known circular references (`RP Summary!C16/C18`, `GO Summary!C17`) and range truncations (`TLR FSR Denominator_Locked!B5/B6`, `GO Summary!C5/C6/C8`) remain quarantined/documented in `FORMULA_ISSUES.md`; composite official NIRF scores remain `Unavailable` until verified evaluation and external perception inputs are supplied.
-5. **Legacy Unused File**: `src/features/portal/portal.tsx` contains minor pre-existing lint warnings for unused icon imports; active routing uses `CategoryModuleWorkspace`, `InstitutionalDashboardHub`, `DepartmentAdminHub`, `CoordinatorWorkspace`, and `DeveloperConsole`.
-6. **Git Metadata Constraint**: Local commits succeed on `main`, while remote pushes require explicit owner authorization (`AGENTS.md`).
+The portal runs against a live Supabase project and is deployed on Vercel (https://new-nirf.vercel.app, auto-deployed from GitHub `main`). The 2026-12-05 QA pass (`QA_TEST_REPORT_2026-12-05.md`) passed 85 of 86 live checks plus the automated suite.
+
+1. **MFA not enforced** for privileged roles (see `SECURITY.md`).
+2. **In-memory rate limiter**: per serverless instance only.
+3. **Open dependency advisories**: `zod`, `next`, `exceljs`, `vitest` need major upgrades (see `SECURITY.md`).
+4. **Source formula issues preserved**: known circular references (`RP Summary!C16/C18`, `GO Summary!C17`) and range truncations (`TLR FSR Denominator_Locked!B5/B6`, `GO Summary!C5/C6/C8`) are documented in `FORMULA_ISSUES.md`; composite official NIRF scores stay `Unavailable` until verified inputs exist.
+5. **Legacy unused file**: `src/features/portal/portal.tsx` has minor lint warnings; active routing does not use it.
+6. **Git**: pushes and history rewrites need owner authorization (`AGENTS.md`).

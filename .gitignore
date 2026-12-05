@@ -44,3 +44,6 @@ References/
 artifacts/private/
 artifacts/phase-0/*.xlsx
 __pycache__/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

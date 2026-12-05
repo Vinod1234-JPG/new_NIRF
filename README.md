@@ -3,7 +3,7 @@
 
 Institutional platform centralizing data collection, structured web entry, original-format Excel import/export, role-scoped dashboards, and activity logs across all 5 official NIRF Engineering modules (**TLR, RP, GO, OI, PR**).
 
-> **Build & Environment Status**: See [`PHASE_STATUS.md`](./PHASE_STATUS.md) and [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md). Phase 0 and live backend phases remain **BLOCKED** locally while Supabase CLI, Deno, Docker, and live `.env.local` PostgreSQL credentials are absent (`NEXT_PUBLIC_SUPABASE_URL=https://mock-local.supabase.co`). All frontend/type/lint/unit/integration/source checks and unauthenticated Chrome visual QA run locally with honest unavailable/unconfigured states and zero fabricated data.
+> **Build & Environment Status**: Live on Supabase and Vercel (https://new-nirf.vercel.app, deployed from GitHub `main`). Latest QA: [`QA_TEST_REPORT_2026-12-05.md`](./QA_TEST_REPORT_2026-12-05.md). Security posture and open gaps: [`SECURITY.md`](./SECURITY.md) and [`KNOWN_ISSUES.md`](./KNOWN_ISSUES.md).
 
 ---
 
