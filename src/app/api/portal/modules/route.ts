@@ -786,15 +786,18 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       module: parsed.module,
-      categories: parsed.categories,
+      categories: parsed.categories.map(({ id, module: modCode, name, view }) => ({
+        id,
+        module: modCode,
+        name,
+        view,
+      })),
       sheetSummaries: parsed.sheetSummaries,
       importedCount,
       replacedCount,
       skippedDuplicates,
       cleanedDuplicates,
       importWarning,
-      modules: nextModules,
-      allCategories: nextCategories,
     });
   } catch (err) {
     return NextResponse.json(

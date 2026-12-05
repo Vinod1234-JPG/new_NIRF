@@ -9,6 +9,7 @@ import {
   getDepartmentUpdateStatus,
   getModuleUpdateStatus,
 } from "@/features/portal/update-status";
+import { parseUploadJsonResponse } from "@/lib/excel/upload-helper";
 
 describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation", () => {
   describe("Phase 04: Developer Portal Configuration Engine", () => {
@@ -177,6 +178,41 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       );
       expect(cseDeptStatus.state).toBe("updated");
       expect(cseDeptStatus.updatedCount).toBe(tlrWritable.length);
+    });
+  });
+
+  describe("Excel Upload Response Parsing Safety", () => {
+    it("safely parses valid module JSON, truncated HTTP 200 bodies, and plain-text gateway errors", async () => {
+      const valid = await parseUploadJsonResponse(
+        new Response(JSON.stringify({ ok: true, module: { code: "OI_10" }, importedCount: 42 }), {
+          status: 200,
+        }),
+        "Upload failed"
+      );
+      expect(valid.ok).toBe(true);
+      expect(valid.data.module?.code).toBe("OI_10");
+      expect(valid.data.importedCount).toBe(42);
+
+      const truncated = await parseUploadJsonResponse(
+        new Response("{\"ok\":true,\"mod", { status: 200 }),
+        "Upload failed"
+      );
+      expect(truncated.ok).toBe(true);
+      expect(truncated.data.module).toBeUndefined();
+
+      const gatewayText = await parseUploadJsonResponse(
+        new Response("Request Entity Too Large", { status: 413 }),
+        "Upload failed"
+      );
+      expect(gatewayText.ok).toBe(false);
+      expect(gatewayText.errorMessage).toContain("Request Entity Too Large");
+
+      const htmlError = await parseUploadJsonResponse(
+        new Response("<html><body>Gateway Timeout</body></html>", { status: 504 }),
+        "Upload failed"
+      );
+      expect(htmlError.ok).toBe(false);
+      expect(htmlError.errorMessage).toBe("Upload failed (HTTP 504)");
     });
   });
 });

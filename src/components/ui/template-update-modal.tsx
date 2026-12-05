@@ -5,6 +5,7 @@ import { NirfModal } from "./nirf-ui";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { usePlatform } from "@/context/platform-context";
 import {
+  parseUploadJsonResponse,
   postFormDataWithRetry,
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
@@ -99,10 +100,11 @@ export function TemplateUpdateModal({
         timeoutMs: 60000,
         maxRetries: 1,
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(json.error || `Template update failed (HTTP ${res.status})`);
+      const parsedRes = await parseUploadJsonResponse(res, "Template update failed");
+      if (!parsedRes.ok) {
+        throw new Error(parsedRes.errorMessage || `Template update failed (HTTP ${res.status})`);
       }
+      const json = parsedRes.data;
 
       const sheetCount = Array.isArray(json.categories) ? json.categories.length : 0;
       const skipped = Number(json.skippedDuplicates || 0);

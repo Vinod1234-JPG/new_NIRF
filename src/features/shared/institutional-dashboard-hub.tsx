@@ -37,6 +37,7 @@ import {
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 import {
+  parseUploadJsonResponse,
   postFormDataWithRetry,
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
@@ -766,13 +767,26 @@ export function InstitutionalDashboardHub({
             timeoutMs: 60000,
             maxRetries: 1,
           });
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            const errMsg = `${file.name}: ${json.error || `Upload failed (HTTP ${res.status})`}`;
+          const parsedRes = await parseUploadJsonResponse(res, "Upload failed");
+          if (!parsedRes.ok) {
+            const errMsg = `${file.name}: ${parsedRes.errorMessage}`;
             if (excelFiles.length === 1) {
               throw new Error(errMsg);
             }
             failedFiles.push(errMsg);
+            continue;
+          }
+          const json = parsedRes.data;
+          if (!json.module?.code) {
+            const missingMsg =
+              excelFiles.length === 1
+                ? `Server returned an incomplete response for ${file.name} (HTTP ${res.status}). Check the dashboard after refresh.`
+                : `Incomplete server response (HTTP ${res.status}); verify after refresh`;
+            if (excelFiles.length === 1) {
+              throw new Error(missingMsg);
+            }
+            warnings.push(`${file.name}: ${missingMsg}`);
+            addedCodes.push(code);
             continue;
           }
           addedCodes.push(json.module.code);
@@ -780,7 +794,9 @@ export function InstitutionalDashboardHub({
           totalImported += Number(json.importedCount || 0);
           totalSkipped += Number(json.skippedDuplicates || 0);
           totalCleaned += Number(json.cleanedDuplicates || 0);
-          if (json.importWarning) warnings.push(`${file.name}: ${json.importWarning}`);
+          if (typeof json.importWarning === "string" && json.importWarning) {
+            warnings.push(`${file.name}: ${json.importWarning}`);
+          }
         } catch (fileErr) {
           const msg = fileErr instanceof Error ? fileErr.message : "Upload failed.";
           if (excelFiles.length === 1) {

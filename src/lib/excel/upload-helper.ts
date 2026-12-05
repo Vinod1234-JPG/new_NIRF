@@ -74,3 +74,43 @@ export async function postFormDataWithRetry(
 
   throw new Error("Excel upload failed after retry.");
 }
+
+export interface ModuleUploadResponseBody {
+  ok?: boolean;
+  error?: string;
+  module?: { code?: string };
+  categories?: Array<{ id?: string; module?: string; name?: string; view?: string }>;
+  importedCount?: number;
+  replacedCount?: number;
+  skippedDuplicates?: number;
+  cleanedDuplicates?: number;
+  importWarning?: string | null;
+}
+
+/** Reads an upload HTTP response safely even if a gateway returns empty or non-JSON text. */
+export async function parseUploadJsonResponse(
+  res: Response,
+  fallbackLabel = "Upload failed"
+): Promise<{
+  ok: boolean;
+  data: ModuleUploadResponseBody;
+  errorMessage: string | null;
+}> {
+  const rawText = await res.text().catch(() => "");
+  let data: ModuleUploadResponseBody = {};
+  try {
+    data = rawText ? (JSON.parse(rawText) as ModuleUploadResponseBody) : {};
+  } catch {
+    data = {};
+  }
+  if (!res.ok) {
+    const errorMessage =
+      typeof data.error === "string" && data.error.trim()
+        ? data.error
+        : rawText && !rawText.trim().startsWith("<")
+        ? rawText.trim().slice(0, 180)
+        : `${fallbackLabel} (HTTP ${res.status})`;
+    return { ok: false, data, errorMessage };
+  }
+  return { ok: true, data, errorMessage: null };
+}
