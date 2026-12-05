@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
@@ -10,6 +10,7 @@ import {
   formatModuleDisplayName,
   groupModulesByDepartment,
   inferDepartmentFromRelativePath,
+  isModuleVisibleToDepartment,
   roleNames,
 } from "@/features/portal/model";
 import {
@@ -38,6 +39,50 @@ import {
   postFormDataWithRetry,
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
+import { buildZip } from "@/lib/zip-store";
+
+/** NIRF parameter order used inside each department: TLR, RP, GO, OI, PR, then anything else. */
+const NIRF_CRITERIA_ORDER: Array<[RegExp, number]> = [
+  [/(^|[^A-Z])TLR([^A-Z]|$)|TEACHING|LEARNING/, 0],
+  [/(^|[^A-Z])RP([^A-Z]|$)|RESEARCH/, 1],
+  [/(^|[^A-Z])GO([^A-Z]|$)|GRADUATION/, 2],
+  [/(^|[^A-Z])OI([^A-Z]|$)|OUTREACH|INCLUSIV/, 3],
+  [/(^|[^A-Z])PR([^A-Z]|$)|PERCEPTION/, 4],
+];
+
+function nirfCriterionRank(m: { code: string; rawName?: string; filename?: string }): number {
+  const codeText = m.code.toUpperCase();
+  for (const [re, rank] of NIRF_CRITERIA_ORDER) if (re.test(codeText)) return rank;
+  const text = `${m.rawName || ""} ${m.filename || ""}`.toUpperCase();
+  for (const [re, rank] of NIRF_CRITERIA_ORDER) if (re.test(text)) return rank;
+  return NIRF_CRITERIA_ORDER.length;
+}
+
+function sortModulesNirfOrder<T extends { code: string; rawName?: string; filename?: string }>(
+  mods: T[]
+): T[] {
+  return [...mods].sort(
+    (a, b) =>
+      nirfCriterionRank(a) - nirfCriterionRank(b) ||
+      a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: "base" })
+  );
+}
+
+function excelDownloadName(filename: string | undefined, code: string): string {
+  const base = (filename || code).replace(/\.(xlsx|xls|xlsm)$/i, "");
+  return `${base.replace(/[\\/:*?"<>|]+/g, "_").trim() || code}.xlsx`;
+}
+
+function saveBlobAs(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -133,6 +178,18 @@ export function InstitutionalDashboardHub({
   const [cycleModalOpen, setCycleModalOpen] = useState(false);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  /** Department chosen inside the export window ("" = all departments, grouped). */
+  const [exportDeptId, setExportDeptId] = useState("");
+  const [bundleProgress, setBundleProgress] = useState<{
+    done: number;
+    total: number;
+    current: string;
+  } | null>(null);
+  const [bundleMessage, setBundleMessage] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
+  const bundleCancelRef = useRef(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
 
   const [excelFiles, setExcelFiles] = useState<File[]>([]);
@@ -303,6 +360,70 @@ export function InstitutionalDashboardHub({
         selectedScopeDept?.id || null
       ),
     [filteredModuleStats, departments, selectedScopeDept?.id]
+  );
+
+  useEffect(() => {
+    if (exportModalOpen) {
+      setExportDeptId(activeDepartmentId || "");
+      setBundleMessage(null);
+    }
+  }, [exportModalOpen, activeDepartmentId]);
+
+  const sortedDepartments = useMemo(
+    () =>
+      [...departments].sort((a, b) =>
+        a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: "base" })
+      ),
+    [departments]
+  );
+
+  const exportDept = exportDeptId
+    ? departments.find((d) => d.id === exportDeptId) || null
+    : null;
+
+  /** Export window list: one department's files, or every department grouped (shared modules first). */
+  const exportGroups = useMemo(() => {
+    if (exportDept) {
+      return [
+        {
+          key: exportDept.id,
+          label: `${exportDept.code} — ${exportDept.name}`,
+          modules: sortModulesNirfOrder(
+            moduleStats.filter((m) =>
+              isModuleVisibleToDepartment({ departmentIds: m.departmentIds }, exportDept.id)
+            )
+          ),
+        },
+      ];
+    }
+    const groups = groupModulesByDepartment(moduleStats, departments, null).map((g) => ({
+      key: g.key,
+      label: g.key === "__ALL__" ? "All Departments (shared modules)" : g.label,
+      modules: sortModulesNirfOrder(g.modules),
+    }));
+    return [...groups.filter((g) => g.key === "__ALL__"), ...groups.filter((g) => g.key !== "__ALL__")];
+  }, [exportDept, moduleStats, departments]);
+
+  /** Files for a department ZIP: every module that department can see, filtered to its data. */
+  const exportJobsForDepartment = (dept: { id: string; code: string }, inFolder: boolean) =>
+    sortModulesNirfOrder(
+      moduleStats.filter((m) => isModuleVisibleToDepartment({ departmentIds: m.departmentIds }, dept.id))
+    ).map((m) => ({
+      moduleCode: m.code,
+      department: dept,
+      path: `${inFolder ? `${dept.code}/` : ""}${dept.code}_${excelDownloadName(m.filename, m.code)}`,
+    }));
+
+  const allDepartmentsJobCount = useMemo(
+    () =>
+      sortedDepartments.reduce(
+        (sum, d) =>
+          sum +
+          moduleStats.filter((m) => isModuleVisibleToDepartment({ departmentIds: m.departmentIds }, d.id))
+            .length,
+        0
+      ),
+    [sortedDepartments, moduleStats]
   );
 
   const formatDeptAllocationLabel = (deptIds: string[]) => {
@@ -955,7 +1076,37 @@ export function InstitutionalDashboardHub({
   };
 
 
-  const handleExportModule = async (moduleCode: string, filename: string) => {
+  /** Generates one module workbook, optionally filtered to a department. Retries once on network/5xx errors. */
+  const fetchModuleExport = async (
+    moduleCode: string,
+    departmentId: string | null
+  ): Promise<Blob> => {
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const body = new FormData();
+        body.set("operation", "export");
+        body.set("module", moduleCode);
+        if (activeCycleId) body.set("cycle", activeCycleId);
+        if (departmentId) body.set("department", departmentId);
+        const res = await fetch("/api/portal/workbook", { method: "POST", body });
+        if (res.ok) return await res.blob();
+        const j = await res.json().catch(() => ({}));
+        lastError = new Error(j.error || `Export rejected (HTTP ${res.status}).`);
+        if (res.status < 500 && res.status !== 429) break;
+        if (res.status === 429) await new Promise((r) => setTimeout(r, 5000));
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error("Export failed.");
+      }
+    }
+    throw lastError || new Error("Export failed.");
+  };
+
+  const handleExportModule = async (
+    moduleCode: string,
+    filename: string,
+    departmentOverride?: { id: string; code: string } | null
+  ) => {
     setBanner(null);
     if (!isAuthorizedForView) {
       setBanner({
@@ -968,24 +1119,10 @@ export function InstitutionalDashboardHub({
     if (!firstCat) return;
     setBusy(true);
     try {
-      const body = new FormData();
-      body.set("operation", "export");
-      body.set("module", moduleCode);
-      if (activeCycleId) body.set("cycle", activeCycleId);
-      if (activeDepartmentId) body.set("department", activeDepartmentId);
-      const res = await fetch("/api/portal/workbook", { method: "POST", body });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Export rejected.");
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const cleanName = filename.replace(/\.(xlsx|xls|xlsm)$/i, "") + ".xlsx";
-      a.download = selectedScopeDept ? `${selectedScopeDept.code}_${cleanName}` : cleanName;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const scopeDept = departmentOverride ?? selectedScopeDept;
+      const blob = await fetchModuleExport(moduleCode, scopeDept?.id || null);
+      const cleanName = excelDownloadName(filename, moduleCode);
+      saveBlobAs(blob, scopeDept ? `${scopeDept.code}_${cleanName}` : cleanName);
       setExportModalOpen(false);
       setBanner({
         tone: "success",
@@ -1001,6 +1138,92 @@ export function InstitutionalDashboardHub({
     }
   };
 
+
+  /** Exports many module workbooks (2 at a time) and saves them as one ZIP. Runs in the browser so no single request hits the server time limit. */
+  const handleExportBundle = async (scope: "department" | "all") => {
+    setBundleMessage(null);
+    if (!isAuthorizedForView) {
+      setBundleMessage({ tone: "error", text: "Sign in again to generate exports." });
+      return;
+    }
+    const jobs =
+      scope === "department" && exportDept
+        ? exportJobsForDepartment(exportDept, false)
+        : sortedDepartments.flatMap((d) => exportJobsForDepartment(d, true));
+    if (jobs.length === 0) {
+      setBundleMessage({ tone: "error", text: "There are no Excel modules to export for this selection." });
+      return;
+    }
+
+    bundleCancelRef.current = false;
+    setBusy(true);
+    setBundleProgress({ done: 0, total: jobs.length, current: jobs[0].path });
+    const files: Array<{ name: string; data: Uint8Array }> = [];
+    const failures: string[] = [];
+    let done = 0;
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length && !bundleCancelRef.current) {
+        const job = jobs[next++];
+        setBundleProgress({ done, total: jobs.length, current: job.path });
+        try {
+          const blob = await fetchModuleExport(job.moduleCode, job.department.id);
+          files.push({ name: job.path, data: new Uint8Array(await blob.arrayBuffer()) });
+        } catch (err) {
+          failures.push(`${job.path}: ${err instanceof Error ? err.message : "Export failed."}`);
+        }
+        done++;
+        setBundleProgress({ done, total: jobs.length, current: job.path });
+      }
+    };
+
+    try {
+      await Promise.all([worker(), worker()]);
+      if (bundleCancelRef.current) {
+        setBundleMessage({ tone: "error", text: "Download cancelled. No ZIP was saved." });
+        return;
+      }
+      if (files.length === 0) {
+        setBundleMessage({
+          tone: "error",
+          text: `None of the ${jobs.length} files could be generated. ${failures[0] || ""}`,
+        });
+        return;
+      }
+      const order = new Map(jobs.map((j, i) => [j.path, i]));
+      files.sort((a, b) => (order.get(a.name) ?? 0) - (order.get(b.name) ?? 0));
+      if (failures.length > 0) {
+        files.push({
+          name: "_files_not_generated.txt",
+          data: new TextEncoder().encode(failures.join("\r\n") + "\r\n"),
+        });
+      }
+      const cycleLabel = (activeCycleName || "All_Cycles").replace(/[^A-Za-z0-9_-]+/g, "_");
+      const zipName =
+        scope === "department" && exportDept
+          ? `${exportDept.code}_NIRF_Excel_${cycleLabel}.zip`
+          : `All_Departments_NIRF_Excel_${cycleLabel}.zip`;
+      const zipBytes = buildZip(files);
+      saveBlobAs(new Blob([zipBytes as BlobPart], { type: "application/zip" }), zipName);
+      const generated = files.length - (failures.length > 0 ? 1 : 0);
+      setBundleMessage(
+        failures.length > 0
+          ? {
+              tone: "error",
+              text: `Saved ${zipName} with ${generated} of ${jobs.length} files. ${failures.length} could not be generated (listed in _files_not_generated.txt inside the ZIP).`,
+            }
+          : { tone: "success", text: `Saved ${zipName} with all ${generated} files.` }
+      );
+    } finally {
+      setBundleProgress(null);
+      setBusy(false);
+    }
+  };
+
+  const closeExportModal = () => {
+    if (bundleProgress) bundleCancelRef.current = true;
+    setExportModalOpen(false);
+  };
 
   const handleSaveAllocation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1993,34 +2216,140 @@ export function InstitutionalDashboardHub({
       {/* EXPORT MODAL */}
       <NirfModal
         open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
+        onClose={closeExportModal}
         title="Original-Template Excel Export"
         subtitle="Generates original-format .xlsx files preserving immutable masters"
       >
-        <div className="space-y-2.5">
-          {moduleStats.map((m) => (
-            <div
-              key={m.code}
-              className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 flex items-center justify-between gap-3"
+        <div className="space-y-3 text-xs">
+          <div className="p-3 rounded-[var(--r-sm)] border border-border bg-panel-2 space-y-2.5">
+            <label htmlFor="export-dept" className="block font-bold text-text-primary">
+              Department
+            </label>
+            <select
+              id="export-dept"
+              value={exportDeptId}
+              disabled={Boolean(bundleProgress)}
+              onChange={(e) => {
+                setExportDeptId(e.target.value);
+                setBundleMessage(null);
+              }}
+              className="nirf-input min-h-[38px] w-full"
             >
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-text-primary">
-                  {m.code} — {m.name}
-                </p>
-                <p className="text-xs text-text-muted font-mono truncate">
-                  {m.filename}
-                </p>
-              </div>
+              <option value="">All departments (grouped)</option>
+              {sortedDepartments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.code} — {d.name}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap gap-2">
+              {exportDept && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleExportBundle("department")}
+                  className="nirf-btn nirf-btn-primary min-h-[38px] px-3 text-xs"
+                >
+                  Download all for {exportDept.code} (.zip, {exportGroups[0]?.modules.length || 0} files)
+                </button>
+              )}
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleExportModule(m.code, m.filename)}
-                className="nirf-btn nirf-btn-primary min-h-[38px] px-3 text-xs shrink-0"
+                onClick={() => void handleExportBundle("all")}
+                className={`nirf-btn ${exportDept ? "nirf-btn-secondary" : "nirf-btn-primary"} min-h-[38px] px-3 text-xs`}
               >
-                Download
+                Download all departments (.zip, {allDepartmentsJobCount} files)
               </button>
             </div>
-          ))}
+            {!exportDept && (
+              <p className="text-text-muted">
+                The all-departments ZIP has one folder per department, each with that
+                department&apos;s files and data. Large downloads take a few minutes.
+              </p>
+            )}
+            {bundleProgress && (
+              <div role="status" aria-live="polite" className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+                  <span>
+                    Preparing {Math.min(bundleProgress.done + 1, bundleProgress.total)} of{" "}
+                    {bundleProgress.total}…
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      bundleCancelRef.current = true;
+                    }}
+                    className="nirf-btn nirf-btn-ghost min-h-[30px] px-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{
+                      width: `${Math.round((bundleProgress.done / bundleProgress.total) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-text-muted font-mono truncate">{bundleProgress.current}</p>
+              </div>
+            )}
+            {bundleMessage && (
+              <div
+                role={bundleMessage.tone === "error" ? "alert" : "status"}
+                className={`p-2.5 rounded-[var(--r-sm)] border font-semibold ${
+                  bundleMessage.tone === "error"
+                    ? "bg-semantic-error-bg border-semantic-error-border text-semantic-error"
+                    : "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
+                }`}
+              >
+                {bundleMessage.text}
+              </div>
+            )}
+          </div>
+
+          {exportGroups.every((g) => g.modules.length === 0) && (
+            <p className="text-text-muted">No Excel modules are available for this department.</p>
+          )}
+
+          {exportGroups
+            .filter((g) => g.modules.length > 0)
+            .map((group) => (
+              <section key={group.key} className="space-y-2">
+                <h3 className="pt-1 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+                  {group.label} · {group.modules.length}
+                </h3>
+                {group.modules.map((m) => (
+                  <div
+                    key={`${group.key}:${m.code}`}
+                    className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-text-primary">
+                        {m.code} — {m.name}
+                      </p>
+                      <p className="text-xs text-text-muted font-mono truncate">{m.filename}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void handleExportModule(
+                          m.code,
+                          m.filename,
+                          exportDept ? { id: exportDept.id, code: exportDept.code } : undefined
+                        )
+                      }
+                      className="nirf-btn nirf-btn-primary min-h-[38px] px-3 text-xs shrink-0"
+                    >
+                      Download
+                    </button>
+                  </div>
+                ))}
+              </section>
+            ))}
         </div>
       </NirfModal>
 
