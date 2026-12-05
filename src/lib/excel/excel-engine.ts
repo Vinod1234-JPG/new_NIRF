@@ -1,4 +1,6 @@
 import ExcelJS from "exceljs";
+import * as XLSX from "xlsx";
+import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
 import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
@@ -451,32 +453,89 @@ function isRowTemplateFormulaExpr(expr: string, rowIdx: number): boolean {
   return rowRefs.some((r) => r === rowIdx);
 }
 
-function assertSupportedXlsxBuffer(buf: Buffer): void {
-  if (isOle2CompoundBinary(buf)) {
+async function normalizeToSupportedXlsxBuffer(buf: Buffer): Promise<Buffer> {
+  const isPkZip = buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b;
+  if (isPkZip && !isOle2CompoundBinary(buf)) {
+    return buf;
+  }
+
+  // 1. Try unlocking standard/default-password Office OpenXML encryption ("VelvetSweatshop" or blank)
+  let isOleEncrypted = false;
+  try {
+    isOleEncrypted = officecrypto.isEncrypted(buf);
+  } catch {
+    isOleEncrypted = false;
+  }
+
+  if (isOleEncrypted) {
+    for (const pwd of ["VelvetSweatshop", ""]) {
+      try {
+        const decrypted = await officecrypto.decrypt(buf, { password: pwd });
+        if (decrypted.length >= 4 && decrypted[0] === 0x50 && decrypted[1] === 0x4b) {
+          return Buffer.from(decrypted);
+        }
+      } catch {
+        // try next fallback
+      }
+    }
+  }
+
+  // 2. Try reading legacy binary BIFF5/BIFF8 .xls, XML SpreadsheetML, HTML table exports, or CSV via SheetJS
+  for (const readOpts of [
+    { type: "buffer" as const, cellDates: true, cellFormula: true, cellNF: true },
+    { type: "buffer" as const, cellDates: true, cellFormula: true, password: "VelvetSweatshop" },
+    { type: "buffer" as const, cellDates: true, cellFormula: true, password: "" },
+  ]) {
+    try {
+      const parsedWb = XLSX.read(buf, readOpts);
+      if (parsedWb.SheetNames && parsedWb.SheetNames.length > 0) {
+        const converted = Buffer.from(
+          XLSX.write(parsedWb, { type: "buffer", bookType: "xlsx" })
+        );
+        if (converted.length >= 4 && converted[0] === 0x50 && converted[1] === 0x4b) {
+          return converted;
+        }
+      }
+    } catch {
+      // try next fallback
+    }
+  }
+
+  if (isOle2CompoundBinary(buf) || isOleEncrypted) {
     throw new ExcelClientValidationError(
-      "This workbook is password-protected / DRM-encrypted or saved in legacy Excel 97-2003 (.xls) binary format. Open it in Excel, remove protection or Save As an unencrypted Excel Workbook (.xlsx), and upload again."
+      "This workbook is password-protected / DRM-encrypted or protected with a custom key. Remove password protection in Excel or Save As an unencrypted Excel Workbook (.xlsx), and upload again."
     );
   }
-  if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
-    throw new ExcelClientValidationError(
-      "This file is not a valid unencrypted .xlsx workbook. Save As an Excel Workbook (.xlsx) and upload again."
-    );
-  }
+  throw new ExcelClientValidationError(
+    "This file is not a valid readable Excel (.xlsx / .xls) workbook."
+  );
 }
 
 async function loadValidatedWorkbook(buf: Buffer, sizeLimitMsg: string): Promise<ExcelJS.Workbook> {
   if (buf.length > 10 * 1024 * 1024) {
     throw new ExcelClientValidationError(sizeLimitMsg);
   }
-  assertSupportedXlsxBuffer(buf);
+  const normalizedBuf = await normalizeToSupportedXlsxBuffer(buf);
   const workbook = new ExcelJS.Workbook();
   try {
     // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buf);
+    await workbook.xlsx.load(normalizedBuf);
   } catch (err) {
+    // Last-resort SheetJS -> ExcelJS normalization if ExcelJS choked on quirky third-party XML
+    try {
+      const reparsed = XLSX.read(normalizedBuf, { type: "buffer", cellDates: true, cellFormula: true });
+      if (reparsed.SheetNames.length > 0) {
+        const cleanBuf = Buffer.from(XLSX.write(reparsed, { type: "buffer", bookType: "xlsx" }));
+        // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
+        await workbook.xlsx.load(cleanBuf);
+        return workbook;
+      }
+    } catch {
+      // fall through to clean 422 message
+    }
     const raw = err instanceof Error ? err.message : "";
     throw new ExcelClientValidationError(
-      `Unable to read workbook XML structure${raw ? ` (${raw})` : ""}. Ensure the file is a valid unencrypted .xlsx Excel Workbook and try again.`
+      `Unable to read workbook XML structure${raw ? ` (${raw})` : ""}. Ensure the file is a valid Excel workbook and try again.`
     );
   }
   return workbook;
@@ -734,6 +793,7 @@ function validateWorksheetRows(
     let hasAnySubstantiveValue = false;
 
     if (category) {
+      const isCustomCategory = Boolean(category.isCustom);
       for (const field of category.fields) {
         if (field.computed) continue;
         const colIdx = columnLettersToIndex(field.key);
@@ -746,6 +806,14 @@ function validateWorksheetRows(
             field.label.toLowerCase().includes("verifier")
           );
           if (!parsedDate.ok) {
+            if (isCustomCategory) {
+              const fallbackText = extractRawCellText(cellVal);
+              if (fallbackText) {
+                if (!isSerial) hasAnySubstantiveValue = true;
+                rowValues[field.key] = fallbackText;
+              }
+              continue;
+            }
             rejectedCount++;
             errors.push({
               sheet: targetSheet.name,
@@ -766,8 +834,13 @@ function validateWorksheetRows(
 
         if (field.type === "number") {
           const isSalary = /salary|ctc/i.test(field.label);
-          const numRes = normalizeNumberValue(rawText, isSalary, Boolean(category.isCustom));
+          const numRes = normalizeNumberValue(rawText, isSalary, isCustomCategory);
           if (!numRes.ok) {
+            if (isCustomCategory) {
+              if (!isSerial) hasAnySubstantiveValue = true;
+              rowValues[field.key] = rawText;
+              continue;
+            }
             rejectedCount++;
             errors.push({
               sheet: targetSheet.name,
@@ -786,6 +859,11 @@ function validateWorksheetRows(
         if (field.options.length > 0) {
           const matchedOpt = normalizeOptionValue(rawText, field.options);
           if (matchedOpt === null) {
+            if (isCustomCategory) {
+              if (!isSerial) hasAnySubstantiveValue = true;
+              rowValues[field.key] = rawText;
+              continue;
+            }
             rejectedCount++;
             errors.push({
               sheet: targetSheet.name,

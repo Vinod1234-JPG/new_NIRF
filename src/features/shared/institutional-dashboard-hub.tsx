@@ -683,10 +683,10 @@ export function InstitutionalDashboardHub({
   const addSelectedFiles = (list: FileList | File[] | null) => {
     if (!list || list.length === 0) return;
     const picked = Array.from(list).filter(
-      (f) => f.name.toLowerCase().endsWith(".xlsx") && !f.name.startsWith("~$")
+      (f) => /\.(xlsx|xls|xlsm)$/i.test(f.name) && !f.name.startsWith("~$")
     );
     if (picked.length === 0) {
-      setExcelError("No valid .xlsx workbooks found in that selection or folder.");
+      setExcelError("No valid Excel workbooks (.xlsx / .xls) found in that selection or folder.");
       return;
     }
     const existingKeys = new Set(excelFiles.map(getFileSelectionKey));
@@ -2453,7 +2453,7 @@ export function InstitutionalDashboardHub({
             <input
               ref={singleFileInputRef}
               type="file"
-              accept=".xlsx"
+              accept=".xlsx,.xls,.xlsm"
               multiple
               className="hidden"
               onChange={(e) => {

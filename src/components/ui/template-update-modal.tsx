@@ -164,10 +164,10 @@ export function TemplateUpdateModal({
         </div>
 
         <label className="block space-y-1.5">
-          <span className="font-bold text-text-muted">Updated Workbook File (.xlsx)</span>
+          <span className="font-bold text-text-muted">Updated Workbook File (.xlsx / .xls)</span>
           <input
             type="file"
-            accept=".xlsx"
+            accept=".xlsx,.xls,.xlsm"
             onChange={(e) => {
               setError(null);
               setFile(e.target.files?.[0] || null);

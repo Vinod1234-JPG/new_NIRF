@@ -6,24 +6,10 @@ export interface BufferedExcelFile {
   blob: Blob;
 }
 
-function isOle2Header(bytes: Uint8Array): boolean {
-  return (
-    bytes.length >= 8 &&
-    bytes[0] === 0xd0 &&
-    bytes[1] === 0xcf &&
-    bytes[2] === 0x11 &&
-    bytes[3] === 0xe0 &&
-    bytes[4] === 0xa1 &&
-    bytes[5] === 0xb1 &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0xe1
-  );
-}
-
 /**
  * Snapshots a browser File into an in-memory Blob so OneDrive AutoSave or Excel file locks
- * cannot trigger Chrome's ERR_UPLOAD_FILE_CHANGED / net::ERR_FAILED mid-upload, while also
- * catching password-protected / DRM-encrypted / legacy .xls / non-XLSX files before upload.
+ * cannot trigger Chrome's ERR_UPLOAD_FILE_CHANGED / net::ERR_FAILED mid-upload.
+ * Accepts .xlsx, .xlsm, and binary/OLE2 .xls workbooks cleanly so the server can unlock/convert them.
  */
 export async function snapshotExcelFileAsBlob(file: File): Promise<BufferedExcelFile> {
   let bytes: ArrayBuffer;
@@ -36,20 +22,11 @@ export async function snapshotExcelFileAsBlob(file: File): Promise<BufferedExcel
     );
   }
 
+  if (bytes.byteLength < 4) {
+    throw new Error(`"${file.name}" is empty or corrupted. Choose a valid Excel file.`);
+  }
   if (bytes.byteLength > 10 * 1024 * 1024) {
     throw new Error("Uploaded workbook exceeds maximum 10 MiB limit.");
-  }
-
-  const head = new Uint8Array(bytes, 0, Math.min(8, bytes.byteLength));
-  if (isOle2Header(head)) {
-    throw new Error(
-      "This workbook is password-protected / DRM-encrypted or saved in legacy Excel 97-2003 (.xls) binary format. Open it in Excel, remove protection or Save As an unencrypted Excel Workbook (.xlsx), and upload again."
-    );
-  }
-  if (head.length < 4 || head[0] !== 0x50 || head[1] !== 0x4b) {
-    throw new Error(
-      "This file is not a valid unencrypted .xlsx workbook. Save As an Excel Workbook (.xlsx) and upload again."
-    );
   }
 
   return {

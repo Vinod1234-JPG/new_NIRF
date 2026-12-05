@@ -293,25 +293,47 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       expect(meGroups[0].modules.map((m) => m.code)).toEqual(["TLR", "TLR_8"]);
     });
 
-    it("catches OLE2 encrypted/.xls and non-ZIP files before network upload and classifies server parse failures as 422", async () => {
-      const oleBytes = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
-      const oleFile = new File([oleBytes], "1. NIRF_Faculty master.xlsx");
-      await expect(snapshotExcelFileAsBlob(oleFile)).rejects.toThrow(/password-protected/i);
+    it("accepts OLE2 BIFF8 .xls workbooks cleanly, converts automatically, and preserves custom module schema", async () => {
+      const XLSX = await import("xlsx");
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.aoa_to_sheet([
+          ["Sl. No.", "Faculty Name", "Experience"],
+          [1, "Dr. Asha", "Ongoing"],
+        ]),
+        "Faculty Master"
+      );
+      const biff8Buf = Buffer.from(XLSX.write(wb, { type: "buffer", bookType: "biff8" }));
 
-      const textFile = new File([new TextEncoder().encode("not an xlsx")], "bad.xlsx");
-      await expect(snapshotExcelFileAsBlob(textFile)).rejects.toThrow(/not a valid unencrypted \.xlsx/i);
+      const biffFile = new File([biff8Buf], "1. NIRF_Faculty master.xlsx");
+      const snapped = await snapshotExcelFileAsBlob(biffFile);
+      expect(snapped.name).toBe("1. NIRF_Faculty master.xlsx");
 
-      const okPkFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "ok.xlsx");
-      const snapped = await snapshotExcelFileAsBlob(okPkFile);
-      expect(snapped.name).toBe("ok.xlsx");
+      const emptyFile = new File([new Uint8Array([0x01])], "empty.xlsx");
+      await expect(snapshotExcelFileAsBlob(emptyFile)).rejects.toThrow(/empty or corrupted/i);
+
+      const parsed = await ExcelEngine.parseUploadedExcelModule(biff8Buf, {
+        moduleCode: "FAC1",
+        moduleName: "Faculty Master",
+        filename: "1. NIRF_Faculty master.xlsx",
+      });
+      expect(parsed.categories).toHaveLength(1);
+      expect(parsed.categories[0].name).toBe("Faculty Master");
 
       await expect(
-        ExcelEngine.parseUploadedExcelModule(Buffer.from(oleBytes), {
-          moduleCode: "TLR",
-          moduleName: "TLR",
-          filename: "1. NIRF_Faculty master.xlsx",
-        })
+        ExcelEngine.parseUploadedExcelModule(
+          Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]),
+          {
+            moduleCode: "BAD1",
+            moduleName: "Bad",
+            filename: "bad.xlsx",
+          }
+        )
       ).rejects.toBeInstanceOf(ExcelClientValidationError);
+
+      const customSchema = recordSchema(parsed.categories[0]);
+      expect(customSchema.safeParse({ A: 1, B: "Dr. Asha", C: "Ongoing" }).success).toBe(true);
     });
   });
 });

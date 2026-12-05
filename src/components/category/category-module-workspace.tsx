@@ -2168,7 +2168,7 @@ export function CategoryModuleWorkspace({
             </p>
             <input
               type="file"
-              accept=".xlsx"
+              accept=".xlsx,.xls,.xlsm"
               className="sr-only"
               onChange={(e) => {
                 setImportFile(e.target.files?.[0] || null);

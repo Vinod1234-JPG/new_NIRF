@@ -391,11 +391,11 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: "Select a valid .xlsx Excel file." }, { status: 400 });
+      return NextResponse.json({ error: "Select a valid Excel workbook (.xlsx / .xls)." }, { status: 400 });
     }
-    if (!file.name.toLowerCase().endsWith(".xlsx")) {
+    if (!/\.(xlsx|xls|xlsm)$/i.test(file.name)) {
       return NextResponse.json(
-        { error: "Only .xlsx Excel workbooks are supported." },
+        { error: "Only Excel workbooks (.xlsx, .xls, .xlsm) are supported." },
         { status: 400 }
       );
     }
@@ -537,7 +537,7 @@ export async function POST(request: Request) {
 
     const moduleName = updateTargetMod
       ? rawName || updateTargetMod.name
-      : rawName || file.name.replace(/\.xlsx$/i, "").replace(/[_-]+/g, " ").trim();
+      : rawName || file.name.replace(/\.(xlsx|xls|xlsm)$/i, "").replace(/[_-]+/g, " ").trim();
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const parsed = await ExcelEngine.parseUploadedExcelModule(buffer, {
@@ -700,8 +700,8 @@ export async function POST(request: Request) {
       );
 
       // When replacing/updating a module workbook with syncReplaceRows, replace old portal rows
-      // cleanly before inserting the new sheet rows so dashboards reflect exact updated Excel data as-it-is.
-      if (isIntentionalReplace && syncReplaceRows && validation.isValid) {
+      // cleanly before inserting the new sheet rows so dashboards reflect updated Excel data cleanly.
+      if (isIntentionalReplace && syncReplaceRows) {
         const allModuleCatIds = Array.from(
           new Set([...oldModCategories.map((c) => c.id), ...parsed.categories.map((c) => c.id)])
         );
