@@ -24,10 +24,7 @@ import {
   useChartTokens,
 } from "@/components/ui/nirf-ui";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
-import {
-  TemplateUpdateModal,
-  type TemplateUpdateTarget,
-} from "@/components/ui/template-update-modal";
+import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import {
   SafeExcelEvaluator,
   formatFormulaDisplayValue,
@@ -41,6 +38,11 @@ import {
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
   { ssr: false, loading: () => <NirfSkeleton className="h-60 w-full rounded-[var(--r-md)]" /> }
+);
+
+const TemplateUpdateModal = dynamic(
+  () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
+  { ssr: false }
 );
 
 interface CategoryWorkspaceProps {

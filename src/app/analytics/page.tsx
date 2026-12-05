@@ -20,12 +20,16 @@ import {
 } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
-import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
   { ssr: false, loading: () => <NirfSkeleton className="h-72 w-full rounded-xl" /> }
+);
+
+const LiveFormulaPanel = dynamic(
+  () => import("@/components/ui/live-formula-panel").then((m) => m.LiveFormulaPanel),
+  { ssr: false, loading: () => <NirfSkeleton className="h-32 w-full rounded-xl" /> }
 );
 
 export default function AnalyticsPage() {

@@ -2,14 +2,17 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
-import {
-  TemplateUpdateModal,
-  type TemplateUpdateTarget,
-} from "@/components/ui/template-update-modal";
+import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+
+const TemplateUpdateModal = dynamic(
+  () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
+  { ssr: false }
+);
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 import {
   buildRecordCountByCategoryMap,

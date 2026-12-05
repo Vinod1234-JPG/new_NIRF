@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { AuthService } from "@/features/authentication/auth-service";
+import { sameOrigin } from "@/features/portal/server";
 import { ProvisioningService, ProvisionUserRequest } from "@/features/authentication/provisioning-service";
 import {
   getDashboardPathForRole,
@@ -238,6 +239,36 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
       expect(sanitizeNextRedirectPath("/super-admin", "dean")).toBeNull();
       expect(sanitizeNextRedirectPath("/analytics?cycle=2026", "dean")).toBe("/analytics?cycle=2026");
       expect(sanitizeNextRedirectPath("/workbooks/TLR", "coordinator")).toBe("/workbooks/TLR");
+    });
+
+    it("sameOrigin blocks cross-site Sec-Fetch-Site and mismatched Origins while allowing proxy host matches", () => {
+      const sameOriginReq = new Request("https://new-nirf.vercel.app/api/portal", {
+        method: "POST",
+        headers: { origin: "https://new-nirf.vercel.app", "sec-fetch-site": "same-origin" },
+      });
+      expect(sameOrigin(sameOriginReq)).toBe(true);
+
+      const crossFetchReq = new Request("https://new-nirf.vercel.app/api/portal", {
+        method: "POST",
+        headers: { "sec-fetch-site": "cross-site" },
+      });
+      expect(sameOrigin(crossFetchReq)).toBe(false);
+
+      const badOriginReq = new Request("https://new-nirf.vercel.app/api/portal", {
+        method: "POST",
+        headers: { origin: "https://evil.example" },
+      });
+      expect(sameOrigin(badOriginReq)).toBe(false);
+
+      const forwardedProxyReq = new Request("http://127.0.0.1:3000/api/portal", {
+        method: "POST",
+        headers: {
+          origin: "https://new-nirf.vercel.app",
+          "x-forwarded-host": "new-nirf.vercel.app",
+          "x-forwarded-proto": "https",
+        },
+      });
+      expect(sameOrigin(forwardedProxyReq)).toBe(true);
     });
   });
 });

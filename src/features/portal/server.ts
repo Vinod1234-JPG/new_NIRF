@@ -84,6 +84,18 @@ export async function identity() {
 }
 
 export function sameOrigin(request: Request) {
+  const secFetchSite = request.headers.get("sec-fetch-site");
+  if (secFetchSite === "cross-site") {
+    return false;
+  }
   const origin = request.headers.get("origin");
-  return !origin || origin === new URL(request.url).origin;
+  if (!origin) return true;
+  const urlOrigin = new URL(request.url).origin;
+  if (origin === urlOrigin) return true;
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost && origin === `${forwardedProto}://${forwardedHost}`) {
+    return true;
+  }
+  return false;
 }

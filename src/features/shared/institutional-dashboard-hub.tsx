@@ -31,11 +31,7 @@ import {
   UpdateStatusLegend,
   updateSurfaceClass,
 } from "@/components/ui/update-status-badge";
-import {
-  TemplateUpdateModal,
-  type TemplateUpdateTarget,
-} from "@/components/ui/template-update-modal";
-import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 import {
   parseUploadJsonResponse,
@@ -46,6 +42,16 @@ import {
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
   { ssr: false, loading: () => <NirfSkeleton className="h-64 w-full rounded-[var(--r-md)]" /> }
+);
+
+const TemplateUpdateModal = dynamic(
+  () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
+  { ssr: false }
+);
+
+const LiveFormulaPanel = dynamic(
+  () => import("@/components/ui/live-formula-panel").then((m) => m.LiveFormulaPanel),
+  { ssr: false, loading: () => <NirfSkeleton className="h-32 w-full rounded-[var(--r-md)]" /> }
 );
 
 interface InstitutionalDashboardProps {

@@ -136,6 +136,7 @@ async function fetchAuditRows(params: {
   page: number;
   cycle: string | null;
   department: string | null;
+  includeCount?: boolean;
 }): Promise<{
   data: Array<{
     id: number;
@@ -151,12 +152,12 @@ async function fetchAuditRows(params: {
   total: number | null;
   error: boolean;
 }> {
-  const { client, page, cycle, department } = params;
+  const { client, page, cycle, department, includeCount = false } = params;
   let query = client
     .from("nirf_audit")
     .select(
       "id,actor_id,actor_role,department_id,category_id,record_id,action,created_at,revision",
-      { count: "exact" }
+      includeCount ? { count: "exact" } : undefined
     );
   if (department) query = query.eq("department_id", department);
   const result = await query
@@ -684,6 +685,7 @@ export async function GET(request: Request) {
       if (!(await isCategoryAllocatedToMembership(client, resolvedCategory, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
+      const effectiveDept = membership.department_id || department;
       const page = Math.max(
         0,
         Math.min(10000, Number(url.searchParams.get("page")) || 0)
@@ -697,13 +699,15 @@ export async function GET(request: Request) {
         (from, to) => {
           let query = client
             .from("nirf_records")
-            .select("*")
+            .select(
+              "id,category_id,cycle_id,department_id,values,revision,updated_at,source_row,created_at"
+            )
             .eq("category_id", category);
           query = isArchived
             ? query.not("deleted_at", "is", null)
             : query.is("deleted_at", null);
           if (cycle) query = query.eq("cycle_id", cycle);
-          if (department) query = query.eq("department_id", department);
+          if (effectiveDept) query = query.eq("department_id", effectiveDept);
           if (search) {
             query = query.ilike(
               "values::text",
@@ -733,16 +737,26 @@ export async function GET(request: Request) {
       }>;
       const sortedRows = sortRecordsSequentially(rawRows, resolvedCategory.fields);
       const pageRows = sortedRows.slice(page * pageSize, page * pageSize + pageSize);
-      return NextResponse.json({
-        data: pageRows,
-        total: sortedRows.length,
-        pageSize,
-      });
+      return NextResponse.json(
+        {
+          data: pageRows,
+          total: sortedRows.length,
+          pageSize,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     if (action === "audit") {
       const page = Math.max(0, Number(url.searchParams.get("page")) || 0);
-      const auditRes = await fetchAuditRows({ client, page, cycle, department });
+      const effectiveDept = membership.department_id || department;
+      const auditRes = await fetchAuditRows({
+        client,
+        page,
+        cycle,
+        department: effectiveDept,
+        includeCount: true,
+      });
       return auditRes.error
         ? fail("Activity could not be loaded.", 503)
         : NextResponse.json({ data: auditRes.data, total: auditRes.total });
@@ -752,7 +766,13 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return fail("Developer cannot inspect institutional evidence.", 403);
       }
-      const evRes = await fetchEvidenceRows({ client, membership, cycle, department });
+      const effectiveDept = membership.department_id || department;
+      const evRes = await fetchEvidenceRows({
+        client,
+        membership,
+        cycle,
+        department: effectiveDept,
+      });
       return evRes.error
         ? fail("Supporting evidence could not be loaded.", 503)
         : NextResponse.json({ data: evRes.data });
@@ -772,14 +792,8 @@ export async function GET(request: Request) {
       if (membership.role !== "developer") {
         return fail("Developer access required.", 403);
       }
-      const result = await client
-        .from("nirf_config")
-        .select("*")
-        .order("id", { ascending: false })
-        .limit(50);
-      return result.error
-        ? fail("Configuration history unavailable.", 503)
-        : NextResponse.json({ data: result.data });
+      const rows = await loadBrandingConfigRows(client, 50);
+      return NextResponse.json({ data: rows });
     }
 
     if (action === "distribution") {
@@ -791,6 +805,7 @@ export async function GET(request: Request) {
       if (category && !(await isCategoryAllocatedToMembership(client, category, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
+      const effectiveDept = membership.department_id || department;
       const field = url.searchParams.get("field") || "";
       if (
         !category ||
@@ -806,7 +821,7 @@ export async function GET(request: Request) {
       const result = await client.rpc("nirf_distribution", {
         p_category: category.id,
         p_cycle: cycle,
-        p_department: department,
+        p_department: effectiveDept,
         p_field: field,
       });
       if (!result.error && Array.isArray(result.data)) {
@@ -823,7 +838,7 @@ export async function GET(request: Request) {
           .order("id", { ascending: true })
           .range(from, to);
         if (cycle) q = q.eq("cycle_id", cycle);
-        if (department) q = q.eq("department_id", department);
+        if (effectiveDept) q = q.eq("department_id", effectiveDept);
         return q;
       }, 50000);
       if (fallbackRes.error) {
