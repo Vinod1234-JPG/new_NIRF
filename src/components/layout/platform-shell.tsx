@@ -7,6 +7,11 @@ import { usePathname } from "next/navigation";
 import { WifiOff, RefreshCw } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
 import {
+  isRolePermittedForPath,
+  matchProtectedRoute,
+  normalizeUserRole,
+} from "@/lib/rbac";
+import {
   MAX_EXCEL_MODULES,
   formatModuleDisplayName,
   groupModulesByDepartment,
@@ -96,6 +101,38 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
   const role = member?.role;
   const isDeveloperLoginGate = pathname === "/developer" && role !== "developer";
+  const matchedProtectedRule = useMemo(
+    () =>
+      !isAuthPage && pathname !== "/unauthorized"
+        ? matchProtectedRoute(pathname)
+        : null,
+    [isAuthPage, pathname]
+  );
+  const normalizedRole = normalizeUserRole(role);
+  const isUnauthenticatedProtectedRoute =
+    Boolean(matchedProtectedRule) &&
+    sessionStatus === "unauthenticated" &&
+    !isDeveloperLoginGate;
+  const isUnauthorizedRoleRoute =
+    Boolean(matchedProtectedRule) &&
+    sessionStatus === "authenticated" &&
+    Boolean(normalizedRole) &&
+    !isDeveloperLoginGate &&
+    !isRolePermittedForPath(normalizedRole!, pathname);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (isUnauthenticatedProtectedRoute && matchedProtectedRule) {
+      const target = `${window.location.pathname}${window.location.search}`;
+      window.location.replace(
+        `${matchedProtectedRule.login}?next=${encodeURIComponent(target)}`
+      );
+      return;
+    }
+    if (isUnauthorizedRoleRoute) {
+      window.location.replace("/unauthorized");
+    }
+  }, [isUnauthenticatedProtectedRoute, isUnauthorizedRoleRoute, matchedProtectedRule]);
 
   const activeWorkbookCode = useMemo(() => {
     if (pathname.startsWith("/workbooks/")) {
@@ -183,7 +220,13 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (sessionStatus === "loading" && !isAuthPage && pathname !== "/unauthorized") {
+  if (
+    (sessionStatus === "loading" ||
+      isUnauthenticatedProtectedRoute ||
+      isUnauthorizedRoleRoute) &&
+    !isAuthPage &&
+    pathname !== "/unauthorized"
+  ) {
     return (
       <PortalLoadingScreen
         institutionName={branding.institutionName}

@@ -93,11 +93,20 @@ export function CategoryModuleWorkspace({
     if (queryCat) return queryCat;
     return "";
   });
+  const lastAppliedQueryCatRef = React.useRef<string | null>(null);
 
   useEffect(() => {
-    if (queryCat && categoryById(queryCat)?.module === effectiveModuleCode) {
-      setActiveCategoryId(queryCat);
-    } else if (
+    if (queryCat && queryCat !== lastAppliedQueryCatRef.current) {
+      if (categoryById(queryCat)?.module === effectiveModuleCode) {
+        lastAppliedQueryCatRef.current = queryCat;
+        setActiveCategoryId(queryCat);
+        return;
+      }
+    }
+    if (!queryCat) {
+      lastAppliedQueryCatRef.current = null;
+    }
+    if (
       moduleCategories.length > 0 &&
       !moduleCategories.some((c) => c.id === activeCategoryId)
     ) {
@@ -188,15 +197,17 @@ export function CategoryModuleWorkspace({
   const recordsAbortRef = React.useRef<AbortController | null>(null);
   const metaAbortRef = React.useRef<AbortController | null>(null);
 
+  const activeCategoryFieldKeySig = activeCategory?.fields.map((f) => f.key).join(",") || "";
+  const activeCategoryIdKey = activeCategory?.id || "";
+
   useEffect(() => {
-    if (!activeCategory) return;
-    const cols = activeCategory.fields.map((f) => f.key);
-    setVisibleKeys(cols);
+    if (!activeCategoryIdKey) return;
+    setVisibleKeys(activeCategoryFieldKeySig ? activeCategoryFieldKeySig.split(",") : []);
     setPage(0);
     setSearchQuery("");
     setDetailRecord(null);
     setRenderLimit(80);
-  }, [activeCategory?.id, activeCategory]);
+  }, [activeCategoryIdKey, activeCategoryFieldKeySig]);
 
   const role = member?.role;
   const isDean = role === "dean";
@@ -442,14 +453,17 @@ export function CategoryModuleWorkspace({
   }, [loadModuleMetaAndEval, loadCategoryRecords]);
 
   useEffect(() => {
-    setFormCycleId(activeCycleId || cycles[0]?.id || "");
+    setFormCycleId((prev) => activeCycleId || prev || cycles[0]?.id || "");
+  }, [activeCycleId, cycles]);
+
+  useEffect(() => {
     setRecords([]);
     setTotalRecords(0);
     setModuleEval(null);
     setDistribution([]);
     setPage(0);
     setRenderLimit(80);
-  }, [activeCycleId, activeDepartmentId, cycles]);
+  }, [activeCycleId, activeDepartmentId]);
 
   useEffect(() => {
     void loadModuleMetaAndEval();

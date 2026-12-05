@@ -51,81 +51,121 @@ async function fetchOverviewRows(params: {
   const { client, membership, customSnapshot, assignedIds, cycle, department } = params;
   if (membership.role === "developer") return { data: [], error: false };
 
-  const rpcRes = await client.rpc("nirf_overview", {
-    p_cycle: cycle,
-    p_department: department,
-  });
-
-  let overviewRows: Array<{
-    category_id: string;
-    department_id: string | null;
-    records: number;
-    last_updated: string;
-  }> = [];
-
-  if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length < 1000) {
-    overviewRows = rpcRes.data as typeof overviewRows;
-  } else {
-    const recAggRes = await fetchAllRecordsPaginated<{
-      category_id: string;
-      department_id: string | null;
-      updated_at: string;
-    }>((from, to) => {
-      let q = client
-        .from("nirf_records")
-        .select("category_id,department_id,updated_at")
-        .is("deleted_at", null)
-        .range(from, to);
-      if (cycle) q = q.eq("cycle_id", cycle);
-      if (department) q = q.eq("department_id", department);
-      return q;
-    }, 50000);
-    if (recAggRes.error) {
-      return { data: [], error: true };
-    }
-    const groupedMap = new Map<
-      string,
-      { category_id: string; department_id: string | null; records: number; last_updated: string }
-    >();
-    for (const r of recAggRes.data || []) {
-      const key = `${r.category_id}::${r.department_id || "INST"}`;
-      const cur = groupedMap.get(key);
-      if (cur) {
-        cur.records += 1;
-        if (r.updated_at && r.updated_at > cur.last_updated) {
-          cur.last_updated = r.updated_at;
-        }
-      } else {
-        groupedMap.set(key, {
-          category_id: r.category_id,
-          department_id: r.department_id || null,
-          records: 1,
-          last_updated: r.updated_at || "",
-        });
-      }
-    }
-    overviewRows = Array.from(groupedMap.values());
+  const isDeptScopedRole =
+    membership.role === "department_admin" || membership.role === "coordinator";
+  if (isDeptScopedRole && !membership.department_id) {
+    return { data: [], error: false };
+  }
+  if (membership.role === "coordinator" && (!assignedIds || assignedIds.length === 0)) {
+    return { data: [], error: false };
   }
 
+  const effectiveDept = isDeptScopedRole ? membership.department_id : department;
   const scopedSnapshot = filterSnapshotForMembership(
     customSnapshot,
     membership,
     assignedIds
   );
   const adminDeptScoped =
-    (membership.role === "super_admin" || membership.role === "dean") && department
+    (membership.role === "super_admin" || membership.role === "dean") && effectiveDept
       ? filterModulesAndCategoriesForDepartment(
           scopedSnapshot.modules,
           scopedSnapshot.categories,
-          department
+          effectiveDept
         )
       : scopedSnapshot;
+
+  if (adminDeptScoped.categories.length === 0) {
+    return { data: [], error: false };
+  }
+
+  // After verifying membership, department lock, and assigned categories server-side,
+  // use service-role reader (when available) so nirf_overview avoids redundant per-row RLS
+  // nirf_access() checks that hit Postgres 8s statement_timeout for HODs/Coordinators.
+  const queryClient = getAdminSupabaseClient() || client;
+
+  type OverviewRow = {
+    category_id: string;
+    department_id: string | null;
+    records: number;
+    last_updated: string;
+  };
+
+  let overviewRows: OverviewRow[] = [];
+  const rpcPaginated = await fetchAllRecordsPaginated<OverviewRow>(
+    (from, to) =>
+      queryClient
+        .rpc("nirf_overview", {
+          p_cycle: cycle,
+          p_department: effectiveDept,
+        })
+        .range(from, to),
+    10000
+  );
+
+  if (!rpcPaginated.error) {
+    overviewRows = rpcPaginated.data;
+  } else {
+    const allowedCatIds = Array.from(
+      new Set(adminDeptScoped.categories.map((c) => c.id))
+    );
+    const catChunks: string[][] = [];
+    for (let i = 0; i < allowedCatIds.length; i += 60) {
+      catChunks.push(allowedCatIds.slice(i, i + 60));
+    }
+
+    const chunkResults = await Promise.all(
+      catChunks.map((catChunk) =>
+        fetchAllRecordsPaginated<{
+          category_id: string;
+          department_id: string | null;
+          updated_at: string;
+        }>((from, to) => {
+          let q = queryClient
+            .from("nirf_records")
+            .select("category_id,department_id,updated_at")
+            .in("category_id", catChunk)
+            .is("deleted_at", null)
+            .order("id", { ascending: true })
+            .range(from, to);
+          if (cycle) q = q.eq("cycle_id", cycle);
+          if (effectiveDept) q = q.eq("department_id", effectiveDept);
+          return q;
+        }, 50000)
+      )
+    );
+
+    if (chunkResults.some((r) => r.error)) {
+      return { data: [], error: true };
+    }
+    const groupedMap = new Map<string, OverviewRow>();
+    for (const chunkRes of chunkResults) {
+      for (const r of chunkRes.data || []) {
+        const key = `${r.category_id}::${r.department_id || "INST"}`;
+        const cur = groupedMap.get(key);
+        if (cur) {
+          cur.records += 1;
+          if (r.updated_at && r.updated_at > cur.last_updated) {
+            cur.last_updated = r.updated_at;
+          }
+        } else {
+          groupedMap.set(key, {
+            category_id: r.category_id,
+            department_id: r.department_id || null,
+            records: 1,
+            last_updated: r.updated_at || "",
+          });
+        }
+      }
+    }
+    overviewRows = Array.from(groupedMap.values());
+  }
 
   return {
     data: filterOverviewByVisibleCategories(
       overviewRows,
       adminDeptScoped.categories,
-      department
+      effectiveDept
     ),
     error: false,
   };
@@ -182,7 +222,8 @@ async function fetchAuditRows(params: {
       new Set(rows.map((r) => r.record_id).filter((id): id is string => Boolean(id)))
     );
     if (recIds.length > 0) {
-      const { data: recCycles } = await client
+      const cycleReader = getAdminSupabaseClient() || client;
+      const { data: recCycles } = await cycleReader
         .from("nirf_records")
         .select("id,cycle_id")
         .in("id", recIds);
@@ -240,9 +281,19 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
   if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
     return { data: [], error: false };
   }
-  const reader =
-    membership.role === "dean" ? getAdminSupabaseClient() || client : client;
-  const result = await reader
+  const adminClient = getAdminSupabaseClient();
+  if (adminClient) {
+    let query = adminClient.from("nirf_memberships").select("*").order("full_name");
+    if (membership.role === "department_admin") {
+      if (!membership.department_id) return { data: [], error: false };
+      query = query.eq("department_id", membership.department_id);
+    }
+    const result = await query;
+    return result.error
+      ? { data: [], error: true }
+      : { data: result.data || [], error: false };
+  }
+  const result = await client
     .from("nirf_memberships")
     .select("*")
     .order("full_name");
@@ -553,6 +604,11 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return NextResponse.json({ reports: [] });
       }
+      const isDeptScopedRole =
+        membership.role === "department_admin" || membership.role === "coordinator";
+      if (isDeptScopedRole && !membership.department_id) {
+        return NextResponse.json(action === "module_eval" ? { report: null } : { reports: [] });
+      }
       const targetModuleCode = (url.searchParams.get("module") || "").trim().toUpperCase();
       const [customSnapshot, assignRes] = await Promise.all([
         loadCustomModulesSnapshot(client),
@@ -567,15 +623,15 @@ export async function GET(request: Request) {
         membership.role === "coordinator"
           ? (assignRes.data || []).map((a) => a.category_id)
           : undefined;
+      if (membership.role === "coordinator" && (!assignedIds || assignedIds.length === 0)) {
+        return NextResponse.json(action === "module_eval" ? { report: null } : { reports: [] });
+      }
       const scopedSnapshot = filterSnapshotForMembership(
         customSnapshot,
         membership,
         assignedIds
       );
-      const effectiveDept =
-        membership.role === "department_admin" || membership.role === "coordinator"
-          ? membership.department_id
-          : department;
+      const effectiveDept = isDeptScopedRole ? membership.department_id : department;
       const adminDeptScoped =
         (membership.role === "super_admin" || membership.role === "dean") && effectiveDept
           ? filterModulesAndCategoriesForDepartment(
@@ -593,10 +649,13 @@ export async function GET(request: Request) {
         .filter(
           (c) =>
             c.view !== "guidance" &&
+            (!isDeptScopedRole ||
+              c.scope === "verified-department-and-category-assignment") &&
             targetModules.some((m) => m.code === c.module)
         )
         .map((c) => c.id);
 
+      const queryClient = getAdminSupabaseClient() || client;
       const recordsByCat: Record<string, Array<Record<string, string | number>>> = {};
       if (targetCatIds.length > 0) {
         const chunks: string[][] = [];
@@ -608,7 +667,7 @@ export async function GET(request: Request) {
           chunks.map((catChunk) =>
             fetchAllRecordsPaginated(
               (from, to) => {
-                let recQuery = client
+                let recQuery = queryClient
                   .from("nirf_records")
                   .select("id,category_id,values,source_row,created_at")
                   .in("category_id", catChunk)
@@ -679,25 +738,37 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return fail("Developer has no default access to institutional records.", 403);
       }
+      const isDeptScopedRole =
+        membership.role === "department_admin" || membership.role === "coordinator";
+      if (isDeptScopedRole && !membership.department_id) {
+        return fail("Your account is missing an owning department assignment.", 403);
+      }
       const category = url.searchParams.get("category") || "";
       const resolvedCategory = await resolveCategoryMetadata(client, category);
       if (!resolvedCategory) return fail("Unknown category", 404);
       if (!(await isCategoryAllocatedToMembership(client, resolvedCategory, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
-      const effectiveDept = membership.department_id || department;
+      if (
+        isDeptScopedRole &&
+        resolvedCategory.scope !== "verified-department-and-category-assignment"
+      ) {
+        return fail("This worksheet is restricted to institutional oversight.", 403);
+      }
+      const effectiveDept = isDeptScopedRole ? membership.department_id : department;
       const page = Math.max(
         0,
         Math.min(10000, Number(url.searchParams.get("page")) || 0)
       );
       const rawPageSize = Number(url.searchParams.get("pageSize")) || 100;
       const pageSize = Math.max(20, Math.min(2000, rawPageSize));
-      const search = (url.searchParams.get("search") || "").slice(0, 120);
+      const search = (url.searchParams.get("search") || "").trim().slice(0, 120).toLowerCase();
       const isArchived = url.searchParams.get("archived") === "true";
 
+      const queryClient = getAdminSupabaseClient() || client;
       const result = await fetchAllRecordsPaginated(
         (from, to) => {
-          let query = client
+          let query = queryClient
             .from("nirf_records")
             .select(
               "id,category_id,cycle_id,department_id,values,revision,updated_at,source_row,created_at"
@@ -708,12 +779,6 @@ export async function GET(request: Request) {
             : query.is("deleted_at", null);
           if (cycle) query = query.eq("cycle_id", cycle);
           if (effectiveDept) query = query.eq("department_id", effectiveDept);
-          if (search) {
-            query = query.ilike(
-              "values::text",
-              "%" + search.replace(/[%_]/g, "") + "%"
-            );
-          }
           return query
             .order("created_at", { ascending: true })
             .order("id", { ascending: true })
@@ -724,7 +789,7 @@ export async function GET(request: Request) {
       if (result.error) {
         return fail("Records could not be loaded.", 503);
       }
-      const rawRows = (result.data || []) as Array<{
+      let rawRows = (result.data || []) as Array<{
         id: string;
         category_id: string;
         cycle_id: string;
@@ -735,6 +800,13 @@ export async function GET(request: Request) {
         source_row: number | null;
         created_at?: string;
       }>;
+      if (search) {
+        rawRows = rawRows.filter((row) =>
+          Object.values(row.values || {}).some((val) =>
+            String(val ?? "").toLowerCase().includes(search)
+          )
+        );
+      }
       const sortedRows = sortRecordsSequentially(rawRows, resolvedCategory.fields);
       const pageRows = sortedRows.slice(page * pageSize, page * pageSize + pageSize);
       return NextResponse.json(
@@ -800,12 +872,24 @@ export async function GET(request: Request) {
       if (membership.role === "developer") {
         return fail("Developer cannot query record distributions.", 403);
       }
+      const isDeptScopedRole =
+        membership.role === "department_admin" || membership.role === "coordinator";
+      if (isDeptScopedRole && !membership.department_id) {
+        return fail("Your account is missing an owning department assignment.", 403);
+      }
       const categoryId = url.searchParams.get("category") || "";
       const category = await resolveCategoryMetadata(client, categoryId);
       if (category && !(await isCategoryAllocatedToMembership(client, category, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
-      const effectiveDept = membership.department_id || department;
+      if (
+        category &&
+        isDeptScopedRole &&
+        category.scope !== "verified-department-and-category-assignment"
+      ) {
+        return fail("This worksheet is restricted to institutional oversight.", 403);
+      }
+      const effectiveDept = isDeptScopedRole ? membership.department_id : department;
       const field = url.searchParams.get("field") || "";
       if (
         !category ||
@@ -818,7 +902,8 @@ export async function GET(request: Request) {
       ) {
         return fail("This field cannot be used as a distribution.");
       }
-      const result = await client.rpc("nirf_distribution", {
+      const queryClient = getAdminSupabaseClient() || client;
+      const result = await queryClient.rpc("nirf_distribution", {
         p_category: category.id,
         p_cycle: cycle,
         p_department: effectiveDept,
@@ -830,7 +915,7 @@ export async function GET(request: Request) {
       const fallbackRes = await fetchAllRecordsPaginated<{
         values: Record<string, unknown>;
       }>((from, to) => {
-        let q = client
+        let q = queryClient
           .from("nirf_records")
           .select("values")
           .eq("category_id", category.id)

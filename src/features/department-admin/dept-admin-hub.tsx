@@ -465,7 +465,7 @@ export function DepartmentAdminHub() {
               <tbody>
                 {deptCoordinators.map((c) => {
                   const userAssignments = assignments.filter(
-                    (a) => a.user_id === c.user_id
+                    (a) => a.user_id === c.user_id && Boolean(categoryMap.get(a.category_id))
                   );
                   const coordStatus = getCoordinatorUpdateStatus(
                     userAssignments.map((a) => a.category_id),

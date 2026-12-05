@@ -117,7 +117,7 @@ export async function loadCustomModulesSnapshot(
   client: SupabaseClient,
   options?: { maxAgeMs?: number }
 ): Promise<{ modules: PortalModule[]; categories: Category[]; configId?: number | null }> {
-  const maxAgeMs = options?.maxAgeMs ?? 10_000;
+  const maxAgeMs = options?.maxAgeMs ?? 2_000;
   const now = Date.now();
 
   if (cachedCustomModulesSnapshot && maxAgeMs > 0 && now - cachedCustomModulesSnapshot.checkedAt < maxAgeMs) {
@@ -284,22 +284,22 @@ export async function isCategoryAllocatedToMembership(
   category: Category,
   membership: { user_id?: string; role: string; department_id: string | null }
 ): Promise<boolean> {
-  if (
-    (membership.role !== "department_admin" && membership.role !== "coordinator") ||
-    !membership.department_id
-  ) {
-    return true;
-  }
-  const snapshot = await loadCustomModulesSnapshot(client);
-  const mod = snapshot.modules.find((m) => m.code === category.module);
-  if (mod && !isModuleVisibleToDepartment(mod, membership.department_id)) {
-    return false;
-  }
-  if (membership.role === "coordinator") {
-    if (category.scope !== "verified-department-and-category-assignment") {
+  if (membership.role === "department_admin" || membership.role === "coordinator") {
+    if (!membership.department_id) {
       return false;
     }
-    if (membership.user_id) {
+    const snapshot = await loadCustomModulesSnapshot(client);
+    const mod = snapshot.modules.find((m) => m.code === category.module);
+    if (mod && !isModuleVisibleToDepartment(mod, membership.department_id)) {
+      return false;
+    }
+    if (membership.role === "coordinator") {
+      if (category.scope !== "verified-department-and-category-assignment") {
+        return false;
+      }
+      if (!membership.user_id) {
+        return false;
+      }
       const { data } = await client
         .from("nirf_assignments")
         .select("category_id")

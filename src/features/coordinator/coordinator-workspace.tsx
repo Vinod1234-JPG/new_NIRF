@@ -21,12 +21,14 @@ export function CoordinatorWorkspace() {
     sessionStatus,
     backendConfigured,
     member,
+    members,
     departments,
     cycles,
     activeCycleId,
     overview,
     assignments,
     auditLogs,
+    modules,
     categories,
     categoryById,
     totalCommittedRecords,
@@ -37,20 +39,61 @@ export function CoordinatorWorkspace() {
   const isAuthorizedCoord =
     sessionStatus === "authenticated" &&
     (member?.role === "coordinator" || member?.role === "department_admin");
+  const isHodPreview =
+    sessionStatus === "authenticated" && member?.role === "department_admin";
+
+  const deptCoordinators = useMemo(
+    () =>
+      members.filter(
+        (m) =>
+          m.role === "coordinator" &&
+          (!member?.department_id || m.department_id === member.department_id)
+      ),
+    [members, member?.department_id]
+  );
+  const [inspectCoordinatorId, setInspectCoordinatorId] = useState<string>("__ALL__");
 
   const dept = departments.find((d) => d.id === member?.department_id);
   const activeCycleName = cycles.find((c) => c.id === activeCycleId)?.name;
-  const myAssignedIds = assignments
-    .filter((a) => a.user_id === member?.user_id)
-    .map((a) => a.category_id);
+
+  const targetUserId = isHodPreview
+    ? inspectCoordinatorId !== "__ALL__"
+      ? inspectCoordinatorId
+      : null
+    : member?.user_id || null;
+
+  const myAssignedIds = useMemo(
+    () =>
+      targetUserId
+        ? assignments
+            .filter((a) => a.user_id === targetUserId)
+            .map((a) => a.category_id)
+        : [],
+    [assignments, targetUserId]
+  );
 
   const [catSearch, setCatSearch] = useState("");
-  const visibleCategories =
-    member?.role === "department_admin"
-      ? categories.filter(
-          (c) => c.scope === "verified-department-and-category-assignment"
-        )
-      : categories.filter((c) => myAssignedIds.includes(c.id));
+  const visibleCategories = useMemo(() => {
+    if (isHodPreview && inspectCoordinatorId === "__ALL__") {
+      return categories.filter(
+        (c) =>
+          c.scope === "verified-department-and-category-assignment" &&
+          isWritableWorksheetCategory(c)
+      );
+    }
+    const assignedSet = new Set(myAssignedIds);
+    return categories.filter(
+      (c) =>
+        c.scope === "verified-department-and-category-assignment" &&
+        isWritableWorksheetCategory(c) &&
+        assignedSet.has(c.id)
+    );
+  }, [categories, isHodPreview, inspectCoordinatorId, myAssignedIds]);
+
+  const visibleModulesSummary = useMemo(() => {
+    const activeCodes = new Set(visibleCategories.map((c) => c.module));
+    return modules.filter((m) => activeCodes.has(m.code));
+  }, [modules, visibleCategories]);
 
   const countsByCategory = useMemo(
     () => buildRecordCountByCategoryMap(overview, member?.department_id),
@@ -68,6 +111,22 @@ export function CoordinatorWorkspace() {
         countsByCategory
       ),
     [visibleCategories, categoryMap, countsByCategory]
+  );
+  const scopedAssignedRecordCount = useMemo(
+    () =>
+      isHodPreview && inspectCoordinatorId !== "__ALL__"
+        ? visibleCategories.reduce(
+            (sum, cat) => sum + (countsByCategory.get(cat.id) || 0),
+            0
+          )
+        : totalCommittedRecords,
+    [
+      isHodPreview,
+      inspectCoordinatorId,
+      visibleCategories,
+      countsByCategory,
+      totalCommittedRecords,
+    ]
   );
 
   return (
@@ -172,7 +231,7 @@ export function CoordinatorWorkspace() {
             </span>
           </div>
           <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
-            {isAuthorizedCoord ? totalCommittedRecords.toLocaleString() : "—"}
+            {isAuthorizedCoord ? scopedAssignedRecordCount.toLocaleString() : "—"}
           </div>
           <p className="text-xs text-text-muted">
             Shared department database records
@@ -203,7 +262,11 @@ export function CoordinatorWorkspace() {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-display text-lg font-semibold text-text-primary">
-                Your Assigned Source Categories ({visibleCategories.length})
+                {isHodPreview
+                  ? inspectCoordinatorId === "__ALL__"
+                    ? `Department Source Categories (${visibleCategories.length})`
+                    : `Coordinator Assigned Categories (${visibleCategories.length})`
+                  : `Your Assigned Source Categories (${visibleCategories.length})`}
               </h2>
               {isAuthorizedCoord && visibleCategories.length > 0 && (
                 <UpdateStatusBadge
@@ -218,17 +281,59 @@ export function CoordinatorWorkspace() {
             </p>
             <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
-          {visibleCategories.length > 6 && (
-            <input
-              type="search"
-              value={catSearch}
-              onChange={(e) => setCatSearch(e.target.value)}
-              placeholder={`Filter ${visibleCategories.length} categories...`}
-              aria-label="Filter assigned categories"
-              className="nirf-input min-h-[36px] text-xs sm:w-64"
-            />
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isHodPreview && deptCoordinators.length > 0 && (
+              <select
+                value={inspectCoordinatorId}
+                onChange={(e) => setInspectCoordinatorId(e.target.value)}
+                aria-label="Inspect coordinator assignments"
+                className="nirf-input min-h-[36px] text-xs sm:w-56"
+              >
+                <option value="__ALL__">
+                  All Department Sheets ({categories.filter((c) => c.scope === "verified-department-and-category-assignment" && isWritableWorksheetCategory(c)).length})
+                </option>
+                {deptCoordinators.map((coord) => {
+                  const count = assignments.filter(
+                    (a) => a.user_id === coord.user_id && Boolean(categoryMap.get(a.category_id))
+                  ).length;
+                  return (
+                    <option key={coord.user_id} value={coord.user_id}>
+                      {coord.full_name} ({count} sheets)
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+            {visibleCategories.length > 6 && (
+              <input
+                type="search"
+                value={catSearch}
+                onChange={(e) => setCatSearch(e.target.value)}
+                placeholder={`Filter ${visibleCategories.length} categories...`}
+                aria-label="Filter assigned categories"
+                className="nirf-input min-h-[36px] text-xs sm:w-64"
+              />
+            )}
+          </div>
         </div>
+
+        {isAuthorizedCoord && visibleModulesSummary.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 pb-2 border-b border-border">
+            <span className="text-xs font-bold text-text-muted">
+              Assigned Excel Modules ({visibleModulesSummary.length}):
+            </span>
+            {visibleModulesSummary.map((m) => (
+              <Link
+                key={m.code}
+                href={`/workbooks/${encodeURIComponent(m.code)}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-panel-2 border border-border text-accent-text hover:border-border-strong transition-colors"
+                title={m.name}
+              >
+                <span>{m.code}</span>
+              </Link>
+            ))}
+          </div>
+        )}
 
         {!isAuthorizedCoord ? (
           <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
