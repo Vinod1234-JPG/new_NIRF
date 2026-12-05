@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { identity } from "@/features/portal/server";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,15 @@ function loadRegistry(): {
 
 export async function GET(request: Request) {
   try {
+    // The registry is derived from the confidential source workbooks: signed-in members only.
+    const { membership, backendConfigured, error } = await identity();
+    if (!membership) {
+      return NextResponse.json(
+        { error: error || "Sign in required" },
+        { status: backendConfigured ? 401 : 503 }
+      );
+    }
+
     const clientIp =
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       request.headers.get("x-real-ip") ||

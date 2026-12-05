@@ -10,6 +10,7 @@ import {
   sanitizeNextRedirectPath,
 } from "@/lib/rbac";
 import { UserProfile } from "@/types/auth";
+import { canWrite, recordSchema } from "@/features/portal/model";
 
 describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () => {
   const mockDeveloper: UserProfile = {
@@ -111,8 +112,8 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
   });
 
   describe("2. User Provisioning Hierarchy & Isolation Invariants", () => {
-    it("Coordinator and Developer cannot provision institutional users; Dean shares all-department provisioning", () => {
-      for (const actor of [mockCoordinator, mockDeveloper]) {
+    it("Coordinator, Developer and read-only Dean cannot provision institutional users", () => {
+      for (const actor of [mockCoordinator, mockDeveloper, mockDean]) {
         const res = ProvisioningService.prepareProvisioningPayload({
           actor,
           targetRole: "coordinator",
@@ -129,8 +130,31 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
         fullName: "ME HOD",
         email: "me.hod@mitmysore.ac.in",
       });
-      expect(deanProvision.success).toBe(true);
-      expect(deanProvision.user?.departmentId).toBe("dept-me-1");
+      expect(deanProvision.success).toBe(false);
+    });
+
+    it("Dean is read-only and cannot write records", () => {
+      expect(canWrite("dean")).toBe(false);
+      expect(canWrite("super_admin")).toBe(true);
+    });
+
+    it("Web-form saves reject text in number columns of uploaded modules; imports keep cells verbatim", () => {
+      const cat = {
+        id: "custom-x",
+        module: "X",
+        name: "X",
+        view: "records",
+        scope: "verified-department-and-category-assignment",
+        capacity: 10,
+        isCustom: true,
+        fields: [{ key: "H", label: "Approved Intake", type: "number", computed: false, options: [] }],
+      } as unknown as Parameters<typeof recordSchema>[0];
+      const strict = recordSchema(cat, { strictNumbers: true });
+      expect(strict.safeParse({ H: "not-a-number" }).success).toBe(false);
+      for (const ok of [60, "60", "1,20,000", "45%", "NA", "-"]) {
+        expect(strict.safeParse({ H: ok }).success).toBe(true);
+      }
+      expect(recordSchema(cat).safeParse({ H: "Pending" }).success).toBe(true);
     });
 
     it("Department Admin can provision multiple coordinators locked to own department", () => {

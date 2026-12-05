@@ -568,10 +568,15 @@ export async function savePortalRecordServer(params: {
         deleted_at: deleted ? new Date().toISOString() : null,
       })
       .eq("id", id)
+      // Compare-and-swap: only update if nobody saved since this revision was read.
+      .eq("revision", existing.revision)
       .select("*")
-      .single();
-    if (error || !data) {
-      return { error: error?.message || "Failed to update record" };
+      .maybeSingle();
+    if (error) {
+      return { error: error.message || "Failed to update record" };
+    }
+    if (!data) {
+      return { error: "Revision conflict. Reload the current record." };
     }
     savedRow = data;
   }

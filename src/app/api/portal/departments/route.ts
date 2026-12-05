@@ -66,9 +66,9 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!["super_admin", "dean"].includes(membership.role)) {
+    if (membership.role !== "super_admin") {
       return NextResponse.json(
-        { error: "Only Super Admin or Dean can manage institutional departments." },
+        { error: "Only Super Admin can manage institutional departments." },
         { status: 403 }
       );
     }

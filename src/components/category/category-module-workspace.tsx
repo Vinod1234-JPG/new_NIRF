@@ -233,7 +233,6 @@ export function CategoryModuleWorkspace({
     canWrite(role) &&
     !["guidance", "analytics"].includes(activeCategory?.view || "") &&
     (role === "super_admin" ||
-      role === "dean" ||
       (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
           assignedIds.includes(activeCategory.id))));
@@ -245,7 +244,6 @@ export function CategoryModuleWorkspace({
       (cat) =>
         !["guidance", "analytics"].includes(cat.view) &&
         (role === "super_admin" ||
-          role === "dean" ||
           (cat.scope === "verified-department-and-category-assignment" &&
             (role === "department_admin" || assignedIds.includes(cat.id))))
     );
@@ -789,7 +787,7 @@ export function CategoryModuleWorkspace({
 
   const canCleanDuplicates =
     userCanWriteCategory &&
-    ["super_admin", "dean", "department_admin"].includes(role || "") &&
+    ["super_admin", "department_admin"].includes(role || "") &&
     !showArchived &&
     duplicateCountInView > 0;
 
@@ -907,7 +905,6 @@ export function CategoryModuleWorkspace({
     sessionStatus === "authenticated" &&
     moduleMeta &&
     (role === "super_admin" ||
-      role === "dean" ||
       (role === "department_admin" &&
         moduleMeta.departmentIds?.length === 1 &&
         moduleMeta.departmentIds[0] === member?.department_id));

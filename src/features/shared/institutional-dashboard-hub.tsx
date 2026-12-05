@@ -91,7 +91,8 @@ export function InstitutionalDashboardHub({
   const isSuperAdmin = mode === "super_admin";
   const isAuthorizedForView =
     sessionStatus === "authenticated" && member?.role === mode;
-  const canMutate = isAuthorizedForView;
+  // Dean is read-only: only Super Admin may create, invite, upload or delete.
+  const canMutate = isAuthorizedForView && isSuperAdmin;
 
   const selectedScopeDept = activeDepartmentId
     ? departments.find((d) => d.id === activeDepartmentId) || null

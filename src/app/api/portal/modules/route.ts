@@ -3,6 +3,7 @@ import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { readUploadForm } from "@/lib/upload-limit";
 import {
   MAX_EXCEL_MODULES,
   deduplicateModuleCode,
@@ -208,11 +209,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+    if (!["super_admin", "department_admin"].includes(membership.role)) {
       return NextResponse.json(
         {
           error:
-            "Coordinators can fill, import, and export assigned data only. Only Super Admin, Dean, or Department HOD can manage or update Excel templates.",
+            "Only Super Admin or Department HOD can manage or update Excel templates.",
         },
         { status: 403 }
       );
@@ -231,9 +232,9 @@ export async function POST(request: Request) {
 
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      if (!["super_admin", "dean"].includes(membership.role)) {
+      if (membership.role !== "super_admin") {
         return NextResponse.json(
-          { error: "Only Super Admin or Dean can allocate or remove institutional modules." },
+          { error: "Only Super Admin can allocate or remove institutional modules." },
           { status: 403 }
         );
       }
@@ -388,7 +389,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
     }
 
-    const form = await request.formData();
+    const upload = await readUploadForm(request);
+    if (upload.response) return upload.response;
+    const form = upload.form;
     const file = form.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Select a valid Excel workbook (.xlsx / .xls)." }, { status: 400 });

@@ -62,7 +62,11 @@ export class ProvisioningService {
       }
     }
 
-    if (actor.role === "super_admin" || actor.role === "dean") {
+    if (actor.role === "dean") {
+      return { allowed: false, reason: "Dean has read-only access and cannot provision accounts." };
+    }
+
+    if (actor.role === "super_admin") {
       if (targetRole === "developer" || targetRole === "super_admin") {
         return {
           allowed: false,

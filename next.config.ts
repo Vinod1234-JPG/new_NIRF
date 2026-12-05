@@ -10,7 +10,30 @@ const SECURITY_HEADERS = [
     value: "max-age=63072000; includeSubDomains; preload",
   },
   { key: "X-DNS-Prefetch-Control", value: "on" },
+  { key: "Content-Security-Policy", value: buildContentSecurityPolicy() },
 ];
+
+/**
+ * Pages are prerendered, so per-request nonces are not available: inline scripts stay allowed,
+ * but every script, connection, frame and form target is limited to this site and Supabase.
+ */
+function buildContentSecurityPolicy(): string {
+  const supabase = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/+$/, "");
+  const supabaseWs = supabase.replace(/^http/, "ws");
+  const isDev = process.env.NODE_ENV !== "production";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob:${supabase ? ` ${supabase}` : ""}`,
+    "font-src 'self' data:",
+    `connect-src 'self'${supabase ? ` ${supabase} ${supabaseWs}` : ""}${isDev ? " ws:" : ""}`,
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+}
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

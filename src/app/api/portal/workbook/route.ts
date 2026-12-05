@@ -20,6 +20,7 @@ import {
 } from "@/features/portal/custom-modules-server";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { readUploadForm } from "@/lib/upload-limit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -46,7 +47,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const form = await request.formData();
+    const upload = await readUploadForm(request);
+    if (upload.response) return upload.response;
+    const form = upload.form;
     const operation = String(form.get("operation") || "");
     const categoryId = String(form.get("category") || "");
     const moduleParam = String(form.get("module") || "").toUpperCase();
@@ -425,12 +428,6 @@ export async function POST(request: Request) {
 
           const targetDept = sheetCat.scope === "institutional" ? null : effectiveDeptId;
           const bulkAdmin = getAdminSupabaseClient();
-          if (membership.role === "dean" && !bulkAdmin) {
-            return NextResponse.json(
-              { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
-              { status: 503 }
-            );
-          }
 
           let resolvedBulkItems: Array<{
             departmentId: string | null;
@@ -560,7 +557,7 @@ export async function POST(request: Request) {
       }
       if (isDeptScopedRole && category.scope !== "verified-department-and-category-assignment") {
         return NextResponse.json(
-          { error: "Institutional scope categories are editable by Super Admin or Dean only." },
+          { error: "Institutional scope categories are editable by Super Admin only." },
           { status: 403 }
         );
       }
@@ -625,12 +622,6 @@ export async function POST(request: Request) {
       let cleanedDuplicates = 0;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
       const bulkAdminSingle = getAdminSupabaseClient();
-      if (membership.role === "dean" && !bulkAdminSingle) {
-        return NextResponse.json(
-          { error: "SUPABASE_SERVICE_ROLE_KEY is required for Dean imports." },
-          { status: 503 }
-        );
-      }
 
       if (bulkAdminSingle) {
         const bulk = await bulkInsertPortalRecordsOrdered({

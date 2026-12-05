@@ -173,6 +173,7 @@ async function fetchOverviewRows(params: {
 
 async function fetchAuditRows(params: {
   client: SupabaseClient;
+  membership: Membership;
   page: number;
   cycle: string | null;
   department: string | null;
@@ -192,13 +193,32 @@ async function fetchAuditRows(params: {
   total: number | null;
   error: boolean;
 }> {
-  const { client, page, cycle, department, includeCount = false } = params;
-  let query = client
+  const { client, membership, page, cycle, department, includeCount = false } = params;
+  // The audit_read RLS policy calls nirf_role() for every row, which took ~8 s on ~21k rows.
+  // Membership is already verified server-side, so read with the service role and apply the
+  // same visibility rules as the policy explicitly (falls back to RLS when no service key).
+  const adminReader = getAdminSupabaseClient();
+  let query = (adminReader || client)
     .from("nirf_audit")
     .select(
       "id,actor_id,actor_role,department_id,category_id,record_id,action,created_at,revision",
       includeCount ? { count: "exact" } : undefined
     );
+  if (adminReader) {
+    if (membership.role === "developer") {
+      query = query.eq("actor_role", "developer");
+    } else if (membership.role === "department_admin") {
+      if (!membership.department_id) return { data: [], total: 0, error: false };
+      query = query.eq("department_id", membership.department_id);
+    } else if (membership.role === "coordinator") {
+      if (!membership.department_id) return { data: [], total: 0, error: false };
+      query = query
+        .eq("actor_id", membership.user_id)
+        .eq("department_id", membership.department_id);
+    } else if (membership.role !== "super_admin" && membership.role !== "dean") {
+      return { data: [], total: 0, error: false };
+    }
+  }
   if (department) query = query.eq("department_id", department);
   const result = await query
     .order("created_at", { ascending: false })
@@ -335,6 +355,15 @@ export async function GET(request: Request) {
 
     if (action === "workspace") {
       const t0 = performance.now();
+      const stageTimings: string[] = [];
+      const timed = async <T,>(label: string, work: PromiseLike<T>): Promise<T> => {
+        const s0 = performance.now();
+        try {
+          return await work;
+        } finally {
+          stageTimings.push(`${label};dur=${(performance.now() - s0).toFixed(1)}`);
+        }
+      };
       const explicitAll = url.searchParams.get("explicitAll") === "1";
       const isPrivilegedAdmin = ["super_admin", "dean", "department_admin"].includes(
         membership.role
@@ -342,17 +371,20 @@ export async function GET(request: Request) {
 
       const [departments, cycles, brandingRows, rawSnapshot, assignments, membersRes] =
         await Promise.all([
-          client.from("nirf_departments").select("id,code,name").order("name"),
-          client
-            .from("nirf_cycles")
-            .select("id,name,year")
-            .order("year", { ascending: false }),
-          loadBrandingConfigRows(client, 10),
-          loadCustomModulesSnapshot(client, { maxAgeMs: 0 }),
-          client.from("nirf_assignments").select("user_id,category_id"),
-          isPrivilegedAdmin
-            ? fetchMembersRows(client, membership)
-            : Promise.resolve({ data: [], error: false }),
+          timed("departments", client.from("nirf_departments").select("id,code,name").order("name")),
+          timed(
+            "cycles",
+            client.from("nirf_cycles").select("id,name,year").order("year", { ascending: false })
+          ),
+          timed("branding", loadBrandingConfigRows(client, 10)),
+          timed("modules", loadCustomModulesSnapshot(client, { maxAgeMs: 0 })),
+          timed("assignments", client.from("nirf_assignments").select("user_id,category_id")),
+          timed(
+            "members",
+            isPrivilegedAdmin
+              ? fetchMembersRows(client, membership)
+              : Promise.resolve({ data: [], error: false })
+          ),
         ]);
 
       if (departments.error || cycles.error || assignments.error) {
@@ -378,12 +410,12 @@ export async function GET(request: Request) {
         assignedIds
       );
       const customSnapshot = preFiltered.categories.some((c) => c.formulaSpecs === undefined)
-        ? await hydrateMissingFormulaSpecs(
+        ? await timed("hydrate", hydrateMissingFormulaSpecs(
             getAdminSupabaseClient(),
             membership.user_id,
             rawSnapshot,
             preFiltered.modules.map((m) => m.code)
-          )
+          ))
         : rawSnapshot;
 
       const scopedSnapshot = filterSnapshotForMembership(
@@ -405,26 +437,27 @@ export async function GET(request: Request) {
         : "";
 
       const [ovRes, auditRes, evRes] = await Promise.all([
-        fetchOverviewRows({
+        timed("overview", fetchOverviewRows({
           client,
           membership,
           customSnapshot,
           assignedIds,
           cycle: resolvedCycleId || null,
           department: resolvedDeptId || null,
-        }),
-        fetchAuditRows({
+        })),
+        timed("audit", fetchAuditRows({
           client,
+          membership,
           page: 0,
           cycle: resolvedCycleId || null,
           department: resolvedDeptId || null,
-        }),
-        fetchEvidenceRows({
+        })),
+        timed("evidence", fetchEvidenceRows({
           client,
           membership,
           cycle: resolvedCycleId || null,
           department: resolvedDeptId || null,
-        }),
+        })),
       ]);
 
       return NextResponse.json(
@@ -449,7 +482,10 @@ export async function GET(request: Request) {
         {
           headers: {
             "Cache-Control": "no-store",
-            "Server-Timing": `workspace;dur=${(performance.now() - t0).toFixed(1)}`,
+            "Server-Timing": [
+              ...stageTimings,
+              `workspace;dur=${(performance.now() - t0).toFixed(1)}`,
+            ].join(", "),
           },
         }
       );
@@ -484,6 +520,7 @@ export async function GET(request: Request) {
         }),
         fetchAuditRows({
           client,
+          membership,
           page: 0,
           cycle,
           department: effectiveDept,
@@ -824,6 +861,7 @@ export async function GET(request: Request) {
       const effectiveDept = membership.department_id || department;
       const auditRes = await fetchAuditRows({
         client,
+        membership,
         page,
         cycle,
         department: effectiveDept,
@@ -975,7 +1013,7 @@ export async function POST(request: Request) {
       if (!(await isCategoryAllocatedToMembership(client, category, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
-      const values = recordSchema(category).safeParse(body.values);
+      const values = recordSchema(category, { strictNumbers: true }).safeParse(body.values);
       if (!values.success) return fail(values.error.issues[0].message);
       if (!uuid.safeParse(body.cycle).success)
         return fail("Choose an assessment cycle.");
@@ -993,7 +1031,7 @@ export async function POST(request: Request) {
           return fail("Your account is missing an owning department assignment.", 403);
         }
         if (category.scope !== "verified-department-and-category-assignment") {
-          return fail("Institutional categories are editable by Super Admin or Dean only.", 403);
+          return fail("Institutional categories are editable by Super Admin only.", 403);
         }
         if (membership.role === "coordinator") {
           const { data: assignHit } = await client
@@ -1015,7 +1053,7 @@ export async function POST(request: Request) {
         : body.department || null;
 
       const adminClient = getAdminSupabaseClient();
-      if (adminClient && (membership.role === "dean" || category.isCustom)) {
+      if (adminClient && category.isCustom) {
         const saved = await savePortalRecordServer({
           adminClient,
           userId: membership.user_id,
@@ -1037,12 +1075,6 @@ export async function POST(request: Request) {
           );
         }
         return NextResponse.json({ data: saved.data });
-      }
-      if (membership.role === "dean" && !adminClient) {
-        return fail(
-          "SUPABASE_SERVICE_ROLE_KEY is required for Dean institutional write access.",
-          503
-        );
       }
 
       const result = await client.rpc("nirf_save_record", {
@@ -1067,7 +1099,7 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "assignment.sync") {
-      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
         return fail("You are not permitted to manage coordinator assignments.", 403);
       }
       const adminClient = getAdminSupabaseClient();
@@ -1151,7 +1183,7 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "member.disable" || body.action === "member.enable") {
-      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
         return fail("You are not authorized to change member activation state.", 403);
       }
       const nextActive = body.action === "member.enable";
@@ -1188,7 +1220,7 @@ export async function POST(request: Request) {
       }
 
       const canManage =
-        (["super_admin", "dean"].includes(membership.role) &&
+        (membership.role === "super_admin" &&
           ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
         (membership.role === "department_admin" &&
           targetMember.role === "coordinator" &&
@@ -1229,8 +1261,8 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "dedupe") {
-      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
-        return fail("Only Super Admin, Dean, or Department HOD can clean duplicate rows.", 403);
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
+        return fail("Only Super Admin or Department HOD can clean duplicate rows.", 403);
       }
       const adminClient = getAdminSupabaseClient();
       if (!adminClient) {
@@ -1289,31 +1321,6 @@ export async function POST(request: Request) {
         "assignment.set",
       ].includes(body.action)
     ) {
-      if (membership.role === "dean" && body.action === "cycle.create") {
-        const adminClient = getAdminSupabaseClient();
-        if (!adminClient) {
-          return fail("SUPABASE_SERVICE_ROLE_KEY is required on the server.", 503);
-        }
-        const cycleName = String(body.data?.name || "").trim();
-        const cycleYear = Number(body.data?.year);
-        if (cycleName.length < 2 || !Number.isInteger(cycleYear) || cycleYear < 2000 || cycleYear > 2200) {
-          return fail("Enter a valid assessment cycle name and year.");
-        }
-        const { error: cycErr } = await adminClient
-          .from("nirf_cycles")
-          .insert({ name: cycleName, year: cycleYear });
-        if (cycErr) {
-          return fail(cycErr.message, 409);
-        }
-        await adminClient.from("nirf_audit").insert({
-          actor_id: membership.user_id,
-          actor_role: membership.role,
-          action: "cycle.created",
-          after_values: { name: cycleName, year: cycleYear },
-        });
-        return NextResponse.json({ ok: true });
-      }
-
       const result = await client.rpc("nirf_admin_action", {
         p_action: body.action,
         p_data: body.data,

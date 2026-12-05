@@ -567,14 +567,31 @@ export const categories: Category[] = source.categories;
 export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};
 export type RecordData = {id:string;category_id:string;cycle_id:string;department_id:string|null;values:Record<string,string|number>;revision:number;updated_at:string;source_row:number|null};
 export function categoryById(id:string) {return categories.find(c=>c.id===id);}
-export function canWrite(role?:Role) {return role==='super_admin'||role==='dean'||role==='department_admin'||role==='coordinator';}
-export function recordSchema(category:Category) {
+/** Accepted text in a number column of an uploaded module: blank, a number such as "1,200.5" or "45%", or an explicit not-applicable marker. */
+const CUSTOM_NUMERIC_TEXT = /^\s*(?:|[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)?(?:\.\d+)?\s*%?|-|—|n\/?a|nil|none)\s*$/i;
+export function canWrite(role?:Role) {return role==='super_admin'||role==='department_admin'||role==='coordinator';}
+/**
+ * `strictNumbers` is used for web-form saves: number columns of uploaded modules must hold a number.
+ * Excel imports leave it off so cells are kept exactly as they appear in the institution's workbook.
+ */
+export function recordSchema(category:Category, opts:{strictNumbers?:boolean}={}) {
   const fields:Record<string,z.ZodTypeAny>={};
   const isCustom = Boolean(category.isCustom);
   for(const f of category.fields.filter(f=>!f.computed)) {
     if (isCustom) {
       fields[f.key] = f.type==='number'
-        ? z.union([z.number().finite(), z.string().max(4000)]).optional()
+        ? z.union([
+            z.number().finite(),
+            opts.strictNumbers
+              ? z
+                  .string()
+                  .max(64)
+                  .refine(
+                    (v) => CUSTOM_NUMERIC_TEXT.test(v),
+                    `${f.label || f.key}: enter a number (or leave blank / NA)`
+                  )
+              : z.string().max(4000),
+          ]).optional()
         : z.string().max(4000).optional();
       continue;
     }

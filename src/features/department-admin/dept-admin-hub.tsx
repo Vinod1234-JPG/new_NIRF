@@ -599,7 +599,7 @@ export function DepartmentAdminHub() {
 
           {modules.length === 0 ? (
             <p className="text-xs text-text-muted py-4">
-              No Excel modules allocated to your department yet. Ask Super Admin or Dean to allocate a workbook.
+              No Excel modules allocated to your department yet. Ask Super Admin to allocate a workbook.
             </p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">

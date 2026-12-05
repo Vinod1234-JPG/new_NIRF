@@ -69,15 +69,14 @@ export async function middleware(request: NextRequest) {
     .eq("user_id", data.user.id)
     .maybeSingle();
 
-  if (!membershipError) {
-    if (!membership || membership.is_active === false) {
-      return NextResponse.redirect(buildLoginRedirect(request, matched.login));
-    }
+  // Fail closed: if membership cannot be confirmed (including a lookup error), send to login.
+  if (membershipError || !membership || membership.is_active === false) {
+    return NextResponse.redirect(buildLoginRedirect(request, matched.login));
+  }
 
-    const role = normalizeUserRole(membership.role);
-    if (!role || !isRolePermittedForPath(role, pathname)) {
-      return NextResponse.redirect(new URL("/unauthorized", request.url));
-    }
+  const role = normalizeUserRole(membership.role);
+  if (!role || !isRolePermittedForPath(role, pathname)) {
+    return NextResponse.redirect(new URL("/unauthorized", request.url));
   }
 
   return response;
