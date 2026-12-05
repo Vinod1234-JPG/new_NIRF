@@ -18,6 +18,7 @@ import {
   getModuleUpdateStatus,
 } from "@/features/portal/update-status";
 import { updatePillClass } from "@/components/ui/update-status-badge";
+import { PortalLoadingScreen } from "@/components/ui/portal-loading-screen";
 import {
   usePortalTheme,
   PortalIcon,
@@ -180,6 +181,16 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
   if (isStandalonePortalPage) {
     return <>{children}</>;
+  }
+
+  if (sessionStatus === "loading" && !isAuthPage && pathname !== "/unauthorized") {
+    return (
+      <PortalLoadingScreen
+        institutionName={branding.institutionName}
+        academicYear={branding.portalName}
+        onRetry={() => void refreshWorkspace()}
+      />
+    );
   }
 
   if (isAuthPage || isDeveloperLoginGate) {

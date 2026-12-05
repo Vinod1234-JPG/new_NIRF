@@ -462,6 +462,24 @@ select:-webkit-autofill {
   );
 }
 
+/* Smooth dual-theme progress sweep for PortalLoadingScreen */
+@keyframes nirf-loading-sweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  50% {
+    transform: translateX(95%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.nirf-loading-bar {
+  background: linear-gradient(90deg, var(--accent-display), var(--accent));
+  animation: nirf-loading-sweep 1.45s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
 /* Clean Scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
