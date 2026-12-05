@@ -12,6 +12,14 @@ import {
   PortalModule,
 } from "@/features/portal/model";
 
+export class ExcelClientValidationError extends Error {
+  readonly status = 422;
+  constructor(message: string) {
+    super(message);
+    this.name = "ExcelClientValidationError";
+  }
+}
+
 export interface ImportPreviewRow {
   sheet: string;
   rowIndex: number;
@@ -445,10 +453,33 @@ function isRowTemplateFormulaExpr(expr: string, rowIdx: number): boolean {
 
 function assertSupportedXlsxBuffer(buf: Buffer): void {
   if (isOle2CompoundBinary(buf)) {
-    throw new Error(
+    throw new ExcelClientValidationError(
       "This workbook is password-protected / DRM-encrypted or saved in legacy Excel 97-2003 (.xls) binary format. Open it in Excel, remove protection or Save As an unencrypted Excel Workbook (.xlsx), and upload again."
     );
   }
+  if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
+    throw new ExcelClientValidationError(
+      "This file is not a valid unencrypted .xlsx workbook. Save As an Excel Workbook (.xlsx) and upload again."
+    );
+  }
+}
+
+async function loadValidatedWorkbook(buf: Buffer, sizeLimitMsg: string): Promise<ExcelJS.Workbook> {
+  if (buf.length > 10 * 1024 * 1024) {
+    throw new ExcelClientValidationError(sizeLimitMsg);
+  }
+  assertSupportedXlsxBuffer(buf);
+  const workbook = new ExcelJS.Workbook();
+  try {
+    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
+    await workbook.xlsx.load(buf);
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "";
+    throw new ExcelClientValidationError(
+      `Unable to read workbook XML structure${raw ? ` (${raw})` : ""}. Ensure the file is a valid unencrypted .xlsx Excel Workbook and try again.`
+    );
+  }
+  return workbook;
 }
 
 function pad2(n: number): string {
@@ -1068,14 +1099,10 @@ export class ExcelEngine {
     customCategories?: Category[]
   ): Promise<ImportValidationResult> {
     const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : Buffer.from(buffer);
-    if (buf.length > 10 * 1024 * 1024) {
-      throw new Error("Uploaded workbook exceeds maximum 10 MiB boundary.");
-    }
-    assertSupportedXlsxBuffer(buf);
-
-    const workbook = new ExcelJS.Workbook();
-    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buf);
+    const workbook = await loadValidatedWorkbook(
+      buf,
+      "Uploaded workbook exceeds maximum 10 MiB boundary."
+    );
 
     const sheetCount = workbook.worksheets.length;
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
@@ -1165,14 +1192,10 @@ export class ExcelEngine {
     customCategories?: Category[]
   ): Promise<FullWorkbookValidationResult> {
     const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : Buffer.from(buffer);
-    if (buf.length > 10 * 1024 * 1024) {
-      throw new Error("Uploaded workbook exceeds maximum 10 MiB boundary.");
-    }
-    assertSupportedXlsxBuffer(buf);
-
-    const workbook = new ExcelJS.Workbook();
-    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buf);
+    const workbook = await loadValidatedWorkbook(
+      buf,
+      "Uploaded workbook exceeds maximum 10 MiB boundary."
+    );
 
     const sheetResults: SheetImportSummary[] = [];
     const allErrors: Array<{ sheet: string; coordinate: string; message: string }> = [];
@@ -1586,17 +1609,13 @@ export class ExcelEngine {
     }>;
   }> {
     const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : buffer;
-    if (buf.length > 10 * 1024 * 1024) {
-      throw new Error("Uploaded Excel file exceeds maximum 10 MiB limit.");
-    }
-    assertSupportedXlsxBuffer(buf);
-
-    const workbook = new ExcelJS.Workbook();
-    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(buf);
+    const workbook = await loadValidatedWorkbook(
+      buf,
+      "Uploaded Excel file exceeds maximum 10 MiB limit."
+    );
 
     if (workbook.worksheets.length === 0) {
-      throw new Error("The uploaded Excel workbook contains no worksheets.");
+      throw new ExcelClientValidationError("The uploaded Excel workbook contains no worksheets.");
     }
 
     const cleanCode = options.moduleCode
@@ -1604,7 +1623,7 @@ export class ExcelEngine {
       .replace(/[^A-Z0-9_-]/g, "")
       .slice(0, 16);
     if (!cleanCode) {
-      throw new Error("Enter a valid module code (letters/numbers).");
+      throw new ExcelClientValidationError("Enter a valid module code (letters/numbers).");
     }
 
     const scope = options.scope || "verified-department-and-category-assignment";

@@ -18,7 +18,7 @@ import {
   resolveDepartmentTargetsForRow,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
-import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -690,9 +690,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
   } catch (err) {
+    const isClientValidation = err instanceof ExcelClientValidationError;
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Workbook processing failed." },
-      { status: 500 }
+      { status: isClientValidation ? err.status : 500 }
     );
   }
 }

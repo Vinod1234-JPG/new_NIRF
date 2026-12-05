@@ -753,13 +753,26 @@ export function InstitutionalDashboardHub({
       const folderDeptMap = resolveFolderDeptMap(excelFiles);
       const batchMetas = computeBatchMeta(excelFiles, folderDeptMap);
 
-      const bufferedFiles = await Promise.all(
+      const bufferedResults = await Promise.allSettled(
         excelFiles.map((file) => snapshotExcelFileAsBlob(file))
       );
 
       for (let idx = 0; idx < excelFiles.length; idx++) {
         const file = excelFiles[idx];
-        const buffered = bufferedFiles[idx];
+        const snapResult = bufferedResults[idx];
+        if (snapResult.status === "rejected") {
+          const reason =
+            snapResult.reason instanceof Error
+              ? snapResult.reason.message
+              : "Invalid or unreadable .xlsx workbook.";
+          const errMsg = `${file.name}: ${reason}`;
+          if (excelFiles.length === 1) {
+            throw new Error(errMsg);
+          }
+          failedFiles.push(errMsg);
+          continue;
+        }
+        const buffered = snapResult.value;
         const autoMeta = batchMetas[idx];
         const useCustomFields = excelFiles.length === 1;
         const code = (useCustomFields ? excelCode.trim() : autoMeta.code).toUpperCase();
@@ -854,7 +867,11 @@ export function InstitutionalDashboardHub({
       }
 
       if (addedCodes.length === 0 && failedFiles.length > 0) {
-        throw new Error(failedFiles[0]);
+        const previewErr =
+          failedFiles.length <= 2
+            ? failedFiles.join(" | ")
+            : `${failedFiles.slice(0, 2).join(" | ")} (+${failedFiles.length - 2} more)`;
+        throw new Error(previewErr);
       }
 
       setExcelModalOpen(false);

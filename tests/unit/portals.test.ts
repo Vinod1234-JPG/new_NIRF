@@ -15,7 +15,11 @@ import {
   getDepartmentUpdateStatus,
   getModuleUpdateStatus,
 } from "@/features/portal/update-status";
-import { parseUploadJsonResponse } from "@/lib/excel/upload-helper";
+import {
+  parseUploadJsonResponse,
+  snapshotExcelFileAsBlob,
+} from "@/lib/excel/upload-helper";
+import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { stripServerOnlyFormulaSpecs } from "@/features/portal/custom-modules-server";
 
@@ -287,6 +291,27 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       expect(meGroups).toHaveLength(1);
       expect(meGroups[0].label).toBe("ME — Machine Engineering");
       expect(meGroups[0].modules.map((m) => m.code)).toEqual(["TLR", "TLR_8"]);
+    });
+
+    it("catches OLE2 encrypted/.xls and non-ZIP files before network upload and classifies server parse failures as 422", async () => {
+      const oleBytes = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00, 0x00]);
+      const oleFile = new File([oleBytes], "1. NIRF_Faculty master.xlsx");
+      await expect(snapshotExcelFileAsBlob(oleFile)).rejects.toThrow(/password-protected/i);
+
+      const textFile = new File([new TextEncoder().encode("not an xlsx")], "bad.xlsx");
+      await expect(snapshotExcelFileAsBlob(textFile)).rejects.toThrow(/not a valid unencrypted \.xlsx/i);
+
+      const okPkFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], "ok.xlsx");
+      const snapped = await snapshotExcelFileAsBlob(okPkFile);
+      expect(snapped.name).toBe("ok.xlsx");
+
+      await expect(
+        ExcelEngine.parseUploadedExcelModule(Buffer.from(oleBytes), {
+          moduleCode: "TLR",
+          moduleName: "TLR",
+          filename: "1. NIRF_Faculty master.xlsx",
+        })
+      ).rejects.toBeInstanceOf(ExcelClientValidationError);
     });
   });
 });

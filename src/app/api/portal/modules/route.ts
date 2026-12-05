@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
-import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_EXCEL_MODULES,
@@ -809,9 +809,10 @@ export async function POST(request: Request) {
       importWarning,
     });
   } catch (err) {
+    const isClientValidation = err instanceof ExcelClientValidationError;
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to upload Excel module." },
-      { status: 500 }
+      { status: isClientValidation ? err.status : 500 }
     );
   }
 }
