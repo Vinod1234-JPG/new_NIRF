@@ -95,23 +95,26 @@ export function DepartmentAdminHub() {
       setEvalReports([]);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setEvalReports([]);
     setEvalLoading(true);
     const qs = new URLSearchParams({ action: "evaluate_all" });
     if (activeCycleId) qs.set("cycle", activeCycleId);
     if (member?.department_id) qs.set("department", member.department_id);
-    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+    fetch(`/api/portal?${qs.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (!cancelled && json?.reports) setEvalReports(json.reports);
+        if (!controller.signal.aborted && json?.reports) setEvalReports(json.reports);
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setEvalLoading(false);
+        if (!controller.signal.aborted) setEvalLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [isAuthorizedHod, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, member?.department_id]);
 

@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { AuthService } from "@/features/authentication/auth-service";
 import { ProvisioningService, ProvisionUserRequest } from "@/features/authentication/provisioning-service";
+import {
+  getDashboardPathForRole,
+  isRolePermittedForPath,
+  matchProtectedRoute,
+  normalizeUserRole,
+  sanitizeNextRedirectPath,
+} from "@/lib/rbac";
 import { UserProfile } from "@/types/auth";
 
 describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () => {
@@ -195,6 +202,42 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
         email: "missing@mitmysore.ac.in",
       });
       expect(missingDeptRes.success).toBe(false);
+    });
+  });
+
+  describe("3. Edge Middleware RBAC Rules & Safe Post-Login Redirects", () => {
+    it("matches all protected institutional and role portals accurately", () => {
+      expect(matchProtectedRoute("/analytics")?.login).toBe("/auth/login");
+      expect(matchProtectedRoute("/evidence")?.login).toBe("/auth/login");
+      expect(matchProtectedRoute("/audit-logs")?.login).toBe("/auth/login");
+      expect(matchProtectedRoute("/workbooks/TLR")?.login).toBe("/auth/login");
+      expect(matchProtectedRoute("/portal/tlr-faculty-master")?.login).toBe("/auth/login");
+      expect(matchProtectedRoute("/super-admin")?.login).toBe("/super-admin/login");
+      expect(matchProtectedRoute("/developer")?.login).toBe("/developer/login");
+      expect(matchProtectedRoute("/")).toBeNull();
+      expect(matchProtectedRoute("/unauthorized")).toBeNull();
+    });
+
+    it("enforces role permissions on shared and role-specific routes", () => {
+      expect(isRolePermittedForPath("super_admin", "/analytics")).toBe(true);
+      expect(isRolePermittedForPath("coordinator", "/workbooks/TLR")).toBe(true);
+      expect(isRolePermittedForPath("dean", "/super-admin")).toBe(false);
+      expect(isRolePermittedForPath("coordinator", "/department-admin")).toBe(false);
+      expect(isRolePermittedForPath("developer", "/analytics")).toBe(false);
+      expect(isRolePermittedForPath("developer", "/developer")).toBe(true);
+      expect(normalizeUserRole("SUPER_ADMIN")).toBe("super_admin");
+      expect(normalizeUserRole("unknown")).toBeNull();
+      expect(getDashboardPathForRole("dean")).toBe("/dean");
+    });
+
+    it("sanitizes ?next= paths against open redirects, login loops, and unauthorized roles", () => {
+      expect(sanitizeNextRedirectPath("https://evil.example/phish", "super_admin")).toBeNull();
+      expect(sanitizeNextRedirectPath("//evil.example/phish", "super_admin")).toBeNull();
+      expect(sanitizeNextRedirectPath("/auth/login", "super_admin")).toBeNull();
+      expect(sanitizeNextRedirectPath("/unauthorized", "super_admin")).toBeNull();
+      expect(sanitizeNextRedirectPath("/super-admin", "dean")).toBeNull();
+      expect(sanitizeNextRedirectPath("/analytics?cycle=2026", "dean")).toBe("/analytics?cycle=2026");
+      expect(sanitizeNextRedirectPath("/workbooks/TLR", "coordinator")).toBe("/workbooks/TLR");
     });
   });
 });

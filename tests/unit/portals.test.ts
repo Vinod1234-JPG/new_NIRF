@@ -10,6 +10,8 @@ import {
   getModuleUpdateStatus,
 } from "@/features/portal/update-status";
 import { parseUploadJsonResponse } from "@/lib/excel/upload-helper";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { stripServerOnlyFormulaSpecs } from "@/features/portal/custom-modules-server";
 
 describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation", () => {
   describe("Phase 04: Developer Portal Configuration Engine", () => {
@@ -213,6 +215,44 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       );
       expect(htmlError.ok).toBe(false);
       expect(htmlError.errorMessage).toBe("Upload failed (HTTP 504)");
+    });
+  });
+
+  describe("Performance & Rate-Limit Safeguards", () => {
+    it("checkRateLimit enforces per-key quotas and returns bounded retryAfterSec", () => {
+      const key = `vitest-rate-${Date.now()}-${Math.random()}`;
+      expect(checkRateLimit(key, 2, 10_000)).toEqual({ allowed: true, retryAfterSec: 0 });
+      expect(checkRateLimit(key, 2, 10_000)).toEqual({ allowed: true, retryAfterSec: 0 });
+      const blocked = checkRateLimit(key, 2, 10_000);
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.retryAfterSec).toBeGreaterThanOrEqual(1);
+    });
+
+    it("stripServerOnlyFormulaSpecs retains row-level fieldKey formulas while removing server-only summary specs", () => {
+      const facultyCat = categoryById("tlr-faculty-master")!;
+      const withMixedSpecs = [
+        {
+          ...facultyCat,
+          formulaSpecs: [
+            {
+              cell: "G5",
+              sheet: facultyCat.name,
+              expression: "=SUM(G6:G20)",
+              label: "Total",
+            },
+            {
+              cell: "T5",
+              sheet: facultyCat.name,
+              expression: "=IF(S5>=15,\"Senior\",\"Junior\")",
+              label: "Teaching Experience Category",
+              fieldKey: "T",
+            },
+          ],
+        },
+      ];
+      const stripped = stripServerOnlyFormulaSpecs(withMixedSpecs);
+      expect(stripped[0].formulaSpecs).toHaveLength(1);
+      expect(stripped[0].formulaSpecs?.[0]?.fieldKey).toBe("T");
     });
   });
 });

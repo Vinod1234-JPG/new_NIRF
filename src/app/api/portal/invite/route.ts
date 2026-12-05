@@ -3,6 +3,7 @@ import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import { ProvisioningService } from "@/features/authentication/provisioning-service";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: error || "Sign in required" },
       { status: backendConfigured ? 401 : 503 }
+    );
+  }
+
+  const rl = checkRateLimit(`invite:${membership.user_id}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+      { status: 429 }
     );
   }
 

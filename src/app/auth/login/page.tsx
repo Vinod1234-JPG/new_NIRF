@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { usePlatform } from "@/context/platform-context";
+import { sanitizeNextRedirectPath } from "@/lib/rbac";
 import { UserRole } from "@/types/auth";
 import styles from "@/components/landing/nirf-portal.module.css";
 import {
@@ -354,7 +355,12 @@ export default function InstitutionalAccessPage() {
 
     await refreshWorkspace();
     launchConfetti();
-    router.push(roleOption.dashboardPath);
+    const rawNext =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("next")
+        : null;
+    const safeNext = sanitizeNextRedirectPath(rawNext, roleOption.role);
+    router.push(safeNext || roleOption.dashboardPath);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin } from "@/features/portal/server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   MAX_EXCEL_MODULES,
   deduplicateModuleCode,
@@ -199,6 +200,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const rl = checkRateLimit(`modules:${membership.user_id}`, 250, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+        { status: 429 }
+      );
+    }
+
     if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
       return NextResponse.json(
         {
@@ -235,7 +244,7 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Module code is required." }, { status: 400 });
         }
 
-        const current = await loadCustomModulesSnapshot(adminClient);
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
         const removedModules = current.modules.filter((m) => m.code === targetCode);
         const removedCatIds = current.categories
           .filter((c) => c.module === targetCode)
@@ -281,7 +290,7 @@ export async function POST(request: Request) {
       }
 
       if (body?.action === "remove-all") {
-        const current = await loadCustomModulesSnapshot(adminClient);
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
         const removedCatIds = current.categories.map((c) => c.id);
 
         const { error: cfgErr } = await saveCustomModulesSnapshot(
@@ -339,7 +348,7 @@ export async function POST(request: Request) {
           )
         ) as string[];
 
-        const current = await loadCustomModulesSnapshot(adminClient);
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
         const found = current.modules.some((m) => m.code === targetCode);
         if (!found) {
           return NextResponse.json({ error: `Module ${targetCode} not found.` }, { status: 404 });
@@ -436,7 +445,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const current = await loadCustomModulesSnapshot(adminClient);
+    const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
     const updateTargetMod = updateTargetCode
       ? current.modules.find((m) => m.code === updateTargetCode)
       : undefined;
@@ -615,7 +624,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const latestSnapshot = await loadCustomModulesSnapshot(adminClient);
+    const latestSnapshot = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
     const oldModCategories = latestSnapshot.categories.filter(
       (c) => c.module === parsed.module.code
     );

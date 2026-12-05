@@ -176,11 +176,15 @@ export function CategoryModuleWorkspace({
   const [importError, setImportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [dedupeBusy, setDedupeBusy] = useState(false);
+  const [renderLimit, setRenderLimit] = useState(80);
   const saveLockRef = React.useRef(false);
   const archiveLockRef = React.useRef(false);
   const importLockRef = React.useRef(false);
   const dedupeLockRef = React.useRef(false);
-  const loadSeqRef = React.useRef(0);
+  const recordsSeqRef = React.useRef(0);
+  const metaSeqRef = React.useRef(0);
+  const recordsAbortRef = React.useRef<AbortController | null>(null);
+  const metaAbortRef = React.useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!activeCategory) return;
@@ -189,6 +193,7 @@ export function CategoryModuleWorkspace({
     setPage(0);
     setSearchQuery("");
     setDetailRecord(null);
+    setRenderLimit(80);
   }, [activeCategory?.id, activeCategory]);
 
   const role = member?.role;
@@ -240,100 +245,98 @@ export function CategoryModuleWorkspace({
       )
   );
 
-  const loadCategoryData = useCallback(async () => {
-    if (!activeCategory) return;
-    const reqSeq = ++loadSeqRef.current;
+  const resolvedCategoryId = activeCategory?.id || "";
+  const activeCategoryName = activeCategory?.name || "";
+  const activeCategoryFormulaCount = activeCategory?.formulaCount || 0;
+  const activeCategoryView = activeCategory?.view || "";
+  const groupFieldKey = groupField?.key || "";
+
+  const loadModuleMetaAndEval = useCallback(async () => {
+    if (!resolvedCategoryId) return;
+    metaAbortRef.current?.abort();
+    const controller = new AbortController();
+    metaAbortRef.current = controller;
+    const reqSeq = ++metaSeqRef.current;
 
     const formulasPromise =
-      activeCategory.formulaCount > 0
+      activeCategoryFormulaCount > 0
         ? fetch(
             `/api/portal/formulas?workbook=${encodeURIComponent(effectiveModuleCode)}&sheet=${encodeURIComponent(
-              activeCategory.name
-            )}&limit=15`
+              activeCategoryName
+            )}&limit=15`,
+            { signal: controller.signal }
           )
             .then((r) => (r.ok ? r.json() : null))
             .then((fData) => {
-              if (loadSeqRef.current === reqSeq && fData) {
+              if (!controller.signal.aborted && metaSeqRef.current === reqSeq && fData) {
                 setSheetFormulas(fData.items || []);
               }
             })
+            .catch(() => undefined)
         : Promise.resolve().then(() => {
-            if (loadSeqRef.current === reqSeq) setSheetFormulas([]);
+            if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
+              setSheetFormulas([]);
+            }
           });
 
     if (
       sessionStatus !== "authenticated" ||
       !userCanAccessRecords ||
-      activeCategory.view === "guidance"
+      activeCategoryView === "guidance"
     ) {
       await formulasPromise;
-      if (loadSeqRef.current !== reqSeq) return;
-      setRecords([]);
-      setTotalRecords(0);
-      setDistribution([]);
+      if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
+        setDistribution([]);
+      }
       return;
     }
 
-    setLoadingRecords(true);
-    setRecordsError(null);
+    const dqs = groupFieldKey
+      ? new URLSearchParams({
+          action: "distribution",
+          category: resolvedCategoryId,
+          field: groupFieldKey,
+        })
+      : null;
+    if (dqs && activeCycleId) dqs.set("cycle", activeCycleId);
+    if (dqs && activeDepartmentId) dqs.set("department", activeDepartmentId);
+
+    const eqs = new URLSearchParams({
+      action: "module_eval",
+      module: effectiveModuleCode,
+    });
+    if (activeCycleId) eqs.set("cycle", activeCycleId);
+    if (activeDepartmentId) eqs.set("department", activeDepartmentId);
+
     try {
-      const qs = new URLSearchParams({
-        action: "records",
-        category: activeCategory.id,
-        page: String(page),
-        pageSize: String(pageSize),
-        search: debouncedSearch,
-        archived: String(showArchived),
-      });
-      if (activeCycleId) qs.set("cycle", activeCycleId);
-      if (activeDepartmentId) qs.set("department", activeDepartmentId);
-
-      const dqs = groupField
-        ? new URLSearchParams({
-            action: "distribution",
-            category: activeCategory.id,
-            field: groupField.key,
-          })
-        : null;
-      if (dqs && activeCycleId) dqs.set("cycle", activeCycleId);
-      if (dqs && activeDepartmentId) dqs.set("department", activeDepartmentId);
-
-      const eqs = new URLSearchParams({
-        action: "module_eval",
-        module: effectiveModuleCode,
-      });
-      if (activeCycleId) eqs.set("cycle", activeCycleId);
-      if (activeDepartmentId) eqs.set("department", activeDepartmentId);
-
-      const [, recRes, distRes, evalRes] = await Promise.all([
+      const [, distRes, evalRes] = await Promise.all([
         formulasPromise,
-        fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" }),
         dqs
-          ? fetch(`/api/portal?${dqs.toString()}`, { cache: "no-store" })
+          ? fetch(`/api/portal?${dqs.toString()}`, {
+              cache: "no-store",
+              signal: controller.signal,
+            })
           : Promise.resolve(null),
-        fetch(`/api/portal?${eqs.toString()}`, { cache: "no-store" }),
+        fetch(`/api/portal?${eqs.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        }),
       ]);
 
-      const recJson = await recRes.json();
-      if (loadSeqRef.current !== reqSeq) return;
-      if (!recRes.ok) {
-        throw new Error(recJson.error || "Unable to fetch records.");
-      }
-      setRecords(recJson.data || []);
-      setTotalRecords(recJson.total || 0);
+      if (controller.signal.aborted || metaSeqRef.current !== reqSeq) return;
 
       if (evalRes.ok) {
         const evalJson = await evalRes.json().catch(() => null);
-        if (loadSeqRef.current === reqSeq) {
+        if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
           setModuleEval(evalJson?.report || null);
         }
-      } else if (loadSeqRef.current === reqSeq) {
+      } else if (metaSeqRef.current === reqSeq) {
         setModuleEval(null);
       }
 
       if (distRes && distRes.ok) {
         const distJson = await distRes.json();
-        if (loadSeqRef.current === reqSeq) {
+        if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
           setDistribution(
             (distJson.data || []).map(
               (item: { label: string; records: number }) => ({
@@ -343,23 +346,85 @@ export function CategoryModuleWorkspace({
             )
           );
         }
-      } else if (loadSeqRef.current === reqSeq) {
+      } else if (metaSeqRef.current === reqSeq) {
         setDistribution([]);
       }
+    } catch {
+      // Ignore aborts and transient eval/distribution lookup failures
+    }
+  }, [
+    resolvedCategoryId,
+    activeCategoryName,
+    activeCategoryFormulaCount,
+    activeCategoryView,
+    effectiveModuleCode,
+    sessionStatus,
+    userCanAccessRecords,
+    activeCycleId,
+    activeDepartmentId,
+    groupFieldKey,
+  ]);
+
+  const loadCategoryRecords = useCallback(async () => {
+    if (!resolvedCategoryId) return;
+    recordsAbortRef.current?.abort();
+    const controller = new AbortController();
+    recordsAbortRef.current = controller;
+    const reqSeq = ++recordsSeqRef.current;
+
+    if (
+      sessionStatus !== "authenticated" ||
+      !userCanAccessRecords ||
+      activeCategoryView === "guidance"
+    ) {
+      setRecords([]);
+      setTotalRecords(0);
+      setLoadingRecords(false);
+      return;
+    }
+
+    setLoadingRecords(true);
+    setRecordsError(null);
+    try {
+      const qs = new URLSearchParams({
+        action: "records",
+        category: resolvedCategoryId,
+        page: String(page),
+        pageSize: String(pageSize),
+        search: debouncedSearch,
+        archived: String(showArchived),
+      });
+      if (activeCycleId) qs.set("cycle", activeCycleId);
+      if (activeDepartmentId) qs.set("department", activeDepartmentId);
+
+      const recRes = await fetch(`/api/portal?${qs.toString()}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const recJson = await recRes.json();
+      if (controller.signal.aborted || recordsSeqRef.current !== reqSeq) return;
+      if (!recRes.ok) {
+        throw new Error(recJson.error || "Unable to fetch records.");
+      }
+      const nextRows = recJson.data || [];
+      setRecords(nextRows);
+      setTotalRecords(recJson.total || 0);
+      setRenderLimit(80);
     } catch (err) {
-      if (loadSeqRef.current === reqSeq) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (!controller.signal.aborted && recordsSeqRef.current === reqSeq) {
         setRecordsError(
           err instanceof Error ? err.message : "Failed to load category records."
         );
       }
     } finally {
-      if (loadSeqRef.current === reqSeq) {
+      if (!controller.signal.aborted && recordsSeqRef.current === reqSeq) {
         setLoadingRecords(false);
       }
     }
   }, [
-    activeCategory,
-    effectiveModuleCode,
+    resolvedCategoryId,
+    activeCategoryView,
     sessionStatus,
     userCanAccessRecords,
     page,
@@ -368,8 +433,11 @@ export function CategoryModuleWorkspace({
     showArchived,
     activeCycleId,
     activeDepartmentId,
-    groupField,
   ]);
+
+  const loadCategoryData = useCallback(async () => {
+    await Promise.all([loadModuleMetaAndEval(), loadCategoryRecords()]);
+  }, [loadModuleMetaAndEval, loadCategoryRecords]);
 
   useEffect(() => {
     setFormCycleId(activeCycleId || cycles[0]?.id || "");
@@ -378,11 +446,27 @@ export function CategoryModuleWorkspace({
     setModuleEval(null);
     setDistribution([]);
     setPage(0);
+    setRenderLimit(80);
   }, [activeCycleId, activeDepartmentId, cycles]);
 
   useEffect(() => {
-    void loadCategoryData();
-  }, [loadCategoryData]);
+    void loadModuleMetaAndEval();
+    return () => {
+      metaAbortRef.current?.abort();
+    };
+  }, [loadModuleMetaAndEval]);
+
+  useEffect(() => {
+    void loadCategoryRecords();
+    return () => {
+      recordsAbortRef.current?.abort();
+    };
+  }, [loadCategoryRecords]);
+
+  const visibleRecords = useMemo(
+    () => records.slice(0, renderLimit),
+    [records, renderLimit]
+  );
 
   const openAddModal = () => {
     setFormError(null);
@@ -1588,7 +1672,7 @@ export function CategoryModuleWorkspace({
                       </tr>
                     </thead>
                     <tbody>
-                      {records.map((rec, rowIdx) => (
+                      {visibleRecords.map((rec, rowIdx) => (
                         <tr key={rec.id}>
                           {!hasExplicitSerialCol && (
                             <td className="font-mono font-bold text-text-muted tabular-nums whitespace-nowrap">
@@ -1630,7 +1714,7 @@ export function CategoryModuleWorkspace({
 
                 {/* Mobile Card Layout (<768px) */}
                 <div className="md:hidden space-y-3">
-                  {records.map((rec, rowIdx) => (
+                  {visibleRecords.map((rec, rowIdx) => (
                     <div
                       key={rec.id}
                       className="rounded-[var(--r-sm)] border border-border bg-panel-2 p-4 space-y-2 text-xs"
@@ -1667,6 +1751,30 @@ export function CategoryModuleWorkspace({
                     </div>
                   ))}
                 </div>
+
+                {records.length > renderLimit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] border border-border bg-bg-2 px-3 py-2 text-xs text-text-muted">
+                    <span className="tabular-nums">
+                      Rendering {visibleRecords.length} of {records.length} loaded rows
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRenderLimit((prev) => prev + 100)}
+                        className="nirf-btn nirf-btn-secondary min-h-[32px] px-2.5 text-xs"
+                      >
+                        Show +100 rows
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenderLimit(records.length)}
+                        className="nirf-btn nirf-btn-ghost min-h-[32px] px-2.5 text-xs text-accent-text"
+                      >
+                        Show all ({records.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 

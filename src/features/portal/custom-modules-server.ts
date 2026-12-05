@@ -18,6 +18,25 @@ export interface CustomModulesSnapshot {
   updatedAt: string;
 }
 
+let cachedCustomModulesSnapshot: {
+  configId: number;
+  checkedAt: number;
+  snapshot: { modules: PortalModule[]; categories: Category[] };
+} | null = null;
+
+/** Trims non-row-level formulaSpecs (up to 100/sheet) from bootstrap payloads while retaining server evaluation data. */
+export function stripServerOnlyFormulaSpecs(categories: Category[]): Category[] {
+  return categories.map((c) => {
+    if (!c.formulaSpecs || c.formulaSpecs.length === 0) return c;
+    const rowFieldSpecs = c.formulaSpecs.filter((sp) => Boolean(sp.fieldKey));
+    if (rowFieldSpecs.length === c.formulaSpecs.length) return c;
+    return {
+      ...c,
+      formulaSpecs: rowFieldSpecs,
+    };
+  });
+}
+
 export function getAdminSupabaseClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
@@ -95,8 +114,42 @@ export function extractCustomModulesFromConfigRows(
 }
 
 export async function loadCustomModulesSnapshot(
-  client: SupabaseClient
-): Promise<{ modules: PortalModule[]; categories: Category[] }> {
+  client: SupabaseClient,
+  options?: { maxAgeMs?: number }
+): Promise<{ modules: PortalModule[]; categories: Category[]; configId?: number | null }> {
+  const maxAgeMs = options?.maxAgeMs ?? 10_000;
+  const now = Date.now();
+
+  if (cachedCustomModulesSnapshot && maxAgeMs > 0 && now - cachedCustomModulesSnapshot.checkedAt < maxAgeMs) {
+    return {
+      ...cachedCustomModulesSnapshot.snapshot,
+      configId: cachedCustomModulesSnapshot.configId,
+    };
+  }
+
+  if (cachedCustomModulesSnapshot) {
+    const { data: idRows, error: idErr } = await client
+      .from("nirf_config")
+      .select("id")
+      .contains("value", { kind: "custom_modules" })
+      .order("id", { ascending: false })
+      .limit(1);
+
+    if (!idErr) {
+      if (!idRows || idRows.length === 0) {
+        cachedCustomModulesSnapshot = null;
+        return { modules: [], categories: [], configId: null };
+      }
+      if (idRows[0].id === cachedCustomModulesSnapshot.configId) {
+        cachedCustomModulesSnapshot.checkedAt = now;
+        return {
+          ...cachedCustomModulesSnapshot.snapshot,
+          configId: cachedCustomModulesSnapshot.configId,
+        };
+      }
+    }
+  }
+
   const { data } = await client
     .from("nirf_config")
     .select("id,value,created_at")
@@ -106,15 +159,51 @@ export async function loadCustomModulesSnapshot(
 
   if (data && data.length > 0) {
     const val = data[0].value as Record<string, unknown>;
-    return {
+    const snapshot = {
       modules: Array.isArray(val?.modules) ? (val.modules as PortalModule[]) : [],
       categories: sanitizeSnapshotCategories(
         Array.isArray(val?.categories) ? (val.categories as Category[]) : []
       ),
     };
+    cachedCustomModulesSnapshot = {
+      configId: Number(data[0].id),
+      checkedAt: Date.now(),
+      snapshot,
+    };
+    return { ...snapshot, configId: Number(data[0].id) };
   }
 
-  return { modules: [], categories: [] };
+  cachedCustomModulesSnapshot = null;
+  return { modules: [], categories: [], configId: null };
+}
+
+/** Loads latest portal branding config rows without downloading large custom_modules JSONB blobs. */
+export async function loadBrandingConfigRows(
+  client: SupabaseClient,
+  limit = 10
+): Promise<Array<{ id: number; value: Record<string, unknown>; created_at: string }>> {
+  const { data, error } = await client
+    .from("nirf_config")
+    .select("id,value,created_at")
+    .or("value->>kind.is.null,value->>kind.neq.custom_modules")
+    .order("id", { ascending: false })
+    .limit(limit);
+
+  if (error || !data) return [];
+  return data
+    .filter((row) => {
+      const v = row?.value as Record<string, unknown> | undefined;
+      return !v || v.kind !== "custom_modules";
+    })
+    .map((row) => ({
+      id: Number(row.id),
+      value: (row.value as Record<string, unknown>) || {},
+      created_at: String(row.created_at || ""),
+    }));
+}
+
+export function invalidateCustomModulesSnapshotCache(): void {
+  cachedCustomModulesSnapshot = null;
 }
 
 /**
@@ -148,6 +237,11 @@ export async function saveCustomModulesSnapshot(
   }
 
   if (inserted?.id) {
+    cachedCustomModulesSnapshot = {
+      configId: Number(inserted.id),
+      checkedAt: Date.now(),
+      snapshot: { modules: orderedModules, categories: orderedCategories },
+    };
     await adminClient
       .from("nirf_config")
       .delete()

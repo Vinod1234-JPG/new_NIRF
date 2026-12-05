@@ -7,6 +7,7 @@ import {
   loadCustomModulesSnapshot,
   saveCustomModulesSnapshot,
 } from "@/features/portal/custom-modules-server";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: error || "Sign in required" },
         { status: backendConfigured ? 401 : 503 }
+      );
+    }
+
+    const rl = checkRateLimit(`dept:${membership.user_id}`, 60, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Try again in ${rl.retryAfterSec}s.` },
+        { status: 429 }
       );
     }
 

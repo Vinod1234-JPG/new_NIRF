@@ -1,6 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isSupabaseConfigured } from "@/features/portal/server";
+import {
+  isRolePermittedForPath,
+  matchProtectedRoute,
+  normalizeUserRole,
+} from "@/lib/rbac";
+
+function buildLoginRedirect(request: NextRequest, loginPath: string): URL {
+  const url = new URL(loginPath, request.url);
+  const fullTarget = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+  url.searchParams.set("next", fullTarget);
+  return url;
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -10,22 +22,16 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/static") ||
     pathname.startsWith("/api") ||
     pathname === "/" ||
+    pathname === "/unauthorized" ||
     pathname.startsWith("/auth") ||
     pathname.endsWith("/login")
   ) {
     return NextResponse.next();
   }
 
-  const roleRoutes: Array<{ prefix: string; login: string }> = [
-    { prefix: "/super-admin", login: "/super-admin/login" },
-    { prefix: "/dean", login: "/dean/login" },
-    { prefix: "/department-admin", login: "/department-admin/login" },
-    { prefix: "/coordinator", login: "/coordinator/login" },
-  ];
+  const matched = matchProtectedRoute(pathname);
 
-  const matched = roleRoutes.find((r) => pathname.startsWith(r.prefix));
-
-  // Only incur remote supabase.auth.getUser() round-trip on protected role routes in production
+  // Only incur remote supabase.auth.getUser() round-trip on protected routes in production
   if (!matched || process.env.NODE_ENV !== "production" || !isSupabaseConfigured()) {
     return NextResponse.next();
   }
@@ -54,7 +60,24 @@ export async function middleware(request: NextRequest) {
   const { data } = await supabase.auth.getUser();
 
   if (!data.user) {
-    return NextResponse.redirect(new URL(matched.login, request.url));
+    return NextResponse.redirect(buildLoginRedirect(request, matched.login));
+  }
+
+  const { data: membership, error: membershipError } = await supabase
+    .from("nirf_memberships")
+    .select("role, is_active")
+    .eq("user_id", data.user.id)
+    .maybeSingle();
+
+  if (!membershipError) {
+    if (!membership || membership.is_active === false) {
+      return NextResponse.redirect(buildLoginRedirect(request, matched.login));
+    }
+
+    const role = normalizeUserRole(membership.role);
+    if (!role || !isRolePermittedForPath(role, pathname)) {
+      return NextResponse.redirect(new URL("/unauthorized", request.url));
+    }
   }
 
   return response;

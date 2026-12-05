@@ -33,8 +33,8 @@ const PARTICLES = [
 export default function HomePage() {
   const { theme, toggleTheme } = usePortalTheme(styles.rip);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [prePaused, setPrePaused] = useState(true);
-  const [showSplash, setShowSplash] = useState(true);
+  const [prePaused, setPrePaused] = useState(false);
+  const [showSplash, setShowSplash] = useState(false);
 
   const heroRef = useRef<HTMLElement>(null);
   const heroImgRef = useRef<HTMLDivElement>(null);
@@ -43,18 +43,8 @@ export default function HomePage() {
 
   // Opening splash (~0.8s, skipped immediately under prefers-reduced-motion)
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      setPrePaused(false);
-      setShowSplash(false);
-      return;
-    }
-    const t1 = window.setTimeout(() => setPrePaused(false), 250);
-    const t2 = window.setTimeout(() => setShowSplash(false), 600);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
+    setPrePaused(false);
+    setShowSplash(false);
   }, []);
 
   // Close mobile drawer on Escape

@@ -220,46 +220,53 @@ export function InstitutionalDashboardHub({
       setEvalReports([]);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setEvalReports([]);
     setEvalLoading(true);
     const qs = new URLSearchParams({ action: "evaluate_all" });
     if (activeCycleId) qs.set("cycle", activeCycleId);
     if (activeDepartmentId) qs.set("department", activeDepartmentId);
-    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+    fetch(`/api/portal?${qs.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (!cancelled && json?.reports) {
+        if (!controller.signal.aborted && json?.reports) {
           setEvalReports(json.reports);
         }
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setEvalLoading(false);
+        if (!controller.signal.aborted) setEvalLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [isAuthorizedForView, moduleEvalSignature, totalCommittedRecords, activeCycleId, activeDepartmentId, modules.length]);
 
-  const moduleStats = modules.map((m) => {
-    const moduleCats = categories.filter((c) => c.module === m.code);
-    const updateStatus = getModuleUpdateStatus(moduleCats, countsByCategory);
+  const moduleStats = useMemo(
+    () =>
+      modules.map((m) => {
+        const moduleCats = categories.filter((c) => c.module === m.code);
+        const updateStatus = getModuleUpdateStatus(moduleCats, countsByCategory);
 
-    return {
-      code: m.code,
-      name: formatModuleDisplayName(m, departments, !selectedScopeDept),
-      rawName: m.name,
-      weight: m.weight,
-      filename: m.filename,
-      departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
-      totalCategories: moduleCats.length,
-      inputCategories: updateStatus.totalCount,
-      populatedCategories: updateStatus.updatedCount,
-      records: updateStatus.recordCount,
-      updateStatus,
-    };
-  });
+        return {
+          code: m.code,
+          name: formatModuleDisplayName(m, departments, !selectedScopeDept),
+          rawName: m.name,
+          weight: m.weight,
+          filename: m.filename,
+          departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
+          totalCategories: moduleCats.length,
+          inputCategories: updateStatus.totalCount,
+          populatedCategories: updateStatus.updatedCount,
+          records: updateStatus.recordCount,
+          updateStatus,
+        };
+      }),
+    [modules, categories, countsByCategory, departments, selectedScopeDept]
+  );
 
   const formatDeptAllocationLabel = (deptIds: string[]) => {
     if (!deptIds || deptIds.length === 0) return "All Departments";

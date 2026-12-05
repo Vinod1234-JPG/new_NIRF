@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { usePlatform } from "@/context/platform-context";
+import { sanitizeNextRedirectPath } from "@/lib/rbac";
 import { UserRole } from "@/types/auth";
 
 interface RoleLoginProps {
@@ -177,7 +178,12 @@ export function RoleLoginCard({
     }
 
     await refreshWorkspace();
-    router.push(dashboardPath);
+    const rawNext =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("next")
+        : null;
+    const safeNext = sanitizeNextRedirectPath(rawNext, role);
+    router.push(safeNext || dashboardPath);
   };
 
   const handleLogin = async (e: React.FormEvent) => {

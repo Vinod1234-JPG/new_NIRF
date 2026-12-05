@@ -3,6 +3,7 @@
 import React, {
   createContext,
   useContext,
+  useMemo,
   useState,
   useEffect,
   useCallback,
@@ -184,6 +185,12 @@ export function PlatformProvider({
   const pathname = usePathname();
   const initializedRef = useRef(false);
   const lastAuthMemberRef = useRef<Membership | null>(null);
+  const lastFetchedScopeRef = useRef<{ cycleId: string; deptId: string }>({
+    cycleId: "",
+    deptId: "",
+  });
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
   // Hydrate persisted cycle & department choices before initial fetch runs
   useEffect(() => {
@@ -238,11 +245,7 @@ export function PlatformProvider({
     [applyPaletteToDom]
   );
 
-  const refreshWorkspace = useCallback(async (opts?: { silent?: boolean }) => {
-    if (!opts?.silent) {
-      setIsLoadingData(true);
-    }
-    setDataError(null);
+  const checkBackendSessionOnly = useCallback(async () => {
     try {
       const sessionRes = await fetch("/api/portal?action=session", {
         cache: "no-store",
@@ -251,10 +254,57 @@ export function PlatformProvider({
       const sessionData = await sessionRes.json();
       setBackendConfigured(Boolean(sessionData.backendConfigured));
       setEmail(sessionData.email || null);
-
       if (!sessionData.backendConfigured) {
         setMember(null);
         setAuthError(sessionData.error || "Backend environment is not configured.");
+        setSessionStatus("backend_unavailable");
+      } else if (!sessionData.membership) {
+        setMember(null);
+        setAuthError(sessionData.error || "Sign in required.");
+        setSessionStatus("unauthenticated");
+      } else {
+        lastAuthMemberRef.current = sessionData.membership;
+        setMember(sessionData.membership);
+        setAuthError(null);
+        setSessionStatus("authenticated");
+      }
+    } catch {
+      setSessionStatus((prev) => (prev === "loading" ? "unauthenticated" : prev));
+    }
+  }, []);
+
+  const refreshWorkspace = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setIsLoadingData(true);
+    }
+    setDataError(null);
+    try {
+      const rawStoredCycle = readRawStoredCycle();
+      const isExplicitAll = rawStoredCycle === ALL_CYCLES_SENTINEL;
+      const currentCycleChoice =
+        activeCycleIdRef.current || (isExplicitAll ? "" : resolveStoredCycleId());
+      const currentDeptChoice =
+        lastAuthMemberRef.current?.department_id ||
+        activeDepartmentIdRef.current ||
+        readStoredDeptId();
+
+      const qs = new URLSearchParams({
+        action: "workspace",
+        cycle: currentCycleChoice,
+        department: currentDeptChoice,
+        explicitAll: isExplicitAll ? "1" : "0",
+      });
+
+      const res = await fetch(`/api/portal?${qs.toString()}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(20000),
+      });
+
+      if (res.status === 503) {
+        const errBody = await res.json().catch(() => ({}));
+        setBackendConfigured(false);
+        setMember(null);
+        setAuthError(errBody.error || "Backend environment is not configured.");
         setSessionStatus("backend_unavailable");
         setDepartments([]);
         setCycles([]);
@@ -262,13 +312,14 @@ export function PlatformProvider({
         setAuditLogs([]);
         setMembers([]);
         setEvidence([]);
-        setIsLoadingData(false);
         return;
       }
 
-      if (!sessionData.membership) {
+      if (res.status === 401) {
+        const errBody = await res.json().catch(() => ({}));
+        setBackendConfigured(true);
         setMember(null);
-        setAuthError(sessionData.error || "Sign in required.");
+        setAuthError(errBody.error || "Sign in required.");
         setSessionStatus("unauthenticated");
         setDepartments([]);
         setCycles([]);
@@ -276,161 +327,74 @@ export function PlatformProvider({
         setAuditLogs([]);
         setMembers([]);
         setEvidence([]);
-        setIsLoadingData(false);
         return;
       }
 
-      const activeMember: Membership = sessionData.membership;
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        if (!opts?.silent || !initializedRef.current) {
+          setDataError(errBody.error || "Unable to load workspace.");
+        }
+        return;
+      }
+
+      const data = await res.json();
+      const activeMember: Membership = data.membership;
+      const loadedDepts = (data.departments || []) as PortalDepartment[];
+      const loadedCycles = (data.cycles || []) as PortalCycle[];
+      const resolvedCycle = String(data.activeCycleId || "");
+      const resolvedDept = String(data.activeDepartmentId || "");
+
       lastAuthMemberRef.current = activeMember;
+      lastFetchedScopeRef.current = { cycleId: resolvedCycle, deptId: resolvedDept };
+
+      setBackendConfigured(Boolean(data.backendConfigured ?? true));
+      setEmail(data.email || null);
       setMember(activeMember);
       setAuthError(null);
       setSessionStatus("authenticated");
+      setDepartments(loadedDepts);
+      setCycles(loadedCycles);
+      setAssignments(data.assignments || []);
+      setConfigHistory(data.configHistory || []);
+      setDynamicModules(Array.isArray(data.modules) ? data.modules : []);
+      setDynamicCategories(Array.isArray(data.categories) ? data.categories : []);
+      setOverview(Array.isArray(data.overview) ? data.overview : []);
+      setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
+      setMembers(Array.isArray(data.members) ? data.members : []);
+      setEvidence(Array.isArray(data.evidence) ? data.evidence : []);
 
-      const currentCycleChoice =
-        activeCycleIdRef.current ||
-        (readRawStoredCycle() === ALL_CYCLES_SENTINEL ? "" : resolveStoredCycleId());
-      const currentDeptChoice =
-        activeMember.department_id ||
-        activeDepartmentIdRef.current ||
-        readStoredDeptId();
-
-      if (activeMember.department_id) {
-        activeDepartmentIdRef.current = activeMember.department_id;
-        setActiveDepartmentIdState(activeMember.department_id);
+      if (resolvedCycle && !isExplicitAll && activeCycleIdRef.current !== resolvedCycle) {
+        setActiveCycleId(resolvedCycle);
+      } else if (activeCycleIdRef.current !== resolvedCycle) {
+        activeCycleIdRef.current = resolvedCycle;
+        setActiveCycleIdState(resolvedCycle);
       }
 
-      const query = `&cycle=${encodeURIComponent(currentCycleChoice)}&department=${encodeURIComponent(
-        currentDeptChoice
-      )}`;
-
-      const isPrivilegedAdmin =
-        activeMember.role === "super_admin" ||
-        activeMember.role === "dean" ||
-        activeMember.role === "department_admin";
-
-      const [bootRes, ovRes, auditRes, memRes, evRes] = await Promise.all([
-        fetch("/api/portal?action=bootstrap", { cache: "no-store" }),
-        activeMember.role !== "developer"
-          ? fetch(`/api/portal?action=overview${query}`, { cache: "no-store" })
-          : Promise.resolve(null),
-        fetch(`/api/portal?action=audit&page=0${query}`, { cache: "no-store" }),
-        isPrivilegedAdmin
-          ? fetch("/api/portal?action=members", { cache: "no-store" })
-          : Promise.resolve(null),
-        activeMember.role !== "developer"
-          ? fetch(`/api/portal?action=evidence${query}`, { cache: "no-store" })
-          : Promise.resolve(null),
-      ]);
-
-      let resolvedCycleAfterBoot = currentCycleChoice;
-      let resolvedDeptAfterBoot = currentDeptChoice;
-
-      if (bootRes.ok) {
-        const boot = await bootRes.json();
-        const loadedDepts = (boot.departments || []) as PortalDepartment[];
-        const loadedCycles = (boot.cycles || []) as PortalCycle[];
-        setDepartments(loadedDepts);
-        setCycles(loadedCycles);
-        setAssignments(boot.assignments || []);
-        setConfigHistory(boot.configHistory || []);
-        setDynamicModules(Array.isArray(boot.modules) ? boot.modules : []);
-        setDynamicCategories(Array.isArray(boot.categories) ? boot.categories : []);
-        if (boot.config?.value) {
-          const serverPalette: ThemePalette =
-            boot.config.value.palette === "navy" ? "navy" : "forest";
-          applyPaletteToDom(serverPalette);
-          setBranding((prev) => ({
-            ...prev,
-            institutionName:
-              boot.config.value.institutionName || prev.institutionName,
-            portalName: boot.config.value.portalName || prev.portalName,
-            palette: serverPalette,
-            academicYear: boot.config.value.academicYear || prev.academicYear,
-          }));
-        }
-
-        // Validate persisted cycle choice against loaded DB cycles; default fresh sessions to latest cycle
-        const rawStoredCycle = readRawStoredCycle();
-        const isExplicitAllCycles = rawStoredCycle === ALL_CYCLES_SENTINEL;
-        const storedCycleExists =
-          Boolean(currentCycleChoice) &&
-          loadedCycles.some((c) => c.id === currentCycleChoice);
-        if (!isExplicitAllCycles && !storedCycleExists && loadedCycles.length > 0) {
-          resolvedCycleAfterBoot = loadedCycles[0].id;
-          setActiveCycleId(resolvedCycleAfterBoot);
-        } else if (storedCycleExists && activeCycleIdRef.current !== currentCycleChoice) {
-          setActiveCycleIdState(currentCycleChoice);
-          activeCycleIdRef.current = currentCycleChoice;
-        }
-
-        if (!activeMember.department_id && currentDeptChoice) {
-          const deptExists = loadedDepts.some((d) => d.id === currentDeptChoice);
-          if (!deptExists) {
-            resolvedDeptAfterBoot = "";
-            setActiveDepartmentId("");
-          }
-        }
-      } else {
-        const bootErr = await bootRes.json().catch(() => ({}));
-        setDataError(bootErr.error || "Unable to bootstrap workspace.");
-      }
-
-      const scopeChangedAfterBoot =
-        resolvedCycleAfterBoot !== currentCycleChoice ||
-        resolvedDeptAfterBoot !== currentDeptChoice;
-
-      if (scopeChangedAfterBoot) {
-        const syncedQuery = `&cycle=${encodeURIComponent(
-          resolvedCycleAfterBoot
-        )}&department=${encodeURIComponent(resolvedDeptAfterBoot)}`;
-        const [ov2, audit2, ev2] = await Promise.all([
-          activeMember.role !== "developer"
-            ? fetch(`/api/portal?action=overview${syncedQuery}`, { cache: "no-store" })
-            : Promise.resolve(null),
-          fetch(`/api/portal?action=audit&page=0${syncedQuery}`, { cache: "no-store" }),
-          activeMember.role !== "developer"
-            ? fetch(`/api/portal?action=evidence${syncedQuery}`, { cache: "no-store" })
-            : Promise.resolve(null),
-        ]);
-        if (ov2 && ov2.ok) {
-          const ovData = await ov2.json();
-          setOverview(ovData.data || []);
-        } else if (activeMember.role !== "developer") {
-          setOverview([]);
-        }
-        if (audit2.ok) {
-          const aData = await audit2.json();
-          setAuditLogs(aData.data || []);
-        }
-        if (ev2 && ev2.ok) {
-          const eData = await ev2.json();
-          setEvidence(eData.data || []);
-        }
-      } else {
-        if (ovRes && ovRes.ok) {
-          const ovData = await ovRes.json();
-          setOverview(ovData.data || []);
-        } else if (ovRes && !ovRes.ok) {
-          setOverview([]);
-        }
-
-        if (auditRes.ok) {
-          const aData = await auditRes.json();
-          setAuditLogs(aData.data || []);
-        }
-
-        if (evRes && evRes.ok) {
-          const eData = await evRes.json();
-          setEvidence(eData.data || []);
+      if (activeDepartmentIdRef.current !== resolvedDept) {
+        if (activeMember.department_id) {
+          activeDepartmentIdRef.current = resolvedDept;
+          setActiveDepartmentIdState(resolvedDept);
+        } else {
+          setActiveDepartmentId(resolvedDept);
         }
       }
 
-      if (memRes && memRes.ok) {
-        const mData = await memRes.json();
-        setMembers(mData.data || []);
+      if (data.config?.value) {
+        const serverPalette: ThemePalette =
+          data.config.value.palette === "navy" ? "navy" : "forest";
+        applyPaletteToDom(serverPalette);
+        setBranding((prev) => ({
+          ...prev,
+          institutionName:
+            data.config.value.institutionName || prev.institutionName,
+          portalName: data.config.value.portalName || prev.portalName,
+          palette: serverPalette,
+          academicYear: data.config.value.academicYear || prev.academicYear,
+        }));
       }
 
-      initializedRef.current = bootRes.ok;
+      initializedRef.current = true;
     } catch {
       if (!opts?.silent || !initializedRef.current) {
         setDataError("Unable to reach the backend service. Please retry.");
@@ -443,25 +407,39 @@ export function PlatformProvider({
   }, [applyPaletteToDom, setActiveCycleId, setActiveDepartmentId]);
 
   useEffect(() => {
-    if (pathname === "/") {
-      // Landing page needs zero auth/workspace blocking requests
+    const isPublicOrLogin =
+      pathname === "/" || pathname.startsWith("/auth") || pathname.endsWith("/login");
+    if (pathname === "/" || pathname === "/unauthorized") {
       setSessionStatus((prev) => (prev === "loading" ? "unauthenticated" : prev));
+      return;
+    }
+    if (isPublicOrLogin) {
+      if (!initializedRef.current) {
+        void checkBackendSessionOnly();
+      }
       return;
     }
     if (!initializedRef.current) {
       void refreshWorkspace();
     }
-  }, [pathname, refreshWorkspace]);
+  }, [pathname, checkBackendSessionOnly, refreshWorkspace]);
 
   // Continuously sync dashboard/module state when returning to or focusing a tab
   useEffect(() => {
-    if (pathname === "/") return;
+    if (
+      pathname === "/" ||
+      pathname === "/unauthorized" ||
+      pathname.startsWith("/auth") ||
+      pathname.endsWith("/login")
+    ) {
+      return;
+    }
     let lastSyncAt = Date.now();
     const triggerSilentRefresh = () => {
       if (document.visibilityState !== "visible") return;
       if (!initializedRef.current || !lastAuthMemberRef.current) return;
       const now = Date.now();
-      if (now - lastSyncAt < 8000) return;
+      if (now - lastSyncAt < 15000) return;
       lastSyncAt = now;
       void refreshWorkspace({ silent: true });
     };
@@ -473,56 +451,67 @@ export function PlatformProvider({
     };
   }, [pathname, refreshWorkspace]);
 
-  // Lightweight scoped refresh when filters change (re-fetches overview + audit + evidence strictly for selected cycle & dept)
+  // Lightweight scoped refresh when filters change (1 combined request with AbortController)
   useEffect(() => {
     const activeMember = lastAuthMemberRef.current;
     if (!initializedRef.current || !activeMember) return;
-    const query = `&cycle=${encodeURIComponent(activeCycleId)}&department=${encodeURIComponent(
-      activeMember.department_id || activeDepartmentId
-    )}`;
-    let cancelled = false;
+    const effectiveDept = activeMember.department_id || activeDepartmentId;
+    if (
+      lastFetchedScopeRef.current.cycleId === activeCycleId &&
+      lastFetchedScopeRef.current.deptId === effectiveDept
+    ) {
+      return;
+    }
+    lastFetchedScopeRef.current = { cycleId: activeCycleId, deptId: effectiveDept };
+
+    const controller = new AbortController();
+    const qs = new URLSearchParams({
+      action: "scoped_data",
+      cycle: activeCycleId,
+      department: effectiveDept,
+    });
+
     if (activeMember.role !== "developer") {
       setOverview([]);
       setEvidence([]);
     }
     setAuditLogs([]);
-    void Promise.all([
-      activeMember.role !== "developer"
-        ? fetch(`/api/portal?action=overview${query}`, { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((j) => {
-              if (!cancelled && j?.data) setOverview(j.data);
-            })
-        : Promise.resolve(),
-      fetch(`/api/portal?action=audit&page=0${query}`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          if (!cancelled && j?.data) setAuditLogs(j.data);
-        }),
-      activeMember.role !== "developer"
-        ? fetch(`/api/portal?action=evidence${query}`, { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((j) => {
-              if (!cancelled && j?.data) setEvidence(j.data);
-            })
-        : Promise.resolve(),
-    ]);
+
+    void fetch(`/api/portal?${qs.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || controller.signal.aborted) return;
+        if (activeMember.role !== "developer") {
+          setOverview(Array.isArray(j.overview) ? j.overview : []);
+          setEvidence(Array.isArray(j.evidence) ? j.evidence : []);
+        }
+        setAuditLogs(Array.isArray(j.auditLogs) ? j.auditLogs : []);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      });
+
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeCycleId, activeDepartmentId]);
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
     } catch {
       // ignore if mock backend
     }
+    initializedRef.current = false;
+    lastAuthMemberRef.current = null;
     setMember(null);
     setSessionStatus("unauthenticated");
     window.location.assign("/auth/login");
-  };
+  }, []);
 
   // Calculations stay genuinely unavailable until verified component scores are computed
   const getScoreStatus = useCallback((): WeightedScoreResult => {
@@ -544,98 +533,146 @@ export function PlatformProvider({
       ? activeDepartmentId
       : null;
 
-  const myAssignedIds =
-    member?.role === "coordinator"
-      ? assignments
-          .filter((a) => a.user_id === member.user_id)
-          .map((a) => a.category_id)
-      : [];
-
-  const { modules: filteredModules, categories: filteredCategories } =
-    member?.role === "coordinator"
-      ? filterModulesAndCategoriesForCoordinator(
-          dynamicModules,
-          dynamicCategories,
-          scopedModuleDeptId,
-          myAssignedIds
-        )
-      : filterModulesAndCategoriesForDepartment(
-          dynamicModules,
-          dynamicCategories,
-          scopedModuleDeptId
-        );
-
-  const visibleModules = sortModulesOrderWise(filteredModules);
-  const visibleCategories = sortCategoriesOrderWise(filteredCategories, visibleModules);
-
-  const scopedOverview = filterOverviewByVisibleCategories(
-    overview,
+  const {
+    visibleModules,
     visibleCategories,
-    scopedModuleDeptId
-  );
+    categoryMap,
+    scopedOverview,
+    totalCommittedRecords,
+    coveredCategoriesCount,
+    totalInputCategoriesCount,
+  } = useMemo(() => {
+    const myAssignedIds =
+      member?.role === "coordinator"
+        ? assignments
+            .filter((a) => a.user_id === member.user_id)
+            .map((a) => a.category_id)
+        : [];
 
-  const totalCommittedRecords = scopedOverview.reduce(
-    (sum, item) => sum + Number(item.records || 0),
-    0
-  );
+    const { modules: filteredModules, categories: filteredCategories } =
+      member?.role === "coordinator"
+        ? filterModulesAndCategoriesForCoordinator(
+            dynamicModules,
+            dynamicCategories,
+            scopedModuleDeptId,
+            myAssignedIds
+          )
+        : filterModulesAndCategoriesForDepartment(
+            dynamicModules,
+            dynamicCategories,
+            scopedModuleDeptId
+          );
 
-  const totalInputCategories = visibleCategories.filter(
-    (c) => !["guidance", "analytics"].includes(c.view)
-  );
-  const activeInputCategoryIds = new Set(totalInputCategories.map((c) => c.id));
+    const vModules = sortModulesOrderWise(filteredModules);
+    const vCategories = sortCategoriesOrderWise(filteredCategories, vModules);
+    const cMap = new Map(vCategories.map((c) => [c.id, c]));
+    const sOverview = filterOverviewByVisibleCategories(
+      overview,
+      vCategories,
+      scopedModuleDeptId
+    );
+    const totalRecs = sOverview.reduce(
+      (sum, item) => sum + Number(item.records || 0),
+      0
+    );
+    const inputCats = vCategories.filter(
+      (c) => !["guidance", "analytics"].includes(c.view)
+    );
+    const inputIds = new Set(inputCats.map((c) => c.id));
+    const coveredCount = new Set(
+      sOverview
+        .filter(
+          (item) =>
+            Number(item.records || 0) > 0 && inputIds.has(item.category_id)
+        )
+        .map((i) => i.category_id)
+    ).size;
 
-  const coveredCategoriesCount = new Set(
-    scopedOverview
-      .filter(
-        (item) =>
-          Number(item.records || 0) > 0 &&
-          activeInputCategoryIds.has(item.category_id)
-      )
-      .map((i) => i.category_id)
-  ).size;
-
-  const totalInputCategoriesCount = totalInputCategories.length;
+    return {
+      visibleModules: vModules,
+      visibleCategories: vCategories,
+      categoryMap: cMap,
+      scopedOverview: sOverview,
+      totalCommittedRecords: totalRecs,
+      coveredCategoriesCount: coveredCount,
+      totalInputCategoriesCount: inputCats.length,
+    };
+  }, [member, assignments, dynamicModules, dynamicCategories, scopedModuleDeptId, overview]);
 
   const findCategoryById = useCallback(
-    (id: string) => visibleCategories.find((c) => c.id === id),
-    [visibleCategories]
+    (id: string) => categoryMap.get(id),
+    [categoryMap]
+  );
+
+  const contextValue = useMemo(
+    () => ({
+      sessionStatus,
+      backendConfigured,
+      authError,
+      member,
+      email,
+      departments,
+      cycles,
+      activeCycleId,
+      setActiveCycleId,
+      activeDepartmentId,
+      setActiveDepartmentId,
+      overview: scopedOverview,
+      auditLogs,
+      members,
+      evidence,
+      assignments,
+      configHistory,
+      modules: visibleModules,
+      categories: visibleCategories,
+      categoryById: findCategoryById,
+      branding,
+      setPreviewPalette,
+      refreshWorkspace,
+      signOut,
+      getScoreStatus,
+      totalCommittedRecords,
+      coveredCategoriesCount,
+      totalInputCategoriesCount,
+      isLoadingData,
+      dataError,
+    }),
+    [
+      sessionStatus,
+      backendConfigured,
+      authError,
+      member,
+      email,
+      departments,
+      cycles,
+      activeCycleId,
+      setActiveCycleId,
+      activeDepartmentId,
+      setActiveDepartmentId,
+      scopedOverview,
+      auditLogs,
+      members,
+      evidence,
+      assignments,
+      configHistory,
+      visibleModules,
+      visibleCategories,
+      findCategoryById,
+      branding,
+      setPreviewPalette,
+      refreshWorkspace,
+      signOut,
+      getScoreStatus,
+      totalCommittedRecords,
+      coveredCategoriesCount,
+      totalInputCategoriesCount,
+      isLoadingData,
+      dataError,
+    ]
   );
 
   return (
-    <PlatformContext.Provider
-      value={{
-        sessionStatus,
-        backendConfigured,
-        authError,
-        member,
-        email,
-        departments,
-        cycles,
-        activeCycleId,
-        setActiveCycleId,
-        activeDepartmentId,
-        setActiveDepartmentId,
-        overview: scopedOverview,
-        auditLogs,
-        members,
-        evidence,
-        assignments,
-        configHistory,
-        modules: visibleModules,
-        categories: visibleCategories,
-        categoryById: findCategoryById,
-        branding,
-        setPreviewPalette,
-        refreshWorkspace,
-        signOut,
-        getScoreStatus,
-        totalCommittedRecords,
-        coveredCategoriesCount,
-        totalInputCategoriesCount,
-        isLoadingData,
-        dataError,
-      }}
-    >
+    <PlatformContext.Provider value={contextValue}>
       {children}
     </PlatformContext.Provider>
   );

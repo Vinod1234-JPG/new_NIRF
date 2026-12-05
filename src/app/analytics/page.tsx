@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -65,37 +65,44 @@ export default function AnalyticsPage() {
       setEvalReports([]);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setEvalReports([]);
     setEvalLoading(true);
     const qs = new URLSearchParams({ action: "evaluate_all" });
     if (activeCycleId) qs.set("cycle", activeCycleId);
     if (activeDepartmentId) qs.set("department", activeDepartmentId);
-    fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" })
+    fetch(`/api/portal?${qs.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (!cancelled && json?.reports) setEvalReports(json.reports);
+        if (!controller.signal.aborted && json?.reports) setEvalReports(json.reports);
       })
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled) setEvalLoading(false);
+        if (!controller.signal.aborted) setEvalLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [isAuthorized, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, activeDepartmentId]);
 
   const showDeptTags =
     (member?.role === "super_admin" || member?.role === "dean") && !activeDepartmentId;
 
-  const moduleBreakdown = modules.map((m) => ({
-    module: m.code,
-    name: formatModuleDisplayName(m, departments, showDeptTags),
-    weight: `${m.weight}%`,
-    records: overview
-      .filter((o) => categoryById(o.category_id)?.module === m.code)
-      .reduce((s, r) => s + Number(r.records || 0), 0),
-  }));
+  const moduleBreakdown = useMemo(
+    () =>
+      modules.map((m) => ({
+        module: m.code,
+        name: formatModuleDisplayName(m, departments, showDeptTags),
+        weight: `${m.weight}%`,
+        records: overview
+          .filter((o) => categoryById(o.category_id)?.module === m.code)
+          .reduce((s, r) => s + Number(r.records || 0), 0),
+      })),
+    [modules, departments, showDeptTags, overview, categoryById]
+  );
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
