@@ -72,8 +72,8 @@ export function LiveFormulaPanel({
       ) : (
         <div className="space-y-4">
           {allRollups.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {allRollups.slice(0, compact ? 3 : 9).map((sr) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-96 overflow-y-auto pr-1">
+              {allRollups.slice(0, compact ? 6 : 60).map((sr) => (
                 <div
                   key={`${sr.moduleCode}-${sr.categoryId}`}
                   className="p-3.5 rounded-[var(--r-sm)] border border-border bg-panel-2 space-y-2 text-xs"
@@ -118,7 +118,7 @@ export function LiveFormulaPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {allFormulas.slice(0, compact ? 15 : 50).map((fr, idx) => (
+                  {allFormulas.slice(0, compact ? 25 : 250).map((fr, idx) => (
                     <tr key={`${fr.moduleCode}-${fr.categoryId}-${fr.cell}-${idx}`}>
                       <td className="font-mono font-bold text-accent-text whitespace-nowrap">
                         {fr.moduleCode}

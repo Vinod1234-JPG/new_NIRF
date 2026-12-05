@@ -1748,7 +1748,7 @@ export class ExcelEngine {
         const isPrimaryDeptHeader =
           /^(department|dept)(\s*(\/|&|-|:)\s*.*|\s*(code|name|centre|center|\(.*\)))?$/i.test(
             label.trim()
-          ) || /\b(owning|parent|academic)\s+(department|dept)\b/i.test(label);
+          ) || /\b(owning|parent|academic|working|home|host|primary)\s+(department|dept)\b/i.test(label);
         const alreadyHasDeptField = fields.some((f) => f.department);
         const isDeptCol =
           scope === "verified-department-and-category-assignment" &&

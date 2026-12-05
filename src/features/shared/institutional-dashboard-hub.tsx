@@ -21,6 +21,7 @@ import {
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
+  NirfPasswordInput,
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
@@ -154,6 +155,7 @@ export function InstitutionalDashboardHub({
   const [deptName, setDeptName] = useState("");
   const [deptError, setDeptError] = useState<string | null>(null);
   const [editDeptError, setEditDeptError] = useState<string | null>(null);
+  const [toggleMemberBusyId, setToggleMemberBusyId] = useState<string | null>(null);
   const [cycleName, setCycleName] = useState("");
   const [cycleYear, setCycleYear] = useState("2026");
 
@@ -265,6 +267,48 @@ export function InstitutionalDashboardHub({
       .filter(Boolean) as string[];
     if (codes.length === 0) return "All Departments";
     return codes.length <= 2 ? codes.join(", ") : `${codes.slice(0, 2).join(", ")} +${codes.length - 2}`;
+  };
+
+  const handleToggleMemberActive = async (
+    userId: string,
+    fullName: string,
+    currentlyActive: boolean
+  ) => {
+    const nextActive = !currentlyActive;
+    const verb = nextActive ? "Enable" : "Disable";
+    if (!window.confirm(`${verb} portal access for "${fullName}"?`)) return;
+    setToggleMemberBusyId(userId);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: nextActive ? "member.enable" : "member.disable",
+          data: { user_id: userId },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBanner({
+          tone: "error",
+          text: json.error || `Unable to ${verb.toLowerCase()} account.`,
+        });
+        return;
+      }
+      setBanner({
+        tone: "success",
+        text: `Account "${fullName}" ${nextActive ? "enabled" : "disabled"}.`,
+      });
+      await refreshWorkspace();
+    } catch {
+      setBanner({
+        tone: "error",
+        text: `Network error while trying to ${verb.toLowerCase()} account.`,
+      });
+    } finally {
+      setToggleMemberBusyId(null);
+    }
   };
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
@@ -1610,6 +1654,31 @@ export function InstitutionalDashboardHub({
                               Reset Password / Link
                             </button>
                           )}
+                          {m.user_id !== member?.user_id &&
+                            ["dean", "department_admin", "coordinator"].includes(m.role) && (
+                            <button
+                              type="button"
+                              disabled={toggleMemberBusyId === m.user_id}
+                              onClick={() =>
+                                void handleToggleMemberActive(
+                                  m.user_id,
+                                  m.full_name,
+                                  m.is_active
+                                )
+                              }
+                              className={`nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs ${
+                                m.is_active ? "text-semantic-warning" : "text-semantic-info"
+                              } disabled:opacity-50`}
+                            >
+                              {toggleMemberBusyId === m.user_id
+                                ? m.is_active
+                                  ? "Disabling..."
+                                  : "Enabling..."
+                                : m.is_active
+                                ? "Disable"
+                                : "Enable"}
+                            </button>
+                          )}
                           {m.user_id !== member?.user_id ? (
                             <button
                               type="button"
@@ -2114,13 +2183,11 @@ export function InstitutionalDashboardHub({
               <label className="block font-bold mb-1.5 text-text-primary">
                 Option: Set Password Directly (Instant Login)
               </label>
-              <input
-                type="password"
+              <NirfPasswordInput
                 minLength={8}
                 value={invPassword}
                 onChange={(e) => setInvPassword(e.target.value)}
                 placeholder="Min 8 chars for instant login, or leave blank for activation link"
-                className="nirf-input"
               />
               <p className="text-xs text-text-muted mt-1">
                 Leaving blank creates an activation link. Entering a password confirms the account immediately without needing email delivery.
@@ -2224,13 +2291,11 @@ export function InstitutionalDashboardHub({
               <label className="block font-bold mb-1.5 text-text-primary">
                 New Password (Optional — Leave blank for Recovery Link)
               </label>
-              <input
-                type="password"
+              <NirfPasswordInput
                 minLength={8}
                 value={resetPassword}
                 onChange={(e) => setResetPassword(e.target.value)}
                 placeholder="Min 8 characters to set password directly"
-                className="nirf-input"
               />
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-border">

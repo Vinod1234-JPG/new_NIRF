@@ -681,12 +681,20 @@ export default function InstitutionalAccessPage() {
                     </span>
                     <input
                       id="new-pw"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       autoComplete="new-password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Create password (min. 8 characters)"
                     />
+                    <button
+                      type="button"
+                      className={styles.eyeb}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      <PortalIcon name={showPassword ? "eyeoff" : "eye"} />
+                    </button>
                   </div>
                   <div className={styles.fld}>
                     <label htmlFor="confirm-pw" className={styles.srOnly}>
@@ -697,12 +705,20 @@ export default function InstitutionalAccessPage() {
                     </span>
                     <input
                       id="confirm-pw"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       autoComplete="new-password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
                     />
+                    <button
+                      type="button"
+                      className={styles.eyeb}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      <PortalIcon name={showPassword ? "eyeoff" : "eye"} />
+                    </button>
                   </div>
                   <button
                     type="submit"

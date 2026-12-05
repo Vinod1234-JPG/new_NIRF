@@ -432,9 +432,13 @@ export function PlatformProvider({
 
       initializedRef.current = bootRes.ok;
     } catch {
-      setDataError("Unable to reach the backend service. Please retry.");
+      if (!opts?.silent || !initializedRef.current) {
+        setDataError("Unable to reach the backend service. Please retry.");
+      }
     } finally {
-      setIsLoadingData(false);
+      if (!opts?.silent) {
+        setIsLoadingData(false);
+      }
     }
   }, [applyPaletteToDom, setActiveCycleId, setActiveDepartmentId]);
 

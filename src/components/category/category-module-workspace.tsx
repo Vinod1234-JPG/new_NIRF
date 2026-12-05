@@ -180,6 +180,7 @@ export function CategoryModuleWorkspace({
   const archiveLockRef = React.useRef(false);
   const importLockRef = React.useRef(false);
   const dedupeLockRef = React.useRef(false);
+  const loadSeqRef = React.useRef(0);
 
   useEffect(() => {
     if (!activeCategory) return;
@@ -241,6 +242,7 @@ export function CategoryModuleWorkspace({
 
   const loadCategoryData = useCallback(async () => {
     if (!activeCategory) return;
+    const reqSeq = ++loadSeqRef.current;
 
     const formulasPromise =
       activeCategory.formulaCount > 0
@@ -251,9 +253,13 @@ export function CategoryModuleWorkspace({
           )
             .then((r) => (r.ok ? r.json() : null))
             .then((fData) => {
-              if (fData) setSheetFormulas(fData.items || []);
+              if (loadSeqRef.current === reqSeq && fData) {
+                setSheetFormulas(fData.items || []);
+              }
             })
-        : Promise.resolve().then(() => setSheetFormulas([]));
+        : Promise.resolve().then(() => {
+            if (loadSeqRef.current === reqSeq) setSheetFormulas([]);
+          });
 
     if (
       sessionStatus !== "authenticated" ||
@@ -261,6 +267,7 @@ export function CategoryModuleWorkspace({
       activeCategory.view === "guidance"
     ) {
       await formulasPromise;
+      if (loadSeqRef.current !== reqSeq) return;
       setRecords([]);
       setTotalRecords(0);
       setDistribution([]);
@@ -308,6 +315,7 @@ export function CategoryModuleWorkspace({
       ]);
 
       const recJson = await recRes.json();
+      if (loadSeqRef.current !== reqSeq) return;
       if (!recRes.ok) {
         throw new Error(recJson.error || "Unable to fetch records.");
       }
@@ -316,30 +324,38 @@ export function CategoryModuleWorkspace({
 
       if (evalRes.ok) {
         const evalJson = await evalRes.json().catch(() => null);
-        setModuleEval(evalJson?.report || null);
-      } else {
+        if (loadSeqRef.current === reqSeq) {
+          setModuleEval(evalJson?.report || null);
+        }
+      } else if (loadSeqRef.current === reqSeq) {
         setModuleEval(null);
       }
 
       if (distRes && distRes.ok) {
         const distJson = await distRes.json();
-        setDistribution(
-          (distJson.data || []).map(
-            (item: { label: string; records: number }) => ({
-              label: item.label,
-              records: Number(item.records),
-            })
-          )
-        );
-      } else {
+        if (loadSeqRef.current === reqSeq) {
+          setDistribution(
+            (distJson.data || []).map(
+              (item: { label: string; records: number }) => ({
+                label: item.label,
+                records: Number(item.records),
+              })
+            )
+          );
+        }
+      } else if (loadSeqRef.current === reqSeq) {
         setDistribution([]);
       }
     } catch (err) {
-      setRecordsError(
-        err instanceof Error ? err.message : "Failed to load category records."
-      );
+      if (loadSeqRef.current === reqSeq) {
+        setRecordsError(
+          err instanceof Error ? err.message : "Failed to load category records."
+        );
+      }
     } finally {
-      setLoadingRecords(false);
+      if (loadSeqRef.current === reqSeq) {
+        setLoadingRecords(false);
+      }
     }
   }, [
     activeCategory,

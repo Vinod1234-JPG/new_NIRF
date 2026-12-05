@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
-import { NirfModal } from "@/components/ui/nirf-ui";
+import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
 import {
   TemplateUpdateModal,
   type TemplateUpdateTarget,
@@ -51,7 +51,9 @@ export function DepartmentAdminHub() {
   const dept = departments.find((d) => d.id === member?.department_id);
   const activeCycleName = cycles.find((c) => c.id === activeCycleId)?.name;
   const deptCategories = categories.filter(
-    (c) => c.scope === "verified-department-and-category-assignment"
+    (c) =>
+      c.scope === "verified-department-and-category-assignment" &&
+      !["guidance", "analytics"].includes(c.view)
   );
   const deptCoordinators = members.filter((m) => m.role === "coordinator");
 
@@ -208,26 +210,54 @@ export function DepartmentAdminHub() {
     }
   };
 
-  const handleDisableCoordinator = async (userId: string) => {
-    if (!window.confirm("Disable this coordinator account? Audit history is preserved.")) return;
-    const res = await fetch("/api/portal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "member.disable",
-        data: { user_id: userId },
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setBanner({
-        tone: "error",
-        text: json.error || "Unable to disable account.",
-      });
+  const [toggleBusyId, setToggleBusyId] = useState<string | null>(null);
+
+  const handleToggleCoordinatorActive = async (
+    userId: string,
+    fullName: string,
+    currentlyActive: boolean
+  ) => {
+    const nextActive = !currentlyActive;
+    const verb = nextActive ? "Enable" : "Disable";
+    if (
+      !window.confirm(
+        `${verb} coordinator account for "${fullName}"? Audit history is preserved.`
+      )
+    ) {
       return;
     }
-    setBanner({ tone: "success", text: "Coordinator account disabled." });
-    await refreshWorkspace();
+    setToggleBusyId(userId);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: nextActive ? "member.enable" : "member.disable",
+          data: { user_id: userId },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBanner({
+          tone: "error",
+          text: json.error || `Unable to ${verb.toLowerCase()} account.`,
+        });
+        return;
+      }
+      setBanner({
+        tone: "success",
+        text: `Coordinator account "${fullName}" ${nextActive ? "enabled" : "disabled"}.`,
+      });
+      await refreshWorkspace();
+    } catch {
+      setBanner({
+        tone: "error",
+        text: `Network error while trying to ${verb.toLowerCase()} account.`,
+      });
+    } finally {
+      setToggleBusyId(null);
+    }
   };
 
   return (
@@ -511,16 +541,31 @@ export function DepartmentAdminHub() {
                           <PortalIcon name="grid" />
                           <span>Assign Categories</span>
                         </button>
-                        {c.is_active && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDisableCoordinator(c.user_id)}
-                            className="text-semantic-error font-bold hover:underline inline-flex items-center gap-1"
-                          >
-                            <PortalIcon name="lock" />
-                            <span>Disable</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={toggleBusyId === c.user_id}
+                          onClick={() =>
+                            void handleToggleCoordinatorActive(
+                              c.user_id,
+                              c.full_name,
+                              c.is_active
+                            )
+                          }
+                          className={`${
+                            c.is_active ? "text-semantic-error" : "text-semantic-info"
+                          } font-bold hover:underline inline-flex items-center gap-1 disabled:opacity-50`}
+                        >
+                          <PortalIcon name={c.is_active ? "lock" : "check"} />
+                          <span>
+                            {toggleBusyId === c.user_id
+                              ? c.is_active
+                                ? "Disabling..."
+                                : "Enabling..."
+                              : c.is_active
+                              ? "Disable"
+                              : "Enable"}
+                          </span>
+                        </button>
                       </td>
                     </tr>
                   );
@@ -838,13 +883,11 @@ export function DepartmentAdminHub() {
               <label className="block font-bold mb-1.5 text-text-primary">
                 Option: Set Password Directly (Instant Login)
               </label>
-              <input
-                type="password"
+              <NirfPasswordInput
                 minLength={8}
                 value={invPassword}
                 onChange={(e) => setInvPassword(e.target.value)}
                 placeholder="Min 8 chars for instant login, or leave blank for link"
-                className="nirf-input"
               />
             </div>
             <div className="flex justify-end gap-2 pt-3 border-t border-border">

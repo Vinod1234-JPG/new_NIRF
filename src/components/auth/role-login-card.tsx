@@ -482,39 +482,63 @@ export function RoleLoginCard({
                     <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
                       <Lock className="h-4 w-4" aria-hidden="true" />
                     </div>
-                    <input
-                      id="new-password"
-                      type="password"
-                      minLength={8}
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      className="nirf-input pl-10"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label
-                    htmlFor="confirm-password"
-                    className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
-                  >
-                    Confirm Password
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
-                      <Lock className="h-4 w-4" aria-hidden="true" />
+                      <input
+                        id="new-password"
+                        type={showPassword ? "text" : "password"}
+                        minLength={8}
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        className="nirf-input pl-10 pr-12"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute inset-y-0 right-0 px-3.5 flex items-center text-text-muted hover:text-text-primary"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
                     </div>
-                    <input
-                      id="confirm-password"
-                      type="password"
-                      minLength={8}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="nirf-input pl-10"
-                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="confirm-password"
+                      className="block text-xs font-bold text-text-muted uppercase tracking-wider mb-2"
+                    >
+                      Confirm Password
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-muted">
+                        <Lock className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <input
+                        id="confirm-password"
+                        type={showPassword ? "text" : "password"}
+                        minLength={8}
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="nirf-input pl-10 pr-12"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute inset-y-0 right-0 px-3.5 flex items-center text-text-muted hover:text-text-primary"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
                   </div>
                 </div>
                 <button

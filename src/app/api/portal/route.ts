@@ -271,39 +271,47 @@ export async function GET(request: Request) {
 
       const recordsByCat: Record<string, Array<Record<string, string | number>>> = {};
       if (targetCatIds.length > 0) {
-        const recRes = await fetchAllRecordsPaginated(
-          (from, to) => {
-            let recQuery = client
-              .from("nirf_records")
-              .select("id,category_id,values,source_row,created_at")
-              .in("category_id", targetCatIds)
-              .is("deleted_at", null)
-              .order("created_at", { ascending: true })
-              .order("id", { ascending: true })
-              .range(from, to);
-            if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
-            if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
-            return recQuery;
-          },
-          50000
-        );
+        const allRecs: Array<{
+          id: string;
+          category_id: string;
+          values: Record<string, string | number>;
+          source_row: number | null;
+          created_at?: string;
+        }> = [];
+        for (let i = 0; i < targetCatIds.length; i += 40) {
+          const catChunk = targetCatIds.slice(i, i + 40);
+          const recRes = await fetchAllRecordsPaginated(
+            (from, to) => {
+              let recQuery = client
+                .from("nirf_records")
+                .select("id,category_id,values,source_row,created_at")
+                .in("category_id", catChunk)
+                .is("deleted_at", null)
+                .order("created_at", { ascending: true })
+                .order("id", { ascending: true })
+                .range(from, to);
+              if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
+              if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
+              return recQuery;
+            },
+            50000
+          );
+          if (recRes.error) {
+            return fail("Unable to load module records for formula evaluation.", 503);
+          }
+          allRecs.push(...(recRes.data as typeof allRecs));
+        }
+
         const grouped: Record<
           string,
           Array<{ id: string; values: Record<string, string | number>; source_row: number | null; created_at?: string }>
         > = {};
-        for (const r of recRes.data || []) {
-          const catKey = String((r as { category_id?: string }).category_id || "");
+        for (const r of allRecs) {
+          const catKey = String(r.category_id || "");
           if (!grouped[catKey]) grouped[catKey] = [];
-          const vals = (r as { values?: unknown }).values;
+          const vals = r.values;
           if (vals && typeof vals === "object") {
-            grouped[catKey].push(
-              r as {
-                id: string;
-                values: Record<string, string | number>;
-                source_row: number | null;
-                created_at?: string;
-              }
-            );
+            grouped[catKey].push(r);
           }
         }
         for (const cat of adminDeptScoped.categories) {
@@ -515,9 +523,10 @@ export async function GET(request: Request) {
       if (category && !(await isCategoryAllocatedToMembership(client, category, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
-      const field = url.searchParams.get("field");
+      const field = url.searchParams.get("field") || "";
       if (
         !category ||
+        !field ||
         !category.fields.some(
           (f) =>
             f.key === field &&
@@ -532,9 +541,40 @@ export async function GET(request: Request) {
         p_department: department,
         p_field: field,
       });
-      return result.error
-        ? fail("Distribution unavailable.", 503)
-        : NextResponse.json({ data: result.data });
+      if (!result.error && Array.isArray(result.data)) {
+        return NextResponse.json({ data: result.data });
+      }
+      const fallbackRes = await fetchAllRecordsPaginated<{
+        values: Record<string, unknown>;
+      }>((from, to) => {
+        let q = client
+          .from("nirf_records")
+          .select("values")
+          .eq("category_id", category.id)
+          .is("deleted_at", null)
+          .order("id", { ascending: true })
+          .range(from, to);
+        if (cycle) q = q.eq("cycle_id", cycle);
+        if (department) q = q.eq("department_id", department);
+        return q;
+      }, 50000);
+      if (fallbackRes.error) {
+        return fail("Distribution unavailable.", 503);
+      }
+      const distCounts = new Map<string, number>();
+      for (const row of fallbackRes.data) {
+        const rawVal = row.values?.[field];
+        const label =
+          rawVal === null || rawVal === undefined || String(rawVal).trim() === ""
+            ? "Not recorded"
+            : String(rawVal).trim();
+        distCounts.set(label, (distCounts.get(label) || 0) + 1);
+      }
+      const distRows = Array.from(distCounts.entries())
+        .map(([label, records]) => ({ label, records }))
+        .sort((a, b) => b.records - a.records)
+        .slice(0, 30);
+      return NextResponse.json({ data: distRows });
     }
 
     return fail("Unknown operation", 404);
@@ -737,13 +777,143 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, assignedCount: cleanCatIds.length });
     }
 
+    if (body.action === "member.disable" || body.action === "member.enable") {
+      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+        return fail("You are not authorized to change member activation state.", 403);
+      }
+      const nextActive = body.action === "member.enable";
+      const targetUserId = String(body.data?.user_id || "").trim();
+      if (!uuid.safeParse(targetUserId).success) {
+        return fail("Select a valid team account.");
+      }
+      if (targetUserId === membership.user_id && !nextActive) {
+        return fail("You cannot disable your own currently active session account.", 400);
+      }
+
+      const adminClient = getAdminSupabaseClient();
+      if (!adminClient) {
+        if (nextActive) {
+          return fail("SUPABASE_SERVICE_ROLE_KEY is required to re-enable accounts.", 503);
+        }
+        const rpcRes = await client.rpc("nirf_admin_action", {
+          p_action: "member.disable",
+          p_data: { user_id: targetUserId },
+        });
+        return rpcRes.error
+          ? fail("Unable to update account activation status.", 403)
+          : NextResponse.json({ ok: true, is_active: false });
+      }
+
+      const { data: targetMember, error: targetErr } = await adminClient
+        .from("nirf_memberships")
+        .select("user_id,full_name,role,department_id,is_active")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+
+      if (targetErr || !targetMember) {
+        return fail("Target account membership not found.", 404);
+      }
+
+      const canManage =
+        (["super_admin", "dean"].includes(membership.role) &&
+          ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
+        (membership.role === "department_admin" &&
+          targetMember.role === "coordinator" &&
+          targetMember.department_id === membership.department_id);
+
+      if (!canManage) {
+        return fail("You are not authorized to enable or disable this account.", 403);
+      }
+
+      const { error: updErr } = await adminClient
+        .from("nirf_memberships")
+        .update({ is_active: nextActive })
+        .eq("user_id", targetUserId);
+
+      if (updErr) {
+        return fail(`Failed to update account status: ${updErr.message}`, 500);
+      }
+
+      await adminClient
+        .from("nirf_audit")
+        .insert({
+          actor_id: membership.user_id,
+          actor_role: membership.role,
+          department_id: targetMember.department_id,
+          action: nextActive ? "member.enabled" : "member.disabled",
+          after_values: {
+            user_id: targetUserId,
+            role: targetMember.role,
+            is_active: nextActive,
+          },
+        })
+        .then(
+          () => undefined,
+          () => undefined
+        );
+
+      return NextResponse.json({ ok: true, is_active: nextActive });
+    }
+
+    if (body.action === "dedupe") {
+      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
+        return fail("Only Super Admin, Dean, or Department HOD can clean duplicate rows.", 403);
+      }
+      const adminClient = getAdminSupabaseClient();
+      if (!adminClient) {
+        return fail("SUPABASE_SERVICE_ROLE_KEY is required to clean duplicate rows.", 503);
+      }
+      const snap = await loadCustomModulesSnapshot(adminClient);
+      const scoped = filterSnapshotForMembership(snap, membership);
+      const targetCategoryId = typeof body.category === "string" ? body.category.trim() : "";
+      const targetModuleCode =
+        typeof body.module === "string" ? body.module.trim().toUpperCase() : "";
+      const cycleId = typeof body.cycle === "string" && uuid.safeParse(body.cycle).success ? body.cycle : null;
+      const requestedDept =
+        typeof body.department === "string" && uuid.safeParse(body.department).success
+          ? body.department
+          : null;
+      const effectiveDeptId =
+        membership.role === "department_admin" ? membership.department_id : requestedDept;
+
+      const targetCatIds = targetCategoryId
+        ? scoped.categories
+            .filter((c) => c.id === targetCategoryId)
+            .map((c) => c.id)
+        : targetModuleCode
+        ? scoped.categories
+            .filter((c) => c.module === targetModuleCode)
+            .map((c) => c.id)
+        : scoped.categories.map((c) => c.id);
+
+      if (targetCatIds.length === 0) {
+        return fail("No accessible categories matched duplicate cleanup scope.", 404);
+      }
+
+      const dedupeRes = await deduplicatePortalRecords({
+        adminClient,
+        userId: membership.user_id,
+        actorRole: membership.role,
+        categoryIds: targetCatIds,
+        cycleId,
+        departmentId: effectiveDeptId,
+      });
+      if (dedupeRes.error) {
+        return fail(dedupeRes.error, 500);
+      }
+      return NextResponse.json({
+        ok: true,
+        removed: dedupeRes.removed,
+        groupsCleaned: dedupeRes.groupsCleaned,
+      });
+    }
+
     if (
       [
         "department.create",
         "cycle.create",
         "config.publish",
         "assignment.set",
-        "member.disable",
       ].includes(body.action)
     ) {
       if (membership.role === "dean" && body.action === "cycle.create") {
@@ -769,59 +939,6 @@ export async function POST(request: Request) {
           after_values: { name: cycleName, year: cycleYear },
         });
         return NextResponse.json({ ok: true });
-      }
-
-      if (body.action === "dedupe") {
-        if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
-          return fail("Only Super Admin, Dean, or Department HOD can clean duplicate rows.", 403);
-        }
-        const adminClient = getAdminSupabaseClient();
-        if (!adminClient) {
-          return fail("SUPABASE_SERVICE_ROLE_KEY is required to clean duplicate rows.", 503);
-        }
-        const snap = await loadCustomModulesSnapshot(adminClient);
-        const scoped = filterSnapshotForMembership(snap, membership);
-        const targetCategoryId = typeof body.category === "string" ? body.category.trim() : "";
-        const targetModuleCode =
-          typeof body.module === "string" ? body.module.trim().toUpperCase() : "";
-        const cycleId = typeof body.cycle === "string" && uuid.safeParse(body.cycle).success ? body.cycle : null;
-        const requestedDept =
-          typeof body.department === "string" && uuid.safeParse(body.department).success
-            ? body.department
-            : null;
-        const effectiveDeptId =
-          membership.role === "department_admin" ? membership.department_id : requestedDept;
-
-        const targetCatIds = targetCategoryId
-          ? scoped.categories
-              .filter((c) => c.id === targetCategoryId)
-              .map((c) => c.id)
-          : targetModuleCode
-          ? scoped.categories
-              .filter((c) => c.module === targetModuleCode)
-              .map((c) => c.id)
-          : scoped.categories.map((c) => c.id);
-
-        if (targetCatIds.length === 0) {
-          return fail("No accessible categories matched duplicate cleanup scope.", 404);
-        }
-
-        const dedupeRes = await deduplicatePortalRecords({
-          adminClient,
-          userId: membership.user_id,
-          actorRole: membership.role,
-          categoryIds: targetCatIds,
-          cycleId,
-          departmentId: effectiveDeptId,
-        });
-        if (dedupeRes.error) {
-          return fail(dedupeRes.error, 500);
-        }
-        return NextResponse.json({
-          ok: true,
-          removed: dedupeRes.removed,
-          groupsCleaned: dedupeRes.groupsCleaned,
-        });
       }
 
       const result = await client.rpc("nirf_admin_action", {
