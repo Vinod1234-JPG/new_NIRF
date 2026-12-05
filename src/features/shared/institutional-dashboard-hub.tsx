@@ -8,6 +8,7 @@ import {
   MAX_EXCEL_MODULES,
   deriveExcelModuleMeta,
   formatModuleDisplayName,
+  groupModulesByDepartment,
   inferDepartmentFromRelativePath,
   roleNames,
 } from "@/features/portal/model";
@@ -250,14 +251,23 @@ export function InstitutionalDashboardHub({
       modules.map((m) => {
         const moduleCats = categories.filter((c) => c.module === m.code);
         const updateStatus = getModuleUpdateStatus(moduleCats, countsByCategory);
+        const deptIds = Array.isArray(m.departmentIds) ? m.departmentIds : [];
+        const deptSearchText = deptIds
+          .map((id) => {
+            const d = departments.find((dep) => dep.id === id);
+            return d ? `${d.code} ${d.name}` : "";
+          })
+          .join(" ");
 
         return {
           code: m.code,
           name: formatModuleDisplayName(m, departments, !selectedScopeDept),
+          cleanName: formatModuleDisplayName(m, departments, false),
           rawName: m.name,
           weight: m.weight,
           filename: m.filename,
-          departmentIds: Array.isArray(m.departmentIds) ? m.departmentIds : [],
+          departmentIds: deptIds,
+          deptSearchText,
           totalCategories: moduleCats.length,
           inputCategories: updateStatus.totalCount,
           populatedCategories: updateStatus.updatedCount,
@@ -268,12 +278,36 @@ export function InstitutionalDashboardHub({
     [modules, categories, countsByCategory, departments, selectedScopeDept]
   );
 
+  const filteredModuleStats = useMemo(() => {
+    const q = moduleFilter.trim().toLowerCase();
+    if (!q) return moduleStats;
+    return moduleStats.filter((m) =>
+      `${m.code} ${m.name} ${m.filename} ${m.deptSearchText}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [moduleStats, moduleFilter]);
+
+  const moduleDeptGroups = useMemo(
+    () =>
+      groupModulesByDepartment(
+        filteredModuleStats,
+        departments,
+        selectedScopeDept?.id || null
+      ),
+    [filteredModuleStats, departments, selectedScopeDept?.id]
+  );
+
   const formatDeptAllocationLabel = (deptIds: string[]) => {
     if (!deptIds || deptIds.length === 0) return "All Departments";
-    const codes = deptIds
-      .map((id) => departments.find((d) => d.id === id)?.code)
-      .filter(Boolean) as string[];
-    if (codes.length === 0) return "All Departments";
+    const resolved = deptIds
+      .map((id) => departments.find((d) => d.id === id))
+      .filter((d): d is { id: string; code: string; name: string } => Boolean(d));
+    if (resolved.length === 0) return "All Departments";
+    if (resolved.length === 1) {
+      return `${resolved[0].code} — ${resolved[0].name}`;
+    }
+    const codes = resolved.map((d) => d.code);
     return codes.length <= 2 ? codes.join(", ") : `${codes.slice(0, 2).join(", ")} +${codes.length - 2}`;
   };
 
@@ -1437,102 +1471,114 @@ export function InstitutionalDashboardHub({
                 </button>
               )}
             </div>
+          ) : filteredModuleStats.length === 0 ? (
+            <div className="p-6 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
+              No uploaded Excel modules match your search filter.
+            </div>
           ) : (
-            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
-              {moduleStats
-                .filter((m) => {
-                  const q = moduleFilter.trim().toLowerCase();
-                  if (!q) return true;
-                  return `${m.code} ${m.name} ${m.filename}`.toLowerCase().includes(q);
-                })
-                .map((m) => (
-                <div
-                  key={m.code}
-                  className={`p-3.5 rounded-[var(--r-sm)] border hover:border-border-strong transition-all space-y-2 ${
-                    isAuthorizedForView
-                      ? updateSurfaceClass(m.updateStatus.state)
-                      : "border-border bg-panel-2"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <Link
-                      href={`/workbooks/${encodeURIComponent(m.code)}`}
-                      className="flex items-center gap-2 min-w-0 hover:underline"
-                    >
-                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
-                        {m.code}
-                      </span>
-                      <span className="font-bold text-text-primary truncate">
-                        {m.name}
-                      </span>
-                    </Link>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {isAuthorizedForView && (
-                        <UpdateStatusBadge
-                          status={m.updateStatus}
-                          showCounts
-                          noun="sheets"
-                        />
-                      )}
-                      <span className="font-semibold text-text-muted tabular-nums">
-                        {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
-                      </span>
-                    </div>
+            <div className="space-y-4 max-h-[540px] overflow-y-auto pr-1">
+              {moduleDeptGroups.map((group) => (
+                <div key={group.key} className="space-y-2.5">
+                  <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-border bg-panel px-3 py-1.5 text-xs font-bold text-accent-text">
+                    <span className="truncate" title={group.label}>
+                      {group.label}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-text-muted">
+                      {group.modules.length} module{group.modules.length === 1 ? "" : "s"}
+                    </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded bg-bg-2 border border-border text-[11px] font-semibold text-accent-text shrink-0">
-                        {formatDeptAllocationLabel(m.departmentIds)}
-                      </span>
-                      <span className="truncate max-w-[140px]">{m.filename}</span>
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <Link
-                        href={`/workbooks/${encodeURIComponent(m.code)}`}
-                        className="font-bold text-accent-text hover:underline"
+                  <div className="space-y-2.5">
+                    {group.modules.map((m) => (
+                      <div
+                        key={`${group.key}::${m.code}`}
+                        className={`p-3.5 rounded-[var(--r-sm)] border hover:border-border-strong transition-all space-y-2 ${
+                          isAuthorizedForView
+                            ? updateSurfaceClass(m.updateStatus.state)
+                            : "border-border bg-panel-2"
+                        }`}
                       >
-                        {isAuthorizedForView ? `${m.records} rec →` : "Open →"}
-                      </Link>
-                      {canMutate && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setUpdateTemplateTarget({
-                                code: m.code,
-                                name: m.rawName,
-                                filename: m.filename,
-                                weight: m.weight,
-                                departmentIds: m.departmentIds,
-                              })
-                            }
-                            className="font-bold text-accent-text hover:underline"
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <Link
+                            href={`/workbooks/${encodeURIComponent(m.code)}`}
+                            className="flex items-center gap-2 min-w-0 hover:underline"
                           >
-                            Update
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAllocateTarget({
-                                code: m.code,
-                                name: m.rawName,
-                                departmentIds: m.departmentIds,
-                              })
-                            }
-                            className="font-bold text-text-primary hover:text-accent-text hover:underline"
-                          >
-                            Depts
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRemoveModuleCode(m.code)}
-                            className="font-bold text-semantic-error hover:underline"
-                          >
-                            Remove
-                          </button>
-                        </>
-                      )}
-                    </div>
+                            <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
+                              {m.code}
+                            </span>
+                            <span className="font-bold text-text-primary truncate">
+                              {m.cleanName}
+                            </span>
+                          </Link>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isAuthorizedForView && (
+                              <UpdateStatusBadge
+                                status={m.updateStatus}
+                                showCounts
+                                noun="sheets"
+                              />
+                            )}
+                            <span className="font-semibold text-text-muted tabular-nums">
+                              {m.weight > 0 ? `${m.weight}% wt` : `${m.totalCategories} sheets`}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-xs text-text-muted tabular-nums">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-bg-2 border border-border text-[11px] font-semibold text-accent-text truncate max-w-[180px]">
+                              {formatDeptAllocationLabel(m.departmentIds)}
+                            </span>
+                            <span className="truncate max-w-[120px]">{m.filename}</span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <Link
+                              href={`/workbooks/${encodeURIComponent(m.code)}`}
+                              className="font-bold text-accent-text hover:underline"
+                            >
+                              {isAuthorizedForView ? `${m.records} rec →` : "Open →"}
+                            </Link>
+                            {canMutate && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setUpdateTemplateTarget({
+                                      code: m.code,
+                                      name: m.rawName,
+                                      filename: m.filename,
+                                      weight: m.weight,
+                                      departmentIds: m.departmentIds,
+                                    })
+                                  }
+                                  className="font-bold text-accent-text hover:underline"
+                                >
+                                  Update
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAllocateTarget({
+                                      code: m.code,
+                                      name: m.rawName,
+                                      departmentIds: m.departmentIds,
+                                    })
+                                  }
+                                  className="font-bold text-text-primary hover:text-accent-text hover:underline"
+                                >
+                                  Depts
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRemoveModuleCode(m.code)}
+                                  className="font-bold text-semantic-error hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ))}
@@ -1568,14 +1614,6 @@ export function InstitutionalDashboardHub({
               </p>
               <UpdateStatusLegend cycleName={activeCycleName} />
             </div>
-            <button
-              type="button"
-              onClick={() => setInviteModalOpen(true)}
-              className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs self-start"
-            >
-              <PortalIcon name="users" />
-              <span>Invite Person</span>
-            </button>
           </div>
 
           {scopedDirectoryMembers.length === 0 ? (

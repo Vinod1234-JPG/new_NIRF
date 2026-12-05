@@ -437,16 +437,6 @@ export function DepartmentAdminHub() {
             </p>
             <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
-          {isAuthorizedHod && (
-            <button
-              type="button"
-              onClick={() => setInviteOpen(true)}
-              className="nirf-btn nirf-btn-primary min-h-[38px] px-3.5 text-xs self-start"
-            >
-              <PortalIcon name="users" />
-              <span>Invite Coordinator</span>
-            </button>
-          )}
         </div>
 
         {!isAuthorizedHod ? (

@@ -340,6 +340,125 @@ export function formatModuleDisplayName(
   return `${cleanName} [${tag}]`;
 }
 
+export interface DepartmentModuleGroup<
+  T extends Pick<PortalModule, "code" | "name" | "departmentIds">
+> {
+  key: string;
+  departmentId: string | null;
+  departmentCode: string;
+  departmentName: string;
+  label: string;
+  modules: T[];
+}
+
+/**
+ * Groups Excel modules under clear department name headers when "All Departments"
+ * is active in Super Admin / Dean views, or under the active selected department.
+ */
+export function groupModulesByDepartment<
+  T extends Pick<PortalModule, "code" | "name" | "departmentIds">
+>(
+  mods: T[],
+  departments: Array<{ id: string; code: string; name: string }> = [],
+  selectedDepartmentId?: string | null
+): DepartmentModuleGroup<T>[] {
+  if (mods.length === 0) return [];
+  const deptById = new Map(departments.map((d) => [d.id, d]));
+
+  if (selectedDepartmentId) {
+    const selectedDept = deptById.get(selectedDepartmentId);
+    if (selectedDept) {
+      return [
+        {
+          key: selectedDept.id,
+          departmentId: selectedDept.id,
+          departmentCode: selectedDept.code,
+          departmentName: selectedDept.name,
+          label: `${selectedDept.code} — ${selectedDept.name}`,
+          modules: mods,
+        },
+      ];
+    }
+  }
+
+  const singleDeptBuckets = new Map<string, T[]>();
+  const sharedBuckets = new Map<string, { codes: string[]; items: T[] }>();
+  const allDeptItems: T[] = [];
+
+  for (const mod of mods) {
+    const rawIds = Array.isArray(mod.departmentIds) ? mod.departmentIds : [];
+    const validDepts = rawIds
+      .map((id) => deptById.get(id))
+      .filter((d): d is { id: string; code: string; name: string } => Boolean(d));
+
+    if (validDepts.length === 0) {
+      allDeptItems.push(mod);
+    } else if (validDepts.length === 1) {
+      const deptId = validDepts[0].id;
+      const list = singleDeptBuckets.get(deptId) || [];
+      list.push(mod);
+      singleDeptBuckets.set(deptId, list);
+    } else {
+      const codes = Array.from(new Set(validDepts.map((d) => d.code))).sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+      );
+      const sharedKey = `multi:${codes.join("|")}`;
+      const existing = sharedBuckets.get(sharedKey) || { codes, items: [] };
+      existing.items.push(mod);
+      sharedBuckets.set(sharedKey, existing);
+    }
+  }
+
+  const sortedDepts = [...departments].sort((a, b) =>
+    `${a.code} ${a.name}`.localeCompare(`${b.code} ${b.name}`, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    })
+  );
+
+  const groups: DepartmentModuleGroup<T>[] = [];
+  for (const dept of sortedDepts) {
+    const items = singleDeptBuckets.get(dept.id);
+    if (items && items.length > 0) {
+      groups.push({
+        key: dept.id,
+        departmentId: dept.id,
+        departmentCode: dept.code,
+        departmentName: dept.name,
+        label: `${dept.code} — ${dept.name}`,
+        modules: items,
+      });
+    }
+  }
+
+  for (const [sharedKey, bucket] of Array.from(sharedBuckets.entries()).sort((a, b) =>
+    a[0].localeCompare(b[0])
+  )) {
+    const codeList = bucket.codes.join(", ");
+    groups.push({
+      key: sharedKey,
+      departmentId: null,
+      departmentCode: codeList,
+      departmentName: `Shared Departments (${codeList})`,
+      label: `Shared (${codeList})`,
+      modules: bucket.items,
+    });
+  }
+
+  if (allDeptItems.length > 0) {
+    groups.push({
+      key: "__ALL__",
+      departmentId: null,
+      departmentCode: "ALL",
+      departmentName: "All Departments",
+      label: "All Departments (Institutional)",
+      modules: allDeptItems,
+    });
+  }
+
+  return groups;
+}
+
 /** Normalize any candidate module code to 1-16 uppercase ASCII characters. */
 export function normalizeModuleCode(raw: string): string {
   return raw

@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { ConfigurationEngine } from "@/features/developer/configuration-store";
-import { categories, modules, categoryById, recordSchema } from "@/features/portal/model";
+import {
+  categories,
+  modules,
+  categoryById,
+  recordSchema,
+  groupModulesByDepartment,
+} from "@/features/portal/model";
 import {
   buildRecordCountByCategoryMap,
   buildRecordCountByDepartmentMap,
@@ -253,6 +259,34 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       const stripped = stripServerOnlyFormulaSpecs(withMixedSpecs);
       expect(stripped[0].formulaSpecs).toHaveLength(1);
       expect(stripped[0].formulaSpecs?.[0]?.fieldKey).toBe("T");
+    });
+
+    it("groupModulesByDepartment groups Excel modules by department names cleanly and scopes selection", () => {
+      const depts = [
+        { id: "d-me", code: "ME", name: "Machine Engineering" },
+        { id: "d-aiml", code: "AIML", name: "Artificial Intelligence" },
+      ];
+      const mods = [
+        { code: "TLR", name: "Core TLR", departmentIds: [] },
+        { code: "TLR_8", name: "ME Workbook", departmentIds: ["d-me"] },
+        { code: "RP_2", name: "AIML Workbook", departmentIds: ["d-aiml"] },
+      ];
+
+      const allGroups = groupModulesByDepartment(mods, depts, null);
+      expect(allGroups.map((g) => g.label)).toEqual([
+        "AIML — Artificial Intelligence",
+        "ME — Machine Engineering",
+        "All Departments (Institutional)",
+      ]);
+
+      const meGroups = groupModulesByDepartment(
+        mods.filter((m) => m.departmentIds.length === 0 || m.departmentIds.includes("d-me")),
+        depts,
+        "d-me"
+      );
+      expect(meGroups).toHaveLength(1);
+      expect(meGroups[0].label).toBe("ME — Machine Engineering");
+      expect(meGroups[0].modules.map((m) => m.code)).toEqual(["TLR", "TLR_8"]);
     });
   });
 });

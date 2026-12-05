@@ -120,6 +120,8 @@ interface PlatformContextType {
   totalInputCategoriesCount: number;
   isLoadingData: boolean;
   dataError: string | null;
+  isOnline: boolean;
+  networkError: string | null;
 }
 
 const PlatformContext = createContext<PlatformContextType | undefined>(undefined);
@@ -182,6 +184,8 @@ export function PlatformProvider({
   const [branding, setBranding] = useState<PlatformBranding>(initialBranding);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+  const [networkError, setNetworkError] = useState<string | null>(null);
   const pathname = usePathname();
   const initializedRef = useRef(false);
   const lastAuthMemberRef = useRef<Membership | null>(null);
@@ -270,14 +274,21 @@ export function PlatformProvider({
       }
     } catch {
       setSessionStatus((prev) => (prev === "loading" ? "unauthenticated" : prev));
+      setNetworkError("Unable to reach the server. Check your internet connection and retry.");
     }
   }, []);
 
   const refreshWorkspace = useCallback(async (opts?: { silent?: boolean }) => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setIsOnline(false);
+      setNetworkError("You are currently offline. Reconnect to the internet and retry.");
+      return;
+    }
     if (!opts?.silent) {
       setIsLoadingData(true);
     }
     setDataError(null);
+    setNetworkError(null);
     try {
       const rawStoredCycle = readRawStoredCycle();
       const isExplicitAll = rawStoredCycle === ALL_CYCLES_SENTINEL;
@@ -305,6 +316,7 @@ export function PlatformProvider({
         setBackendConfigured(false);
         setMember(null);
         setAuthError(errBody.error || "Backend environment is not configured.");
+        setNetworkError(errBody.error || "Backend database service is currently unavailable.");
         setSessionStatus("backend_unavailable");
         setDepartments([]);
         setCycles([]);
@@ -320,6 +332,7 @@ export function PlatformProvider({
         setBackendConfigured(true);
         setMember(null);
         setAuthError(errBody.error || "Sign in required.");
+        setNetworkError(null);
         setSessionStatus("unauthenticated");
         setDepartments([]);
         setCycles([]);
@@ -332,8 +345,12 @@ export function PlatformProvider({
 
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
+        const msg = errBody.error || "Unable to reach workspace backend.";
         if (!opts?.silent || !initializedRef.current) {
-          setDataError(errBody.error || "Unable to load workspace.");
+          setDataError(msg);
+          if (res.status >= 500) {
+            setNetworkError(msg);
+          }
         }
         return;
       }
@@ -395,9 +412,15 @@ export function PlatformProvider({
       }
 
       initializedRef.current = true;
+      setNetworkError(null);
     } catch {
       if (!opts?.silent || !initializedRef.current) {
-        setDataError("Unable to reach the backend service. Please retry.");
+        const offlineMsg =
+          typeof navigator !== "undefined" && !navigator.onLine
+            ? "You are currently offline. Check your internet connection and retry."
+            : "Unable to reach the backend service. Check your connection and retry.";
+        setDataError(offlineMsg);
+        setNetworkError(offlineMsg);
       }
     } finally {
       if (!opts?.silent) {
@@ -405,6 +428,37 @@ export function PlatformProvider({
       }
     }
   }, [applyPaletteToDom, setActiveCycleId, setActiveDepartmentId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOnline(navigator.onLine);
+    if (!navigator.onLine) {
+      setNetworkError("You are currently offline. Check your internet connection and retry.");
+    }
+    const handleOffline = () => {
+      setIsOnline(false);
+      setNetworkError("Internet connection lost. Reconnect to continue loading live data.");
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      setNetworkError(null);
+      const currentPath = pathnameRef.current;
+      const isPublic =
+        currentPath === "/" ||
+        currentPath === "/unauthorized" ||
+        currentPath.startsWith("/auth") ||
+        currentPath.endsWith("/login");
+      if (!isPublic) {
+        void refreshWorkspace({ silent: true });
+      }
+    };
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [refreshWorkspace]);
 
   useEffect(() => {
     const isPublicOrLogin =
@@ -481,9 +535,15 @@ export function PlatformProvider({
       cache: "no-store",
       signal: controller.signal,
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP_${r.status}`);
+        }
+        return r.json();
+      })
       .then((j) => {
         if (!j || controller.signal.aborted) return;
+        setNetworkError(null);
         if (activeMember.role !== "developer") {
           setOverview(Array.isArray(j.overview) ? j.overview : []);
           setEvidence(Array.isArray(j.evidence) ? j.evidence : []);
@@ -492,6 +552,12 @@ export function PlatformProvider({
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
+        lastFetchedScopeRef.current = { cycleId: "__RETRY__", deptId: "__RETRY__" };
+        setNetworkError(
+          typeof navigator !== "undefined" && !navigator.onLine
+            ? "You are currently offline. Check your internet connection and retry."
+            : "Unable to reach the server while switching filters. Check your connection and retry."
+        );
       });
 
     return () => {
@@ -636,6 +702,8 @@ export function PlatformProvider({
       totalInputCategoriesCount,
       isLoadingData,
       dataError,
+      isOnline,
+      networkError,
     }),
     [
       sessionStatus,
@@ -668,6 +736,8 @@ export function PlatformProvider({
       totalInputCategoriesCount,
       isLoadingData,
       dataError,
+      isOnline,
+      networkError,
     ]
   );
 

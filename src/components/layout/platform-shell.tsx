@@ -4,10 +4,12 @@ import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { WifiOff, RefreshCw } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
 import {
   MAX_EXCEL_MODULES,
   formatModuleDisplayName,
+  groupModulesByDepartment,
   roleNames,
   rolePaths,
 } from "@/features/portal/model";
@@ -41,6 +43,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     branding,
     modules,
     categories,
+    categoryById,
     refreshWorkspace,
     signOut,
     totalCommittedRecords,
@@ -48,6 +51,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     totalInputCategoriesCount,
     isLoadingData,
     dataError,
+    isOnline,
+    networkError,
   } = usePlatform();
 
   const effectiveDeptScopeId =
@@ -88,12 +93,90 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const role = member?.role;
+  const isDeveloperLoginGate = pathname === "/developer" && role !== "developer";
+
+  const activeWorkbookCode = useMemo(() => {
+    if (pathname.startsWith("/workbooks/")) {
+      return decodeURIComponent(
+        pathname.slice("/workbooks/".length).split("/")[0] || ""
+      ).toUpperCase();
+    }
+    if (pathname.startsWith("/portal/")) {
+      const catId = decodeURIComponent(
+        pathname.slice("/portal/".length).split("/")[0] || ""
+      );
+      return (categoryById(catId)?.module || "").toUpperCase();
+    }
+    return "";
+  }, [pathname, categoryById]);
+
+  const deptById = useMemo(
+    () => new Map(departments.map((d) => [d.id, d])),
+    [departments]
+  );
+
+  const showDeptTagsInNav =
+    (role === "super_admin" || role === "dean") && !activeDepartmentId;
+
+  const navWorkbooks = useMemo(
+    () =>
+      modules.map((m) => {
+        const modCats = categories.filter((c) => c.module === m.code);
+        const updateStatus = getModuleUpdateStatus(modCats, countsByCategory);
+        const deptIds = Array.isArray(m.departmentIds) ? m.departmentIds : [];
+        const deptSearchText = deptIds
+          .map((id) => {
+            const d = deptById.get(id);
+            return d ? `${d.code} ${d.name}` : "";
+          })
+          .join(" ");
+        return {
+          code: m.code,
+          name: formatModuleDisplayName(
+            m,
+            departments,
+            role === "super_admin" || role === "dean" ? false : showDeptTagsInNav
+          ),
+          departmentIds: deptIds,
+          deptSearchText,
+          weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
+          sheets: m.count,
+          href: `/workbooks/${encodeURIComponent(m.code)}`,
+          updateStatus,
+        };
+      }),
+    [modules, categories, countsByCategory, deptById, departments, role, showDeptTagsInNav]
+  );
+
+  const filteredWorkbooks = useMemo(
+    () =>
+      sidebarModuleQuery.trim().length > 0
+        ? navWorkbooks.filter((item) =>
+            `${item.code} ${item.name} ${item.deptSearchText}`
+              .toLowerCase()
+              .includes(sidebarModuleQuery.trim().toLowerCase())
+          )
+        : navWorkbooks,
+    [navWorkbooks, sidebarModuleQuery]
+  );
+
+  const isInstitutionalSidebar = role === "super_admin" || role === "dean";
+  const sidebarDeptGroups = useMemo(
+    () =>
+      isInstitutionalSidebar
+        ? groupModulesByDepartment(
+            filteredWorkbooks,
+            departments,
+            activeDepartmentId || null
+          )
+        : [],
+    [isInstitutionalSidebar, filteredWorkbooks, departments, activeDepartmentId]
+  );
+
   if (isStandalonePortalPage) {
     return <>{children}</>;
   }
-
-  const role = member?.role;
-  const isDeveloperLoginGate = pathname === "/developer" && role !== "developer";
 
   if (isAuthPage || isDeveloperLoginGate) {
     return (
@@ -143,22 +226,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     }>
   ).filter((p) => p.visible);
 
-  const showDeptTagsInNav =
-    (role === "super_admin" || role === "dean") && !activeDepartmentId;
-
-  const navWorkbooks = modules.map((m) => {
-    const modCats = categories.filter((c) => c.module === m.code);
-    const updateStatus = getModuleUpdateStatus(modCats, countsByCategory);
-    return {
-      code: m.code,
-      name: formatModuleDisplayName(m, departments, showDeptTagsInNav),
-      weight: m.weight > 0 ? `${m.weight}%` : `${m.count} sh`,
-      sheets: m.count,
-      href: `/workbooks/${encodeURIComponent(m.code)}`,
-      updateStatus,
-    };
-  });
-
   const navGovernance = (
     [
       {
@@ -188,15 +255,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       visible: boolean;
     }>
   ).filter((g) => g.visible);
-
-  const filteredWorkbooks =
-    sidebarModuleQuery.trim().length > 0
-      ? navWorkbooks.filter((item) =>
-          `${item.code} ${item.name}`
-            .toLowerCase()
-            .includes(sidebarModuleQuery.trim().toLowerCase())
-        )
-      : navWorkbooks;
 
   const searchResults =
     searchQuery.trim().length > 0
@@ -309,56 +367,123 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               )}
               <nav
                 aria-label="Excel modules"
-                className="space-y-1 max-h-[38vh] overflow-y-auto pr-1"
+                className="space-y-2 max-h-[38vh] overflow-y-auto pr-1"
               >
-                {filteredWorkbooks.map((item) => {
-                  const isActive = pathname.startsWith(item.href);
-                  return (
-                    <Link
-                      key={item.code}
-                      href={item.href}
-                      aria-current={isActive ? "page" : undefined}
-                      onClick={() => setMobileDrawerOpen(false)}
-                      className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
-                        isActive
-                          ? "bg-row-selected text-accent-text border-l-2 border-accent"
-                          : "text-text-primary hover:bg-row-hover hover:text-accent-text"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
-                            isActive
-                              ? "bg-badge-bg text-badge-fg"
-                              : "bg-panel-2 border border-border text-accent-text"
-                          }`}
-                        >
-                          {item.code}
+                {isInstitutionalSidebar ? (
+                  sidebarDeptGroups.map((group) => (
+                    <div key={group.key} className="space-y-1">
+                      <div className="sticky top-0 z-10 flex items-center justify-between gap-1.5 bg-panel px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-accent-text border-b border-border/60">
+                        <span className="truncate" title={group.label}>
+                          {group.label}
                         </span>
-                        <span className="truncate">{item.name}</span>
+                        <span className="shrink-0 tabular-nums text-text-muted">
+                          {group.modules.length}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {member && item.updateStatus.totalCount > 0 && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${updatePillClass(
-                              item.updateStatus.state
-                            )}`}
-                            title={`${item.updateStatus.label} (${item.updateStatus.updatedCount}/${item.updateStatus.totalCount} sheets updated)`}
+                      {group.modules.map((item) => {
+                        const isActive =
+                          activeWorkbookCode !== "" &&
+                          activeWorkbookCode === item.code.toUpperCase();
+                        return (
+                          <Link
+                            key={`${group.key}::${item.code}`}
+                            href={item.href}
+                            aria-current={isActive ? "page" : undefined}
+                            onClick={() => setMobileDrawerOpen(false)}
+                            className={`flex items-center justify-between gap-2 min-w-0 min-h-[40px] rounded-[var(--r-sm)] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                              isActive
+                                ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                                : "text-text-primary hover:bg-row-hover hover:text-accent-text"
+                            }`}
                           >
-                            {item.updateStatus.updatedCount}/{item.updateStatus.totalCount}
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
+                                  isActive
+                                    ? "bg-badge-bg text-badge-fg"
+                                    : "bg-panel-2 border border-border text-accent-text"
+                                }`}
+                              >
+                                {item.code}
+                              </span>
+                              <span className="truncate">{item.name}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {member && item.updateStatus.totalCount > 0 && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${updatePillClass(
+                                    item.updateStatus.state
+                                  )}`}
+                                  title={`${item.updateStatus.label} (${item.updateStatus.updatedCount}/${item.updateStatus.totalCount} sheets updated)`}
+                                >
+                                  {item.updateStatus.updatedCount}/{item.updateStatus.totalCount}
+                                </span>
+                              )}
+                              <span
+                                className={`text-xs font-bold tabular-nums ${
+                                  isActive ? "text-accent-text" : "text-text-muted"
+                                }`}
+                              >
+                                {item.weight}
+                              </span>
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  ))
+                ) : (
+                  filteredWorkbooks.map((item) => {
+                    const isActive =
+                      activeWorkbookCode !== "" &&
+                      activeWorkbookCode === item.code.toUpperCase();
+                    return (
+                      <Link
+                        key={item.code}
+                        href={item.href}
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => setMobileDrawerOpen(false)}
+                        className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
+                          isActive
+                            ? "bg-row-selected text-accent-text border-l-2 border-accent"
+                            : "text-text-primary hover:bg-row-hover hover:text-accent-text"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-xs font-mono font-bold shrink-0 ${
+                              isActive
+                                ? "bg-badge-bg text-badge-fg"
+                                : "bg-panel-2 border border-border text-accent-text"
+                            }`}
+                          >
+                            {item.code}
                           </span>
-                        )}
-                        <span
-                          className={`text-xs font-bold tabular-nums ${
-                            isActive ? "text-accent-text" : "text-text-muted"
-                          }`}
-                        >
-                          {item.weight}
-                        </span>
-                      </div>
-                    </Link>
-                  );
-                })}
+                          <span className="truncate">{item.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {member && item.updateStatus.totalCount > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold tabular-nums ${updatePillClass(
+                                item.updateStatus.state
+                              )}`}
+                              title={`${item.updateStatus.label} (${item.updateStatus.updatedCount}/${item.updateStatus.totalCount} sheets updated)`}
+                            >
+                              {item.updateStatus.updatedCount}/{item.updateStatus.totalCount}
+                            </span>
+                          )}
+                          <span
+                            className={`text-xs font-bold tabular-nums ${
+                              isActive ? "text-accent-text" : "text-text-muted"
+                            }`}
+                          >
+                            {item.weight}
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  })
+                )}
               </nav>
             </div>
           )}
@@ -638,71 +763,73 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             <PortalIcon name={theme === "dark" ? "moon" : "sun"} />
           </button>
 
-          {/* System Health / Notifications Trigger */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
-              aria-label="System connection and status details"
-              aria-expanded={statusPopoverOpen}
-              className="min-w-[44px] min-h-[44px] rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong text-accent-display flex items-center justify-center relative transition-colors"
-            >
-              <PortalIcon name="shield" />
-              <span
-                className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
-                  sessionStatus === "authenticated"
-                    ? "bg-semantic-success"
-                    : "bg-semantic-warning"
-                }`}
-              />
-            </button>
+          {/* System Health / Notifications Trigger (Super Admin Only) */}
+          {member?.role === "super_admin" && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setStatusPopoverOpen(!statusPopoverOpen)}
+                aria-label="System connection and status details"
+                aria-expanded={statusPopoverOpen}
+                className="min-w-[44px] min-h-[44px] rounded-[var(--r-sm)] border border-border bg-panel-2 hover:border-border-strong text-accent-display flex items-center justify-center relative transition-colors"
+              >
+                <PortalIcon name="shield" />
+                <span
+                  className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
+                    sessionStatus === "authenticated"
+                      ? "bg-semantic-success"
+                      : "bg-semantic-warning"
+                  }`}
+                />
+              </button>
 
-            {statusPopoverOpen && (
-              <div className="absolute right-0 mt-2 w-80 rounded-[var(--r-md)] border border-border-strong bg-panel p-4 shadow-donezo z-50 text-xs space-y-3">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <span className="font-bold text-text-primary">
-                    Workspace &amp; Backend Status
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void refreshWorkspace()}
-                    className="text-accent-text hover:underline font-semibold"
-                  >
-                    {isLoadingData ? "Refreshing…" : "Refresh"}
-                  </button>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-text-muted">Supabase Config</span>
-                    <span
-                      className={`font-bold ${
-                        backendConfigured
-                          ? "text-semantic-success"
-                          : "text-semantic-warning"
-                      }`}
+              {statusPopoverOpen && (
+                <div className="absolute right-0 mt-2 w-80 rounded-[var(--r-md)] border border-border-strong bg-panel p-4 shadow-donezo z-50 text-xs space-y-3">
+                  <div className="flex items-center justify-between border-b border-border pb-2">
+                    <span className="font-bold text-text-primary">
+                      Workspace &amp; Backend Status
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void refreshWorkspace()}
+                      className="text-accent-text hover:underline font-semibold"
                     >
-                      {backendConfigured ? "Configured" : "Pending Credentials"}
-                    </span>
+                      {isLoadingData ? "Refreshing…" : "Refresh"}
+                    </button>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-text-muted">Session Auth</span>
-                    <span className="font-bold text-text-primary capitalize">
-                      {sessionStatus.replace("_", " ")}
-                    </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-text-muted">Supabase Config</span>
+                      <span
+                        className={`font-bold ${
+                          backendConfigured
+                            ? "text-semantic-success"
+                            : "text-semantic-warning"
+                        }`}
+                      >
+                        {backendConfigured ? "Configured" : "Pending Credentials"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-text-muted">Session Auth</span>
+                      <span className="font-bold text-text-primary capitalize">
+                        {sessionStatus.replace("_", " ")}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-text-muted">Records Loaded</span>
+                      <span className="font-bold tabular-nums text-text-primary">
+                        {member ? totalCommittedRecords : "Unauthenticated"}
+                      </span>
+                    </div>
+                    {dataError && (
+                      <p className="text-semantic-error pt-1">{dataError}</p>
+                    )}
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-text-muted">Records Loaded</span>
-                    <span className="font-bold tabular-nums text-text-primary">
-                      {member ? totalCommittedRecords : "Unauthenticated"}
-                    </span>
-                  </div>
-                  {dataError && (
-                    <p className="text-semantic-error pt-1">{dataError}</p>
-                  )}
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* User Account with Role Badge / Login CTA */}
           {member ? (
@@ -765,7 +892,57 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         {/* Main Workspace Container */}
         <div className="flex-1 min-w-0 flex flex-col justify-between">
           <main id="main-content" className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
-            <div className="mx-auto max-w-7xl">{children}</div>
+            <div className="mx-auto max-w-7xl">
+              {(!isOnline ||
+                Boolean(networkError) ||
+                sessionStatus === "backend_unavailable") &&
+              pathname !== "/unauthorized" ? (
+                <div
+                  role="alert"
+                  className="mx-auto my-8 max-w-xl rounded-[var(--r-md)] border border-border-strong bg-panel p-8 text-center shadow-donezo space-y-4"
+                >
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-semantic-warning-bg text-semantic-warning border border-semantic-warning-border">
+                    <WifiOff className="h-7 w-7" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-semantic-warning">
+                      {isOnline ? "Connection Interrupted" : "Offline"}
+                    </p>
+                    <h2 className="font-display text-2xl font-semibold text-text-primary">
+                      Network Issue Detected
+                    </h2>
+                    <p className="text-sm text-text-muted leading-relaxed">
+                      {networkError ||
+                        dataError ||
+                        "Unable to reach the NIRF portal service right now. Please check your internet connection and retry."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={isLoadingData}
+                      onClick={() => void refreshWorkspace()}
+                      className="nirf-btn nirf-btn-primary text-xs inline-flex items-center gap-2"
+                    >
+                      <RefreshCw
+                        className={`h-4 w-4 ${isLoadingData ? "animate-spin" : ""}`}
+                        aria-hidden="true"
+                      />
+                      <span>{isLoadingData ? "Retrying…" : "Retry Connection"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="nirf-btn nirf-btn-secondary text-xs"
+                    >
+                      Reload Page
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                children
+              )}
+            </div>
           </main>
 
           {/* Dark-strip Footer (always dark in both themes) */}
