@@ -685,22 +685,33 @@ export function CategoryModuleWorkspace({
     }
     setExportBusy(true);
     try {
+      const isCoord = member.role === "coordinator";
       const body = new FormData();
       body.set("operation", "export");
-      body.set("category", activeCategory.id);
-      body.set("cycle", activeCycleId);
-      body.set("department", activeDepartmentId);
+      body.set("module", effectiveModuleCode);
+      if (isCoord) {
+        body.set("category", activeCategory.id);
+      }
+      if (activeCycleId) body.set("cycle", activeCycleId);
+      if (activeDepartmentId) body.set("department", activeDepartmentId);
 
       const res = await fetch("/api/portal/workbook", { method: "POST", body });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.error || "Export denied or unavailable.");
       }
+      const safeModSlug = (moduleMeta?.filename || `${effectiveModuleCode}.xlsx`).replace(
+        /\.(xlsx|xls|xlsm)$/i,
+        ""
+      );
       const safeSheetSlug = activeCategory.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
-      const deptPrefix = member.department_id
-        ? departments.find((d) => d.id === member.department_id)?.code
+      const effectiveDeptForName = member.department_id || activeDepartmentId;
+      const deptPrefix = effectiveDeptForName
+        ? departments.find((d) => d.id === effectiveDeptForName)?.code
         : "";
-      const downloadFilename = `${deptPrefix ? `${deptPrefix}_` : ""}${safeSheetSlug}_Template.xlsx`;
+      const downloadFilename = isCoord
+        ? `${deptPrefix ? `${deptPrefix}_` : ""}${safeSheetSlug}_Template.xlsx`
+        : `${deptPrefix ? `${deptPrefix}_` : ""}${safeModSlug}.xlsx`;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -710,10 +721,9 @@ export function CategoryModuleWorkspace({
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setActionBanner({
         tone: "success",
-        text:
-          member.role === "coordinator"
-            ? `Downloaded blank template for "${activeCategory.name}" (${downloadFilename}).`
-            : `Generated authorized exact-template export for "${activeCategory.name}" (${downloadFilename}).`,
+        text: isCoord
+          ? `Downloaded blank template for "${activeCategory.name}" (${downloadFilename}).`
+          : `Generated authorized exact-template export for "${effectiveModuleCode}" (${downloadFilename}).`,
       });
     } catch (err) {
       setActionBanner({

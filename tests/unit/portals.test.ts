@@ -334,6 +334,17 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
 
       const customSchema = recordSchema(parsed.categories[0]);
       expect(customSchema.safeParse({ A: 1, B: "Dr. Asha", C: "Ongoing" }).success).toBe(true);
+
+      const exportedBuf = await ExcelEngine.exportFromOfficialTemplate(
+        biff8Buf,
+        "FAC1",
+        {
+          [parsed.categories[0].id]: [{ A: 1, B: "Dr. Asha", C: "Ongoing" }],
+        },
+        parsed.categories,
+        { clearExistingDataRows: true }
+      );
+      expect(exportedBuf.slice(0, 2).toString("ascii")).toBe("PK");
     });
   });
 });

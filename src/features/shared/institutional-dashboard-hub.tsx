@@ -969,7 +969,7 @@ export function InstitutionalDashboardHub({
     try {
       const body = new FormData();
       body.set("operation", "export");
-      body.set("category", firstCat.id);
+      body.set("module", moduleCode);
       if (activeCycleId) body.set("cycle", activeCycleId);
       if (activeDepartmentId) body.set("department", activeDepartmentId);
       const res = await fetch("/api/portal/workbook", { method: "POST", body });
@@ -981,7 +981,8 @@ export function InstitutionalDashboardHub({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = filename;
+      const cleanName = filename.replace(/\.(xlsx|xls|xlsm)$/i, "") + ".xlsx";
+      a.download = selectedScopeDept ? `${selectedScopeDept.code}_${cleanName}` : cleanName;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setExportModalOpen(false);

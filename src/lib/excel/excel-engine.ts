@@ -1396,9 +1396,10 @@ export class ExcelEngine {
       );
     }
 
-    const workbook = new ExcelJS.Workbook();
-    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(templateBuffer);
+    const workbook = await loadValidatedWorkbook(
+      templateBuffer instanceof ArrayBuffer ? Buffer.from(templateBuffer) : Buffer.from(templateBuffer),
+      "Template workbook exceeds maximum 10 MiB limit."
+    );
 
     if (authorizedDepartmentCode) {
       workbook.eachSheet((worksheet) => {
@@ -1420,6 +1421,11 @@ export class ExcelEngine {
     return Buffer.from(exported);
   }
 
+  static async ensureCleanXlsxBuffer(buffer: Buffer | ArrayBuffer): Promise<Buffer> {
+    const buf = buffer instanceof ArrayBuffer ? Buffer.from(buffer) : Buffer.from(buffer);
+    return normalizeToSupportedXlsxBuffer(buf);
+  }
+
   /**
    * Exports from the official clean template buffer (preserving all original OOXML styles,
    * dropdown validations, guidance sheets, and live Excel formulas) and populates strictly
@@ -1435,9 +1441,10 @@ export class ExcelEngine {
       clearExistingDataRows?: boolean;
     }
   ): Promise<Buffer> {
-    const workbook = new ExcelJS.Workbook();
-    // @ts-expect-error - ArrayBuffer/Buffer compatibility in ExcelJS
-    await workbook.xlsx.load(templateBuffer);
+    const workbook = await loadValidatedWorkbook(
+      templateBuffer instanceof ArrayBuffer ? Buffer.from(templateBuffer) : Buffer.from(templateBuffer),
+      "Template workbook exceeds maximum 10 MiB limit."
+    );
 
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
     const modCategories = pool.filter((c) => c.module === moduleCode);
@@ -1503,10 +1510,13 @@ export class ExcelEngine {
         ((cat.formulaSpecs?.length ?? 0) > 0 && /dashboard|summary|denominator/i.test(ws.name));
 
       if (isSummaryLike) {
+        let fallbackRowIdx = dataStartRow;
         for (const recValues of rows) {
           const sr = Number((recValues as Record<string, unknown>).__sourceRow);
-          if (!Number.isFinite(sr) || sr < dataStartRow) continue;
-          const targetRow = ws.getRow(Math.trunc(sr));
+          const targetRowNum =
+            Number.isFinite(sr) && sr >= dataStartRow ? Math.trunc(sr) : fallbackRowIdx++;
+          if (targetRowNum >= fallbackRowIdx) fallbackRowIdx = targetRowNum + 1;
+          const targetRow = ws.getRow(targetRowNum);
           for (const field of cat.fields) {
             if (field.computed) continue;
             const cell = targetRow.getCell(columnLettersToIndex(field.key));

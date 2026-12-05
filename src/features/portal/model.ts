@@ -69,7 +69,7 @@ const DEPT_CANONICAL_ALIASES: Array<[RegExp, string[]]> = [
   [/^(cv|civil.*)$/i, ["cv", "civil"]],
   [/^(phy|physics)$/i, ["phy", "physics"]],
   [/^(chem|chemistry)$/i, ["chem", "chemistry"]],
-  [/^(math|maths|mathematics)$/i, ["math", "maths", "mathematics"]],
+  [/^(math|maths|mathe|mathematics)$/i, ["math", "maths", "mathe", "mathematics"]],
 ];
 
 /** Normalizes a department label for resilient matching across Excel workbooks and DB departments. */

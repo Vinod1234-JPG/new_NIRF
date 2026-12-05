@@ -227,8 +227,10 @@ export async function POST(request: Request) {
         }
       }
 
-      const outputBuffer = templateBuffer
-        ? await ExcelEngine.exportFromOfficialTemplate(
+      let outputBuffer: Buffer;
+      if (templateBuffer) {
+        try {
+          outputBuffer = await ExcelEngine.exportFromOfficialTemplate(
             templateBuffer,
             mod.code,
             scopedRecordsByCategory,
@@ -237,14 +239,25 @@ export async function POST(request: Request) {
               restrictToProvidedCategories: Boolean(category) || isCoordinatorTemplateOnly,
               clearExistingDataRows: true,
             }
-          )
-        : await ExcelEngine.generateCleanTemplateWorkbook(
+          );
+        } catch {
+          outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
             mod.code,
             scopedRecordsByCategory,
             authDeptCode,
             activeModules,
             exportCategories
           );
+        }
+      } else {
+        outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
+          mod.code,
+          scopedRecordsByCategory,
+          authDeptCode,
+          activeModules,
+          exportCategories
+        );
+      }
 
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
       const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -291,10 +304,10 @@ export async function POST(request: Request) {
 
       const file = form.get("file");
       if (!(file instanceof File)) {
-        return NextResponse.json({ error: "Choose a valid .xlsx file" }, { status: 400 });
+        return NextResponse.json({ error: "Choose a valid Excel workbook (.xlsx / .xls)" }, { status: 400 });
       }
-      if (!file.name.toLowerCase().endsWith(".xlsx")) {
-        return NextResponse.json({ error: "Only .xlsx workbooks are accepted" }, { status: 400 });
+      if (!/\.(xlsx|xls|xlsm)$/i.test(file.name)) {
+        return NextResponse.json({ error: "Only Excel workbooks (.xlsx, .xls, .xlsm) are accepted" }, { status: 400 });
       }
 
       const isDeptScopedRole =

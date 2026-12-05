@@ -539,7 +539,8 @@ export async function POST(request: Request) {
       ? rawName || updateTargetMod.name
       : rawName || file.name.replace(/\.(xlsx|xls|xlsm)$/i, "").replace(/[_-]+/g, " ").trim();
 
-    const buffer = Buffer.from(await file.arrayBuffer());
+    const rawBuffer = Buffer.from(await file.arrayBuffer());
+    const buffer = await ExcelEngine.ensureCleanXlsxBuffer(rawBuffer);
     const parsed = await ExcelEngine.parseUploadedExcelModule(buffer, {
       moduleCode,
       moduleName,
