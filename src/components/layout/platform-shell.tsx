@@ -119,6 +119,10 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const showDeptTagsInNav =
     (role === "super_admin" || role === "dean") && !activeDepartmentId;
 
+  const activeCycleLabel =
+    cycles.find((c) => c.id === activeCycleId)?.name ||
+    (activeCycleId === "" && member ? "All Cycles" : branding.academicYear);
+
   const navWorkbooks = useMemo(
     () =>
       modules.map((m) => {
@@ -556,8 +560,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           )}
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-accent-text truncate">
-              {cycles.find((c) => c.id === activeCycleId)?.name ||
-                (activeCycleId === "" && member ? "All Cycles" : branding.academicYear)}
+              {activeCycleLabel}
             </span>
             <span className="text-accent-display shrink-0">
               <PortalIcon name="lock" />
@@ -952,7 +955,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 {branding.institutionName}
               </span>
               <span className="opacity-75">
-                NIRF Engineering Data Portal · {branding.academicYear}
+                NIRF Engineering Data Portal · {activeCycleLabel}
               </span>
             </div>
             <div className="nirf-wedge">
