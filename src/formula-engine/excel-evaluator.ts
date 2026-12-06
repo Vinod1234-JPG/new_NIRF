@@ -95,6 +95,24 @@ function toNumeric(v: unknown): number | null {
   return null;
 }
 
+/**
+ * Shows numbers with 2 decimals as before, but never turns a small non-zero value into 0:
+ * 0 stays 0, 0.001 stays 0.001, 0.0005 stays 0.0005 (up to 4 significant digits below 0.01).
+ */
+export function formatDisplayNumber(val: number): string {
+  if (Number.isInteger(val)) return val.toLocaleString();
+  if (Math.abs(val) < 0.01) {
+    return Number(val.toPrecision(4)).toLocaleString(undefined, {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 20,
+    });
+  }
+  return (Math.round(val * 100) / 100).toLocaleString(undefined, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
 export function formatFormulaDisplayValue(
   val: string | number | boolean | null,
   options?: { isPercent?: boolean; expression?: string; label?: string }
@@ -111,17 +129,9 @@ export function formatFormulaDisplayValue(
         options?.expression && /\*\s*100\b|\b100\s*\*/.test(options.expression)
       );
       const scaled = !exprHas100 && Math.abs(val) <= 1.5 ? val * 100 : val;
-      const rounded = Math.round(scaled * 100) / 100;
-      return `${rounded.toLocaleString(undefined, {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-      })}%`;
+      return `${formatDisplayNumber(scaled)}%`;
     }
-    if (Number.isInteger(val)) return val.toLocaleString();
-    return (Math.round(val * 100) / 100).toLocaleString(undefined, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    });
+    return formatDisplayNumber(val);
   }
   return String(val);
 }

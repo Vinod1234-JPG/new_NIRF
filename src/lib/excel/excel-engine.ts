@@ -131,6 +131,26 @@ function extractRawCellText(cellVal: ExcelJS.Cell): string {
   return "";
 }
 
+/**
+ * Plain numbers saved as text (e.g. "0", "0.001", "-0.25") are written back to Excel as real numbers,
+ * so template formulas such as SUM include them and Excel shows no "number stored as text" mark.
+ * Leading zeros ("007"), long digit strings (phone, Aadhaar, IDs: 10+ digits), and text-formatted
+ * cells ("@") stay text exactly as entered.
+ */
+const PLAIN_NUMBER_TEXT = /^-?(?:0|[1-9]\d{0,8})(?:\.\d+)?$|^-?\d(?:\.\d+)?e[-+]?\d{1,3}$/i;
+
+export function toExcelCellValue(
+  val: string | number,
+  cell?: Pick<ExcelJS.Cell, "numFmt">
+): string | number {
+  if (typeof val !== "string") return val;
+  if (cell?.numFmt === "@") return val;
+  const trimmed = val.trim();
+  if (trimmed !== val || !PLAIN_NUMBER_TEXT.test(trimmed)) return val;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : val;
+}
+
 const EMPTY_PLACEHOLDERS = new Set([
   "-",
   "--",
@@ -1529,7 +1549,7 @@ export class ExcelEngine {
             }
             const val = recValues[field.key];
             if (val !== undefined && val !== "") {
-              cell.value = val;
+              cell.value = toExcelCellValue(val, cell);
             }
           }
         }
@@ -1554,7 +1574,7 @@ export class ExcelEngine {
           }
           const val = recValues[field.key];
           if (val !== undefined && val !== "") {
-            cell.value = val;
+            cell.value = toExcelCellValue(val, cell);
           }
         }
       }
@@ -1646,7 +1666,7 @@ export class ExcelEngine {
           if (field.computed) continue;
           const val = recValues[field.key];
           if (val !== undefined && val !== "") {
-            dataRow.getCell(columnLettersToIndex(field.key)).value = val;
+            dataRow.getCell(columnLettersToIndex(field.key)).value = toExcelCellValue(val);
           }
         }
       }
