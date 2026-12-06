@@ -466,7 +466,7 @@ export async function GET(request: Request) {
       return NextResponse.json(
         {
           backendConfigured,
-          membership,
+          membership: rawMembership,
           email: user?.email ?? null,
           departments: loadedDepts,
           cycles: loadedCycles,
