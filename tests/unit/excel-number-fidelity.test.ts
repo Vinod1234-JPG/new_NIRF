@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
-import { ExcelEngine, toExcelCellValue } from "@/lib/excel/excel-engine";
+import { ExcelEngine, toExcelCellValue, toExcelDateCellValue } from "@/lib/excel/excel-engine";
 import { formatDisplayNumber, formatFormulaDisplayValue } from "@/formula-engine/excel-evaluator";
 
 describe("Excel number fidelity", () => {
@@ -128,5 +128,52 @@ describe("Excel number fidelity", () => {
     const notes: unknown[] = [];
     re.getWorksheet("Sheet A")!.eachRow((row) => notes.push(row.getCell(3).value));
     expect(notes).toContain("checked by HOD");
+  });
+
+  it("downloads saved dates as real Excel dates, in the template's date format", async () => {
+    // helper rules
+    const plain = { numFmt: "" } as { numFmt?: string };
+    expect(toExcelDateCellValue("2023-05-15", plain)).toEqual(new Date(Date.UTC(2023, 4, 15)));
+    expect(plain.numFmt).toBe("dd-mm-yyyy");
+    const fmt = { numFmt: "d-mmm-yy" } as { numFmt?: string };
+    toExcelDateCellValue("2023-05-15", fmt);
+    expect(fmt.numFmt).toBe("d-mmm-yy"); // template format kept
+    expect(toExcelDateCellValue("2023-02-30", {})).toBe("2023-02-30"); // not a real date: unchanged
+    expect(toExcelDateCellValue("Continuing", {})).toBe("Continuing");
+    expect(toExcelDateCellValue("2023-05-15", { numFmt: "@" })).toBe("2023-05-15"); // text cell stays text
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Faculty");
+    ws.getRow(1).values = ["Name", "Date of Joining", "Remark"];
+    ws.getRow(2).values = ["A", new Date(Date.UTC(2011, 6, 4)), "ok"];
+    ws.getCell("B2").numFmt = "dd/mm/yyyy";
+    ws.getRow(3).values = ["B", "15-05-2023", "typed as text"];
+    ws.getRow(4).values = ["C", "Continuing", "status"];
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "DT", moduleName: "DT", weight: 0,
+      scope: "verified-department-and-category-assignment", filename: "d.xlsx",
+    });
+    const cat = parsed.categories[0];
+    expect(cat.fields.find((f) => f.key === "B")?.type).toBe("date");
+    const v = await ExcelEngine.validateFullWorkbook(buf, "DT", "department_admin", "CSE", "CSE", [], parsed.categories);
+    const saved = v.sheetResults[0].previewRows.map((r) => r.values);
+    expect(saved.map((r) => r.B)).toEqual(["2011-07-04", "2023-05-15", "Continuing"]);
+    const out = await ExcelEngine.exportFromOfficialTemplate(buf, "DT", { [cat.id]: saved }, parsed.categories, {
+      clearExistingDataRows: true,
+    });
+    const re = new ExcelJS.Workbook();
+    // @ts-expect-error Buffer compatibility in ExcelJS
+    await re.xlsx.load(out);
+    const sheet = re.getWorksheet("Faculty")!;
+    expect(sheet.getCell("B2").value).toEqual(new Date(Date.UTC(2011, 6, 4)));
+    expect(sheet.getCell("B2").numFmt).toBe("dd/mm/yyyy");
+    expect(sheet.getCell("B3").value).toEqual(new Date(Date.UTC(2023, 4, 15)));
+    expect(sheet.getCell("B3").numFmt).toBe("dd-mm-yyyy"); // shows 15-05-2023, as typed
+    expect(sheet.getCell("B4").value).toBe("Continuing");
+    expect(sheet.getCell("C3").numFmt || "").not.toMatch(/y/); // neighbouring cells keep their format
+    // re-importing the download gives the same saved values
+    const v2 = await ExcelEngine.validateFullWorkbook(out, "DT", "department_admin", "CSE", "CSE", [], parsed.categories);
+    expect(v2.sheetResults[0].previewRows.map((r) => r.values.B)).toEqual(["2011-07-04", "2023-05-15", "Continuing"]);
   });
 });

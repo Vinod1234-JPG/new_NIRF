@@ -142,13 +142,50 @@ const PLAIN_NUMBER_TEXT = /^-?(?:0|[1-9]\d{0,8})(?:\.\d+)?$|^-?\d(?:\.\d+)?e[-+]
 export function toExcelCellValue(
   val: string | number,
   cell?: Pick<ExcelJS.Cell, "numFmt">
-): string | number {
+): string | number | Date {
   if (typeof val !== "string") return val;
   if (cell?.numFmt === "@") return val;
+  // a date in a column the template formats as a date (field typed as text because of mixed values)
+  if (cell && ISO_DATE_TEXT.test(val) && isDateNumFmt(cell.numFmt)) {
+    const asDate = toExcelDateCellValue(val, cell as { numFmt?: string });
+    if (asDate instanceof Date) return asDate;
+  }
   const trimmed = val.trim();
   if (trimmed !== val || !PLAIN_NUMBER_TEXT.test(trimmed)) return val;
   const n = Number(trimmed);
   return Number.isFinite(n) ? n : val;
+}
+
+const ISO_DATE_TEXT = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isDateNumFmt(fmt: unknown): boolean {
+  if (typeof fmt !== "string" || !fmt || fmt === "@" || /^general$/i.test(fmt)) return false;
+  const stripped = fmt.replace(/"[^"]*"|\[[^\]]*\]|\./g, "");
+  return /[dy]/i.test(stripped) || /m{3,}/i.test(stripped) || /(^|[^h:])m{1,2}[-/.\s]/i.test(stripped);
+}
+
+/**
+ * Saved dates ("2023-05-15") go back to Excel as real dates, not text. The template cell's own date
+ * format is kept; a cell without a date format shows dd-mm-yyyy (e.g. 15-05-2023).
+ */
+export function toExcelDateCellValue(
+  val: string | number,
+  cell?: { numFmt?: string }
+): string | number | Date {
+  if (typeof val !== "string") return val;
+  const m = val.match(ISO_DATE_TEXT);
+  if (!m) return val;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return val;
+  if (cell && cell.numFmt !== "@" && !isDateNumFmt(cell.numFmt)) {
+    // cells loaded from a workbook can share one style object; give this cell its own copy
+    const styled = cell as { numFmt?: string; style?: Partial<ExcelJS.Style> };
+    if (styled.style) styled.style = { ...styled.style, numFmt: "dd-mm-yyyy" };
+    else styled.numFmt = "dd-mm-yyyy";
+  }
+  if (cell?.numFmt === "@") return val;
+  return dt;
 }
 
 const EMPTY_PLACEHOLDERS = new Set([
@@ -914,6 +951,10 @@ function validateWorksheetRows(
           if (parsedDate.value !== "") {
             if (!isSerial) hasAnySubstantiveValue = true;
             rowValues[field.key] = parsedDate.value;
+          } else if (isCustomCategory && parsedDate.raw) {
+            // Keep status words typed in a date column ("Continuing", "Present", "-", "NA") as written.
+            // They do not by themselves make an otherwise empty row a record.
+            rowValues[field.key] = parsedDate.raw;
           }
           continue;
         }
@@ -1618,7 +1659,8 @@ export class ExcelEngine {
             }
             const val = recValues[field.key];
             if (val !== undefined && val !== "") {
-              cell.value = toExcelCellValue(val, cell);
+              cell.value =
+                field.type === "date" ? toExcelDateCellValue(val, cell) : toExcelCellValue(val, cell);
             }
           }
         }
@@ -1647,7 +1689,8 @@ export class ExcelEngine {
           }
           const val = recValues[field.key];
           if (val !== undefined && val !== "") {
-            cell.value = toExcelCellValue(val, cell);
+            cell.value =
+              field.type === "date" ? toExcelDateCellValue(val, cell) : toExcelCellValue(val, cell);
           }
         }
       }
@@ -1739,7 +1782,9 @@ export class ExcelEngine {
           if (field.computed) continue;
           const val = recValues[field.key];
           if (val !== undefined && val !== "") {
-            dataRow.getCell(columnLettersToIndex(field.key)).value = toExcelCellValue(val);
+            const outCell = dataRow.getCell(columnLettersToIndex(field.key));
+            outCell.value =
+              field.type === "date" ? toExcelDateCellValue(val, outCell) : toExcelCellValue(val);
           }
         }
       }
