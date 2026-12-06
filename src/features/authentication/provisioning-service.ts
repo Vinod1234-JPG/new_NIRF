@@ -22,7 +22,7 @@ export class ProvisioningService {
    * Super Admin manages Deans, HODs, and Coordinators.
    * HOD manages Coordinators inside their own department only.
    * Dean and Coordinator have zero user provisioning privileges.
-   * Developer is an independent technical role with no institutional user-provisioning power by default.
+   * Developer has Super Admin's rights and can also create Super Admin accounts.
    */
   static validateProvisioningRights(req: ProvisionUserRequest): { allowed: boolean; reason?: string } {
     const { actor, targetRole, targetDepartmentId } = req;
@@ -59,12 +59,20 @@ export class ProvisioningService {
       return { allowed: false, reason: "Dean has read-only access and cannot provision accounts." };
     }
 
-    // Developer has the same provisioning rights (and limits) as Super Admin.
+    // Developer has Super Admin's provisioning rights, and may also create
+    // Super Admin accounts (owner decision, 2026-12-06). Nobody can create a
+    // Developer account through the portal.
     if (actor.role === "super_admin" || actor.role === "developer") {
-      if (targetRole === "developer" || targetRole === "super_admin") {
+      if (targetRole === "developer") {
         return {
           allowed: false,
-          reason: "Portal invite cannot provision Developer or Super Admin accounts.",
+          reason: "Portal invite cannot provision Developer accounts.",
+        };
+      }
+      if (targetRole === "super_admin" && actor.role !== "developer") {
+        return {
+          allowed: false,
+          reason: "Only the Developer can create Super Admin accounts.",
         };
       }
 
@@ -94,7 +102,7 @@ export class ProvisioningService {
     const resolvedDeptId =
       req.actor.role === "department_admin"
         ? req.actor.departmentId
-        : req.targetRole === "dean"
+        : req.targetRole === "dean" || req.targetRole === "super_admin"
         ? undefined
         : req.targetDepartmentId;
 

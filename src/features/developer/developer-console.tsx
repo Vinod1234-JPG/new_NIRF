@@ -13,6 +13,7 @@ import { PortalIcon, type PortalIconName } from "@/components/landing/portal-the
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
 import { RoleLoginCard } from "@/components/auth/role-login-card";
 import dynamic from "next/dynamic";
+import { AllUsersPanel } from "./all-users-panel";
 
 // Developer has every Super Admin power (owner decision, 2026-12-06).
 const LazyInstitutionalHub = dynamic(
@@ -39,11 +40,12 @@ interface FormulaSummary {
 }
 
 const DEV_TABS: Array<{
-  id: "superadmin" | "overview" | "schema" | "formulas" | "branding" | "audit";
+  id: "superadmin" | "users" | "overview" | "schema" | "formulas" | "branding" | "audit";
   label: string;
   icon: PortalIconName;
 }> = [
   { id: "superadmin", label: "Super Admin Hub (all features)", icon: "shield" },
+  { id: "users", label: "All Users & Logins", icon: "users" },
   { id: "overview", label: "System & Runtime Health", icon: "db" },
   { id: "schema", label: "Excel Module Schema Explorer", icon: "grid" },
   { id: "formulas", label: "Formula Registry (2,282)", icon: "code" },
@@ -468,6 +470,8 @@ export function DeveloperConsole() {
 
       {/* Super Admin Hub: the same screen Super Admin uses, so every Super Admin feature is here */}
       {activeTab === "superadmin" && <LazyInstitutionalHub mode="super_admin" />}
+
+      {activeTab === "users" && <AllUsersPanel />}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (

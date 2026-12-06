@@ -233,7 +233,7 @@ export function InstitutionalDashboardHub({
 
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
-  const [invRole, setInvRole] = useState<"dean" | "department_admin" | "coordinator">("department_admin");
+  const [invRole, setInvRole] = useState<"super_admin" | "dean" | "department_admin" | "coordinator">("department_admin");
   const [invDept, setInvDept] = useState("");
   const [invPassword, setInvPassword] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -697,7 +697,7 @@ export function InstitutionalDashboardHub({
           name: invName.trim(),
           email: invEmail.trim(),
           role: invRole,
-          department: invRole === "dean" ? "" : invDept,
+          department: invRole === "dean" || invRole === "super_admin" ? "" : invDept,
           password: invPassword.trim(),
         }),
       });
@@ -2672,7 +2672,7 @@ export function InstitutionalDashboardHub({
                 value={invRole}
                 onChange={(e) =>
                   setInvRole(
-                    e.target.value as "dean" | "department_admin" | "coordinator"
+                    e.target.value as "super_admin" | "dean" | "department_admin" | "coordinator"
                   )
                 }
                 className="nirf-input"
@@ -2680,9 +2680,12 @@ export function InstitutionalDashboardHub({
                 <option value="department_admin">Department Admin (HOD)</option>
                 <option value="coordinator">NIRF Coordinator</option>
                 <option value="dean">Dean Quality (One Unified All-Departments Portal)</option>
+                {member?.role === "developer" && (
+                  <option value="super_admin">Super Admin (Full Institutional Administration)</option>
+                )}
               </select>
             </div>
-            {invRole !== "dean" && (
+            {invRole !== "dean" && invRole !== "super_admin" && (
               <div>
                 <label className="block font-bold mb-1.5 text-text-primary">
                   Department

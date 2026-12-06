@@ -11,7 +11,7 @@ const inviteSchema = z.object({
   action: z.literal("invite").optional(),
   name: z.string().trim().min(2).max(160),
   email: z.string().trim().email(),
-  role: z.enum(["dean", "department_admin", "coordinator"]),
+  role: z.enum(["super_admin", "dean", "department_admin", "coordinator"]),
   department: z.string().uuid().optional().or(z.literal("")),
   password: z
     .string()
@@ -111,6 +111,9 @@ export async function POST(request: Request) {
     }
 
     const canManage =
+      // Developer may also manage Super Admin credentials.
+      (membership.actualRole === "developer" &&
+        ["super_admin", "dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
       (membership.role === "super_admin" &&
         ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
       (membership.role === "department_admin" &&
@@ -227,6 +230,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (targetMember.role === "developer") {
+      return NextResponse.json(
+        { error: "Developer accounts cannot be deleted from the portal." },
+        { status: 403 }
+      );
+    }
+
     await admin.from("nirf_assignments").delete().eq("user_id", targetUserId);
     const { error: delMemErr } = await admin
       .from("nirf_memberships")
@@ -274,7 +284,7 @@ export async function POST(request: Request) {
       id: membership.user_id,
       email: "",
       fullName: membership.full_name,
-      role: membership.role,
+      role: membership.actualRole,
       departmentId: membership.department_id || undefined,
       isActive: membership.is_active,
       createdAt: "",

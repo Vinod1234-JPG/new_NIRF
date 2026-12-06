@@ -121,9 +121,31 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
         email: "me.hod@mitmysore.ac.in",
       });
       expect(hod.success).toBe(true);
+
+      const sa = ProvisioningService.prepareProvisioningPayload({
+        actor: mockDeveloper,
+        targetRole: "super_admin",
+        targetDepartmentId: "dept-me-1",
+        fullName: "New Super Admin",
+        email: "sa2@mitmysore.ac.in",
+      });
+      expect(sa.success).toBe(true);
+      expect(sa.user?.departmentId).toBeUndefined();
+
+      const dev = ProvisioningService.prepareProvisioningPayload({
+        actor: mockDeveloper,
+        targetRole: "developer",
+        fullName: "Dev 2",
+        email: "dev2@mitmysore.ac.in",
+      });
+      expect(dev.success).toBe(false);
+    });
+
+    it("Super Admin still cannot create Super Admin or Developer accounts", () => {
+      const superAdmin = { ...mockDeveloper, role: "super_admin" as const };
       for (const targetRole of ["super_admin", "developer"] as const) {
         const res = ProvisioningService.prepareProvisioningPayload({
-          actor: mockDeveloper,
+          actor: superAdmin,
           targetRole,
           fullName: "Elevated",
           email: "elevated@mitmysore.ac.in",
