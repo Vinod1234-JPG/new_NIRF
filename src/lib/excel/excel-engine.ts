@@ -333,6 +333,75 @@ function rowHasProtectedFooterOrRollup(
   return hasRollupFormula;
 }
 
+interface TemplateTotalRow {
+  /** column index -> fixed label text in that template row */
+  labels: Map<number, string>;
+  /** columns holding formulas (their saved values are calculated, so they are not compared) */
+  formulaCols: Set<number>;
+  used: boolean;
+}
+
+/** Template rows below the data area that hold a multi-row rollup formula, with their fixed labels. */
+function collectTemplateTotalRows(
+  ws: ExcelJS.Worksheet,
+  dataStartRow: number,
+  fieldColIndices: Set<number>
+): TemplateTotalRow[] {
+  const out: TemplateTotalRow[] = [];
+  ws.eachRow((row, rowNumber) => {
+    if (rowNumber < dataStartRow) return;
+    if (isFooterOrNoteRow(row)) return;
+    if (!rowHasProtectedFooterOrRollup(ws, row, fieldColIndices)) return;
+    const labels = new Map<number, string>();
+    const formulaCols = new Set<number>();
+    row.eachCell((cell, colNumber) => {
+      if (!fieldColIndices.has(colNumber)) return;
+      const v = cell.value;
+      if (v && typeof v === "object" && ("formula" in v || "sharedFormula" in v)) {
+        formulaCols.add(colNumber);
+        return;
+      }
+      const text = extractRawCellText(cell);
+      if (text) labels.set(colNumber, text);
+    });
+    if (labels.size > 0) out.push({ labels, formulaCols, used: false });
+  });
+  return out;
+}
+
+/**
+ * True (and marks the template row as used) when a saved record is exactly a template total line:
+ * same labels, nothing typed in columns that are empty in the template row.
+ */
+function matchAndConsumeTemplateTotalRow(
+  totals: TemplateTotalRow[],
+  recValues: Record<string, string | number>
+): boolean {
+  if (totals.length === 0) return false;
+  const filled = new Map<number, string>();
+  for (const [key, val] of Object.entries(recValues)) {
+    if (key.startsWith("__")) continue;
+    const text = val === undefined || val === null ? "" : String(val).trim();
+    if (text) filled.set(columnLettersToIndex(key), text);
+  }
+  for (const t of totals) {
+    if (t.used) continue;
+    let ok = true;
+    for (const [col, label] of t.labels) {
+      if (filled.get(col) !== label) { ok = false; break; }
+    }
+    if (!ok) continue;
+    for (const col of filled.keys()) {
+      if (!t.labels.has(col) && !t.formulaCols.has(col)) { ok = false; break; }
+    }
+    if (ok) {
+      t.used = true;
+      return true;
+    }
+  }
+  return false;
+}
+
 type WorkbookScalar = string | number | boolean | null;
 
 function extractPlainScalarForFormula(v: unknown): WorkbookScalar {
@@ -1556,8 +1625,12 @@ export class ExcelEngine {
         continue;
       }
 
+      const templateTotalRows = collectTemplateTotalRows(ws, dataStartRow, fieldColIndices);
       let rowIdx = dataStartRow;
       for (const recValues of rows) {
+        // A saved copy of a template total line (e.g. "Three-year total CC" =SUM(B5:B7)) is already
+        // in the template with its live formula; writing it again would show the line twice.
+        if (matchAndConsumeTemplateTotalRow(templateTotalRows, recValues)) continue;
         while (rowIdx <= ws.rowCount && rowHasProtectedFooterOrRollup(ws, ws.getRow(rowIdx), fieldColIndices)) {
           rowIdx++;
         }
