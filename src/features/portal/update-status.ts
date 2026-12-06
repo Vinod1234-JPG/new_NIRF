@@ -163,3 +163,52 @@ export function getDepartmentUpdateStatus(
   );
   return summarizeCategories(scoped.categories, countsByCategory);
 }
+
+export interface DepartmentProgress {
+  departmentId: string;
+  /** Writable worksheets (in modules this department can see) with >= 1 record from this department. */
+  sheetsUpdated: number;
+  sheetsTotal: number;
+  /** Visible modules whose every writable worksheet has data from this department. */
+  modulesUpdated: number;
+  modulesTotal: number;
+  records: number;
+  /** sheetsUpdated / sheetsTotal as a whole percentage, rounded down so 100% always means complete. */
+  percent: number;
+}
+
+/**
+ * Per-department update progress for the "All Departments" dashboard graph.
+ * Counts only that department's own records, across its own and shared modules.
+ */
+export function getDepartmentProgress(
+  departmentId: string,
+  modules: PortalModule[],
+  categories: Category[],
+  countsByDepartment: Map<string, Map<string, number>>
+): DepartmentProgress {
+  const scoped = filterModulesAndCategoriesForDepartment(modules, categories, departmentId);
+  const counts = countsByDepartment.get(departmentId) || new Map<string, number>();
+  const sheets = summarizeCategories(scoped.categories, counts);
+  let modulesUpdated = 0;
+  for (const mod of scoped.modules) {
+    const modCats = scoped.categories.filter((c) => c.module === mod.code);
+    if (summarizeCategories(modCats, counts).isUpdated) modulesUpdated += 1;
+  }
+  return {
+    departmentId,
+    sheetsUpdated: sheets.updatedCount,
+    sheetsTotal: sheets.totalCount,
+    modulesUpdated,
+    modulesTotal: scoped.modules.length,
+    records: sheets.recordCount,
+    percent: sheets.totalCount > 0 ? Math.floor((sheets.updatedCount / sheets.totalCount) * 100) : 0,
+  };
+}
+
+/** Bar colour band for a department's update percentage. */
+export function progressBand(percent: number): "complete" | "partial" | "low" {
+  if (percent >= 100) return "complete";
+  if (percent >= 50) return "partial";
+  return "low";
+}

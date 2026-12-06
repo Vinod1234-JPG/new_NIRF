@@ -17,8 +17,10 @@ import {
   buildRecordCountByCategoryMap,
   buildRecordCountByDepartmentMap,
   getCoordinatorUpdateStatus,
+  getDepartmentProgress,
   getDepartmentUpdateStatus,
   getModuleUpdateStatus,
+  progressBand,
 } from "@/features/portal/update-status";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
@@ -40,6 +42,9 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { buildZip } from "@/lib/zip-store";
+
+/** Department progress bar colours: complete, 50-99%, below 50%. */
+const PROGRESS_COLORS = { complete: "#2f7d32", partial: "#d97706", low: "#dc2626" } as const;
 
 /** NIRF parameter order used inside each department: TLR, RP, GO, OI, PR, then anything else. */
 const NIRF_CRITERIA_ORDER: Array<[RegExp, number]> = [
@@ -425,6 +430,24 @@ export function InstitutionalDashboardHub({
       ),
     [sortedDepartments, moduleStats]
   );
+
+  /** "All Departments" graph: how much of its Excel work each department has updated. */
+  const showDeptProgress = !selectedScopeDept && sortedDepartments.length > 0;
+  const departmentProgress = useMemo(() => {
+    if (!showDeptProgress) return [];
+    return sortedDepartments.map((d) => {
+      const p = getDepartmentProgress(d.id, modules, categories, countsByDeptMap);
+      const band = progressBand(p.percent);
+      return {
+        ...p,
+        code: d.code,
+        name: d.name,
+        band,
+        color: PROGRESS_COLORS[band],
+        detail: `${p.sheetsUpdated} of ${p.sheetsTotal} sheets · ${p.modulesUpdated} of ${p.modulesTotal} modules fully updated · ${p.records.toLocaleString()} records`,
+      };
+    });
+  }, [showDeptProgress, sortedDepartments, modules, categories, countsByDeptMap]);
 
   const formatDeptAllocationLabel = (deptIds: string[]) => {
     if (!deptIds || deptIds.length === 0) return "All Departments";
@@ -1539,10 +1562,14 @@ export function InstitutionalDashboardHub({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
-                Records by NIRF Module (Actual Scope{selectedScopeDept ? ` · ${selectedScopeDept.code}` : ""})
+                {showDeptProgress
+                  ? "Department Update Progress (All Departments)"
+                  : `Records by NIRF Module (Actual Scope${selectedScopeDept ? ` · ${selectedScopeDept.code}` : ""})`}
               </h2>
               <p className="text-xs text-text-muted">
-                Counts of committed database rows per module — never fabricated scores
+                {showDeptProgress
+                  ? "Share of each department's Excel worksheets that have saved records. Select a department to see it module-wise."
+                  : "Counts of committed database rows per module — never fabricated scores"}
               </p>
             </div>
             <button
@@ -1574,6 +1601,86 @@ export function InstitutionalDashboardHub({
                   ? `No Excel modules are assigned to ${selectedScopeDept.code} (${selectedScopeDept.name}) yet.`
                   : "No records have been imported or added yet. Open any NIRF module to import XLSX data or add records."}
               </p>
+            </div>
+          ) : showDeptProgress ? (
+            <div className="space-y-4">
+              {!showChartTable && (
+                <>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-muted">
+                    {(
+                      [
+                        ["complete", "100% updated"],
+                        ["partial", "50–99%"],
+                        ["low", "Below 50%"],
+                      ] as const
+                    ).map(([band, label]) => (
+                      <span key={band} className="inline-flex items-center gap-1.5">
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-sm"
+                          style={{ backgroundColor: PROGRESS_COLORS[band] }}
+                        />
+                        {label}
+                      </span>
+                    ))}
+                    <span>· Click a bar to open that department</span>
+                  </div>
+                  <div className="h-72 w-full">
+                    <LazyBarChart
+                      data={departmentProgress as unknown as Array<Record<string, unknown>>}
+                      xKey="code"
+                      labelKey="name"
+                      yKey="percent"
+                      seriesName="Updated"
+                      valueSuffix="%"
+                      yDomain={[0, 100]}
+                      colorKey="color"
+                      detailKey="detail"
+                      onBarClick={(row) => setActiveDepartmentId(String(row.departmentId || ""))}
+                      tokens={chartTokens}
+                    />
+                  </div>
+                </>
+              )}
+              <div
+                className={`table-scroll ${showChartTable ? "max-h-[520px]" : "max-h-60"} overflow-y-auto rounded-[var(--r-md)] border border-border`}
+              >
+                <table className="nirf-table">
+                  <thead>
+                    <tr>
+                      <th>Department</th>
+                      <th className="text-right">Modules fully updated</th>
+                      <th className="text-right">Sheets updated</th>
+                      <th className="text-right">Updated</th>
+                      <th className="text-right">Records</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {departmentProgress.map((d) => (
+                      <tr
+                        key={d.departmentId}
+                        className="cursor-pointer"
+                        onClick={() => setActiveDepartmentId(d.departmentId)}
+                        title={`Show ${d.code} module-wise`}
+                      >
+                        <td>
+                          <span className="font-mono font-bold text-accent-text">{d.code}</span>
+                          <span className="ml-2 text-text-primary">{d.name}</span>
+                        </td>
+                        <td className="tabular-nums text-right">
+                          {d.modulesUpdated}/{d.modulesTotal}
+                        </td>
+                        <td className="tabular-nums text-right text-text-muted">
+                          {d.sheetsUpdated}/{d.sheetsTotal}
+                        </td>
+                        <td className="tabular-nums text-right font-bold" style={{ color: d.color }}>
+                          {d.percent}%
+                        </td>
+                        <td className="tabular-nums text-right">{d.records.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : showChartTable ? (
             <div className="table-scroll max-h-[520px] overflow-y-auto rounded-[var(--r-md)] border border-border">
