@@ -140,7 +140,8 @@ export function InstitutionalDashboardHub({
 
   const isSuperAdmin = mode === "super_admin";
   const isAuthorizedForView =
-    sessionStatus === "authenticated" && member?.role === mode;
+    sessionStatus === "authenticated" &&
+    (member?.role === mode || (mode === "super_admin" && member?.role === "developer"));
   // Dean is read-only: only Super Admin may create, invite, upload or delete.
   const canMutate = isAuthorizedForView && isSuperAdmin;
 

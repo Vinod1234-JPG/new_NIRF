@@ -9,3 +9,4 @@
 - Local Python ZIP/XML code is an audit proof only. It does not replace Supabase Edge Functions or demonstrate Deno runtime feasibility.
 - External relationships exist in original RP and PR packages. Trusted-source audit preserves and never follows them. Untrusted packages with external relationships are rejected by the proof. Production compatibility/quarantine rules remain to implement.
 - Restricted exports remain blocked in the proof. No full institutional template is returned under department scope.
+- 2026-12-06: Owner instructed that every Super Admin feature must also be in the Developer portal. Developer is mapped to Super Admin on the server with the same limits (no Super Admin or Developer account creation); audit rows keep the real role. Super Admin, Dean, HOD and Coordinator behaviour is unchanged.

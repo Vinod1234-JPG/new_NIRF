@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { identity, sameOrigin } from "@/features/portal/server";
+import { identity, readClientFor, sameOrigin, withAdminPowers } from "@/features/portal/server";
 import {
   canWrite,
   filterModulesAndCategoriesForDepartment,
@@ -324,14 +324,15 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
 
 export async function GET(request: Request) {
   try {
-    const { client, user, membership, backendConfigured, error } = await identity();
+    const { client: userClient, user, membership: rawMembership, backendConfigured, error } =
+      await identity();
     const url = new URL(request.url);
     const action = url.searchParams.get("action") || "session";
 
     if (action === "session") {
       return NextResponse.json(
         {
-          membership,
+          membership: rawMembership,
           email: user?.email ?? null,
           backendConfigured,
           error,
@@ -340,9 +341,11 @@ export async function GET(request: Request) {
       );
     }
 
-    if (!client || !membership) {
+    if (!userClient || !rawMembership) {
       return fail(error || "Sign in required", backendConfigured ? 401 : 503);
     }
+    const membership = withAdminPowers(rawMembership);
+    const client = readClientFor(rawMembership, userClient, getAdminSupabaseClient());
 
     const cycle = url.searchParams.get("cycle") || null;
     const department = url.searchParams.get("department") || null;
@@ -899,7 +902,7 @@ export async function GET(request: Request) {
     }
 
     if (action === "config-history") {
-      if (membership.role !== "developer") {
+      if (membership.actualRole !== "developer") {
         return fail("Developer access required.", 403);
       }
       const rows = await loadBrandingConfigRows(client, 50);
@@ -992,10 +995,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return fail("Cross-origin write denied", 403);
   try {
-    const { client, membership, backendConfigured, error } = await identity();
-    if (!client || !membership) {
+    const { client: userClient, membership: rawMembership, backendConfigured, error } =
+      await identity();
+    if (!userClient || !rawMembership) {
       return fail(error || "Sign in required", backendConfigured ? 401 : 503);
     }
+    const membership = withAdminPowers(rawMembership);
+    const client = readClientFor(rawMembership, userClient, getAdminSupabaseClient());
 
     const rl = checkRateLimit(`portal-post:${membership.user_id}`, 120, 60_000);
     if (!rl.allowed) {
@@ -1057,7 +1063,7 @@ export async function POST(request: Request) {
         const saved = await savePortalRecordServer({
           adminClient,
           userId: membership.user_id,
-          actorRole: membership.role,
+          actorRole: membership.actualRole,
           category,
           cycleId: body.cycle,
           departmentId: effectiveSaveDeptId,
@@ -1077,7 +1083,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ data: saved.data });
       }
 
-      const result = await client.rpc("nirf_save_record", {
+      const result = await userClient.rpc("nirf_save_record", {
         p_category: category.id,
         p_cycle: body.cycle,
         p_department: effectiveSaveDeptId,
@@ -1173,7 +1179,7 @@ export async function POST(request: Request) {
 
       await adminClient.from("nirf_audit").insert({
         actor_id: membership.user_id,
-        actor_role: membership.role,
+        actor_role: membership.actualRole,
         department_id: targetMember.department_id,
         action: "assignment.set",
         after_values: { user_id: targetUserId, category_ids: cleanCatIds },
@@ -1200,7 +1206,7 @@ export async function POST(request: Request) {
         if (nextActive) {
           return fail("SUPABASE_SERVICE_ROLE_KEY is required to re-enable accounts.", 503);
         }
-        const rpcRes = await client.rpc("nirf_admin_action", {
+        const rpcRes = await userClient.rpc("nirf_admin_action", {
           p_action: "member.disable",
           p_data: { user_id: targetUserId },
         });
@@ -1243,7 +1249,7 @@ export async function POST(request: Request) {
         .from("nirf_audit")
         .insert({
           actor_id: membership.user_id,
-          actor_role: membership.role,
+          actor_role: membership.actualRole,
           department_id: targetMember.department_id,
           action: nextActive ? "member.enabled" : "member.disabled",
           after_values: {
@@ -1298,7 +1304,7 @@ export async function POST(request: Request) {
       const dedupeRes = await deduplicatePortalRecords({
         adminClient,
         userId: membership.user_id,
-        actorRole: membership.role,
+        actorRole: membership.actualRole,
         categoryIds: targetCatIds,
         cycleId,
         departmentId: effectiveDeptId,
@@ -1321,7 +1327,30 @@ export async function POST(request: Request) {
         "assignment.set",
       ].includes(body.action)
     ) {
-      const result = await client.rpc("nirf_admin_action", {
+      if (membership.actualRole === "developer" && body.action === "cycle.create") {
+        const adminClient = getAdminSupabaseClient();
+        const name = String(body.data?.name ?? "").trim();
+        const year = Number(body.data?.year);
+        if (!adminClient) return fail("SUPABASE_SERVICE_ROLE_KEY is required.", 503);
+        if (name.length < 2 || name.length > 120 || !Number.isInteger(year) || year < 2000 || year > 2100) {
+          return fail("Enter a cycle name and a valid year.", 400);
+        }
+        const ins = await adminClient.from("nirf_cycles").insert({ name, year });
+        if (ins.error) {
+          return fail(
+            ins.error.code === "23505" ? "A cycle with this name already exists." : "Unable to create the cycle.",
+            ins.error.code === "23505" ? 409 : 500
+          );
+        }
+        await adminClient.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.actualRole,
+          department_id: null,
+          action: "cycle.create",
+        });
+        return NextResponse.json({ ok: true });
+      }
+      const result = await userClient.rpc("nirf_admin_action", {
         p_action: body.action,
         p_data: body.data,
       });

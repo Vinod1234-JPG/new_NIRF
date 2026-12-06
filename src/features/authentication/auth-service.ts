@@ -11,7 +11,7 @@ export interface AuthSession {
 export class AuthService {
   /**
    * Enforce strict five-role portal access boundaries.
-   * Developer has NO default access to institutional data portals.
+   * Developer has every Super Admin power, including the Super Admin portal (owner decision, 2026-12-06).
    * Dean has access to Dean monitoring and read-only institutional analytics.
    */
   static isRoutePermitted(role: UserRole, pathname: string): boolean {
@@ -19,7 +19,7 @@ export class AuthService {
       return role === "developer";
     }
     if (pathname.startsWith("/super-admin")) {
-      return role === "super_admin";
+      return role === "super_admin" || role === "developer";
     }
     if (pathname.startsWith("/dean")) {
       return role === "dean";
@@ -88,6 +88,7 @@ export class AuthService {
   static canMutateRecords(role?: UserRole | null): boolean {
     return (
       role === "super_admin" ||
+      role === "developer" ||
       role === "dean" ||
       role === "department_admin" ||
       role === "coordinator"

@@ -41,9 +41,9 @@ describe("Complete Five-Role Dashboard-First System Integration", () => {
     createdAt: new Date().toISOString(),
   };
 
-  it("Step 1: Developer configures branding preset but cannot access institutional portals", () => {
+  it("Step 1: Developer configures branding and also has the Super Admin portal", () => {
     expect(AuthService.isRoutePermitted(developer.role, "/developer")).toBe(true);
-    expect(AuthService.isRoutePermitted(developer.role, "/super-admin")).toBe(false);
+    expect(AuthService.isRoutePermitted(developer.role, "/super-admin")).toBe(true);
     expect(AuthService.isRoutePermitted(developer.role, "/dean")).toBe(false);
 
     const branding = ConfigurationEngine.getBranding();

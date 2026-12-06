@@ -552,10 +552,8 @@ export function PlatformProvider({
       department: effectiveDept,
     });
 
-    if (activeMember.role !== "developer") {
-      setOverview([]);
-      setEvidence([]);
-    }
+    setOverview([]);
+    setEvidence([]);
     setAuditLogs([]);
 
     void fetch(`/api/portal?${qs.toString()}`, {
@@ -571,10 +569,8 @@ export function PlatformProvider({
       .then((j) => {
         if (!j || controller.signal.aborted) return;
         setNetworkError(null);
-        if (activeMember.role !== "developer") {
-          setOverview(Array.isArray(j.overview) ? j.overview : []);
-          setEvidence(Array.isArray(j.evidence) ? j.evidence : []);
-        }
+        setOverview(Array.isArray(j.overview) ? j.overview : []);
+        setEvidence(Array.isArray(j.evidence) ? j.evidence : []);
         setAuditLogs(Array.isArray(j.auditLogs) ? j.auditLogs : []);
       })
       .catch((err) => {
@@ -621,7 +617,7 @@ export function PlatformProvider({
     member && (member.role === "department_admin" || member.role === "coordinator")
       ? member.department_id
       : member &&
-        (member.role === "super_admin" || member.role === "dean") &&
+        (member.role === "super_admin" || member.role === "developer" || member.role === "dean") &&
         activeDepartmentId
       ? activeDepartmentId
       : null;

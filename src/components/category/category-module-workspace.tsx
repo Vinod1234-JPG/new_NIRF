@@ -133,7 +133,7 @@ export function CategoryModuleWorkspace({
   const equivalentTargetModule =
     sessionStatus === "authenticated" &&
     !isLoadingData &&
-    (member?.role === "super_admin" || member?.role === "dean") &&
+    (member?.role === "super_admin" || member?.role === "developer" || member?.role === "dean") &&
     Boolean(activeDepartmentId) &&
     !moduleMeta &&
     modules.length > 0
@@ -253,9 +253,9 @@ export function CategoryModuleWorkspace({
     setRenderLimit(80);
   }, [activeCategoryIdKey, activeCategoryFieldKeySig]);
 
-  const role = member?.role;
+  // Developer has every Super Admin power (owner decision, 2026-12-06).
+  const role = member?.role === "developer" ? "super_admin" : member?.role;
   const isDean = role === "dean";
-  const isDeveloper = role === "developer";
   const assignedIds = assignments
     .filter((a) => a.user_id === member?.user_id)
     .map((a) => a.category_id);
@@ -263,7 +263,6 @@ export function CategoryModuleWorkspace({
   const userCanAccessRecords =
     Boolean(member) &&
     Boolean(activeCategory) &&
-    !isDeveloper &&
     (role === "super_admin" ||
       role === "dean" ||
       activeCategory?.view === "guidance" ||
@@ -1164,18 +1163,6 @@ export function CategoryModuleWorkspace({
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-panel-2 border border-semantic-info-border font-bold shrink-0">
             All Departments
-          </span>
-        </div>
-      )}
-
-      {isDeveloper && (
-        <div
-          role="status"
-          className="nirf-card p-3.5 bg-semantic-info-bg border-semantic-info-border flex items-center gap-2 text-xs text-semantic-info font-semibold"
-        >
-          <PortalIcon name="code" />
-          <span>
-            Developer Schema Mode: Institutional records are isolated by default. Inspect original field schemas and formula metadata below.
           </span>
         </div>
       )}

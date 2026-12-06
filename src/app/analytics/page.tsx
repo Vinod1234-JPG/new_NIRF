@@ -57,8 +57,7 @@ export default function AnalyticsPage() {
   const isLoadingSession = sessionStatus === "loading";
   const isAuthorized =
     sessionStatus === "authenticated" &&
-    member &&
-    member.role !== "developer";
+    Boolean(member);
 
   const moduleEvalSignature = modules
     .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
@@ -93,7 +92,7 @@ export default function AnalyticsPage() {
   }, [isAuthorized, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, activeDepartmentId]);
 
   const showDeptTags =
-    (member?.role === "super_admin" || member?.role === "dean") && !activeDepartmentId;
+    (member?.role === "super_admin" || member?.role === "developer" || member?.role === "dean") && !activeDepartmentId;
 
   const moduleBreakdown = useMemo(
     () =>

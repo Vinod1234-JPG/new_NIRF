@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { z } from "zod";
-import { identity, sameOrigin } from "@/features/portal/server";
+import { identity, sameOrigin, withAdminPowers } from "@/features/portal/server";
 import { ProvisioningService } from "@/features/authentication/provisioning-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -50,13 +50,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Cross-origin write denied" }, { status: 403 });
   }
 
-  const { client, membership, backendConfigured, error } = await identity();
-  if (!client || !membership) {
+  const { client: userClient, membership: rawMembership, backendConfigured, error } = await identity();
+  if (!userClient || !rawMembership) {
     return NextResponse.json(
       { error: error || "Sign in required" },
       { status: backendConfigured ? 401 : 503 }
     );
   }
+  const membership = withAdminPowers(rawMembership);
 
   const rl = checkRateLimit(`invite:${membership.user_id}`, 30, 60_000);
   if (!rl.allowed) {
@@ -141,7 +142,7 @@ export async function POST(request: Request) {
         }
         await admin.from("nirf_audit").insert({
           actor_id: membership.user_id,
-          actor_role: membership.role,
+          actor_role: membership.actualRole,
           department_id: targetMember.department_id,
           action: "member.password_reset",
           after_values: { role: targetMember.role, email: targetEmail },
@@ -168,7 +169,7 @@ export async function POST(request: Request) {
 
       await admin.from("nirf_audit").insert({
         actor_id: membership.user_id,
-        actor_role: membership.role,
+        actor_role: membership.actualRole,
         department_id: targetMember.department_id,
         action: "member.recovery_link",
         after_values: { role: targetMember.role, email: targetEmail },
@@ -243,7 +244,7 @@ export async function POST(request: Request) {
 
     await admin.from("nirf_audit").insert({
       actor_id: membership.user_id,
-      actor_role: membership.role,
+      actor_role: membership.actualRole,
       department_id: targetMember.department_id,
       action: "member.deleted",
       before_values: {
@@ -452,7 +453,7 @@ export async function POST(request: Request) {
 
     await admin.from("nirf_audit").insert({
       actor_id: membership.user_id,
-      actor_role: membership.role,
+      actor_role: membership.actualRole,
       department_id: check.user.departmentId || null,
       action: directPasswordSet ? "member.provisioned" : "member.invited",
       after_values: { role: check.user.role, email: targetEmail },

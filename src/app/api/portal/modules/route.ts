@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { identity, sameOrigin } from "@/features/portal/server";
+import { identity, sameOrigin, readClientFor, withAdminPowers } from "@/features/portal/server";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { readUploadForm } from "@/lib/upload-limit";
@@ -164,10 +164,12 @@ async function purgeModuleAssetsAndRecords(
 
 export async function GET() {
   try {
-    const { client, membership } = await identity();
-    if (!client || !membership) {
+    const { client: userClient, membership: rawMembership } = await identity();
+    if (!userClient || !rawMembership) {
       return NextResponse.json({ modules: [], categories: [] });
     }
+    const membership = withAdminPowers(rawMembership);
+    const client = readClientFor(rawMembership, userClient, getAdminSupabaseClient());
     const snapshot = await loadCustomModulesSnapshot(client);
     let assignedIds: string[] | undefined;
     if (membership.role === "coordinator") {
@@ -193,13 +195,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { client, membership, backendConfigured, error } = await identity();
-    if (!client || !membership) {
+    const { client: userClient, membership: rawMembership, backendConfigured, error } = await identity();
+    if (!userClient || !rawMembership) {
       return NextResponse.json(
         { error: error || "Sign in required" },
         { status: backendConfigured ? 401 : 503 }
       );
     }
+    const membership = withAdminPowers(rawMembership);
 
     const rl = checkRateLimit(`modules:${membership.user_id}`, 250, 60_000);
     if (!rl.allowed) {
@@ -277,7 +280,7 @@ export async function POST(request: Request) {
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
-          actor_role: membership.role,
+          actor_role: membership.actualRole,
           action: "module.removed",
           after_values: { moduleCode: targetCode, removedRecords: purgeRes.removedRecords },
         });
@@ -317,7 +320,7 @@ export async function POST(request: Request) {
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
-          actor_role: membership.role,
+          actor_role: membership.actualRole,
           action: "module.removed_all",
           after_values: {
             removedModules: current.modules.length,
@@ -375,7 +378,7 @@ export async function POST(request: Request) {
 
         await adminClient.from("nirf_audit").insert({
           actor_id: membership.user_id,
-          actor_role: membership.role,
+          actor_role: membership.actualRole,
           action: "module.allocated",
         });
 
@@ -719,7 +722,7 @@ export async function POST(request: Request) {
         const clearRes = await clearReplacedCategoryRecords({
           adminClient,
           userId: membership.user_id,
-          actorRole: membership.role,
+          actorRole: membership.actualRole,
           categoryIds: allModuleCatIds,
           cycleId,
           departmentIds: scopedDeptIds,
@@ -777,7 +780,7 @@ export async function POST(request: Request) {
         const bulk = await bulkInsertPortalRecordsOrdered({
           adminClient,
           userId: membership.user_id,
-          actorRole: membership.role,
+          actorRole: membership.actualRole,
           category: sheetCat,
           cycleId,
           items: saveItems,
@@ -791,7 +794,7 @@ export async function POST(request: Request) {
 
     await adminClient.from("nirf_audit").insert({
       actor_id: membership.user_id,
-      actor_role: membership.role,
+      actor_role: membership.actualRole,
       category_id: parsed.categories[0]?.id || null,
       action: "module.uploaded",
     });

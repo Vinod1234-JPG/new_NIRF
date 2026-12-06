@@ -63,9 +63,9 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
   };
 
   describe("1. Five-Role Route Protection & Developer Separation", () => {
-    it("Developer accesses /developer only and has zero default institutional portal access", () => {
+    it("Developer has every Super Admin power but not the Dean/HOD/Coordinator portals", () => {
       expect(AuthService.isRoutePermitted("developer", "/developer")).toBe(true);
-      expect(AuthService.isRoutePermitted("developer", "/super-admin")).toBe(false);
+      expect(AuthService.isRoutePermitted("developer", "/super-admin")).toBe(true);
       expect(AuthService.isRoutePermitted("developer", "/dean")).toBe(false);
       expect(AuthService.isRoutePermitted("developer", "/department-admin")).toBe(false);
       expect(AuthService.isRoutePermitted("developer", "/coordinator")).toBe(false);
@@ -79,9 +79,9 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
       expect(AuthService.isRoutePermitted("dean", "/developer")).toBe(false);
     });
 
-    it("Unified Dean and institutional write roles can mutate records while Developer cannot", () => {
+    it("Institutional write roles, including Developer, can mutate records", () => {
       expect(AuthService.canMutateRecords("dean")).toBe(true);
-      expect(AuthService.canMutateRecords("developer")).toBe(false);
+      expect(AuthService.canMutateRecords("developer")).toBe(true);
       expect(AuthService.canMutateRecords("super_admin")).toBe(true);
       expect(AuthService.canMutateRecords("department_admin")).toBe(true);
       expect(AuthService.canMutateRecords("coordinator")).toBe(true);
@@ -112,8 +112,28 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
   });
 
   describe("2. User Provisioning Hierarchy & Isolation Invariants", () => {
-    it("Coordinator, Developer and read-only Dean cannot provision institutional users", () => {
-      for (const actor of [mockCoordinator, mockDeveloper, mockDean]) {
+    it("Developer has Super Admin provisioning powers with the same limits", () => {
+      const hod = ProvisioningService.prepareProvisioningPayload({
+        actor: mockDeveloper,
+        targetRole: "department_admin",
+        targetDepartmentId: "dept-me-1",
+        fullName: "ME HOD",
+        email: "me.hod@mitmysore.ac.in",
+      });
+      expect(hod.success).toBe(true);
+      for (const targetRole of ["super_admin", "developer"] as const) {
+        const res = ProvisioningService.prepareProvisioningPayload({
+          actor: mockDeveloper,
+          targetRole,
+          fullName: "Elevated",
+          email: "elevated@mitmysore.ac.in",
+        });
+        expect(res.success).toBe(false);
+      }
+    });
+
+    it("Coordinator and read-only Dean cannot provision institutional users", () => {
+      for (const actor of [mockCoordinator, mockDean]) {
         const res = ProvisioningService.prepareProvisioningPayload({
           actor,
           targetRole: "coordinator",
@@ -248,7 +268,8 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
       expect(isRolePermittedForPath("coordinator", "/workbooks/TLR")).toBe(true);
       expect(isRolePermittedForPath("dean", "/super-admin")).toBe(false);
       expect(isRolePermittedForPath("coordinator", "/department-admin")).toBe(false);
-      expect(isRolePermittedForPath("developer", "/analytics")).toBe(false);
+      expect(isRolePermittedForPath("developer", "/analytics")).toBe(true);
+      expect(isRolePermittedForPath("developer", "/super-admin")).toBe(true);
       expect(isRolePermittedForPath("developer", "/developer")).toBe(true);
       expect(normalizeUserRole("SUPER_ADMIN")).toBe("super_admin");
       expect(normalizeUserRole("unknown")).toBeNull();

@@ -14,8 +14,7 @@ export default function EvidencePage() {
   const isLoadingSession = sessionStatus === "loading";
   const isAuthorized =
     sessionStatus === "authenticated" &&
-    member &&
-    member.role !== "developer";
+    Boolean(member);
 
   const filtered = evidence.filter((doc) =>
     `${doc.name} ${doc.storage_path}`

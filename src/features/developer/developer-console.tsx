@@ -12,6 +12,13 @@ import {
 import { PortalIcon, type PortalIconName } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
 import { RoleLoginCard } from "@/components/auth/role-login-card";
+import dynamic from "next/dynamic";
+
+// Developer has every Super Admin power (owner decision, 2026-12-06).
+const LazyInstitutionalHub = dynamic(
+  () => import("@/features/shared/institutional-dashboard-hub").then((m) => m.InstitutionalDashboardHub),
+  { ssr: false, loading: () => <NirfSkeleton className="h-96 w-full" /> }
+);
 
 interface FormulaRegistryRow {
   workbook: string;
@@ -32,10 +39,11 @@ interface FormulaSummary {
 }
 
 const DEV_TABS: Array<{
-  id: "overview" | "schema" | "formulas" | "branding" | "audit";
+  id: "superadmin" | "overview" | "schema" | "formulas" | "branding" | "audit";
   label: string;
   icon: PortalIconName;
 }> = [
+  { id: "superadmin", label: "Super Admin Hub (all features)", icon: "shield" },
   { id: "overview", label: "System & Runtime Health", icon: "db" },
   { id: "schema", label: "Excel Module Schema Explorer", icon: "grid" },
   { id: "formulas", label: "Formula Registry (2,282)", icon: "code" },
@@ -57,9 +65,7 @@ export function DeveloperConsole() {
     refreshWorkspace,
   } = usePlatform();
 
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "schema" | "formulas" | "branding" | "audit"
-  >("overview");
+  const [activeTab, setActiveTab] = useState<(typeof DEV_TABS)[number]["id"]>("superadmin");
 
   const [draftBranding, setDraftBranding] = useState<PlatformBranding>(() => ({
     ...ConfigurationEngine.getBranding(),
@@ -459,6 +465,9 @@ export function DeveloperConsole() {
           <span>{errorMessage}</span>
         </div>
       )}
+
+      {/* Super Admin Hub: the same screen Super Admin uses, so every Super Admin feature is here */}
+      {activeTab === "superadmin" && <LazyInstitutionalHub mode="super_admin" />}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (

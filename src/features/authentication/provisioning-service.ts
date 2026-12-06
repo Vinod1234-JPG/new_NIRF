@@ -35,13 +35,6 @@ export class ProvisioningService {
       return { allowed: false, reason: "Coordinators have zero user provisioning privileges." };
     }
 
-    if (actor.role === "developer") {
-      return {
-        allowed: false,
-        reason: "Developer does not have institutional user provisioning privileges by default.",
-      };
-    }
-
     if (actor.role === "department_admin") {
       if (targetRole !== "coordinator") {
         return {
@@ -66,7 +59,8 @@ export class ProvisioningService {
       return { allowed: false, reason: "Dean has read-only access and cannot provision accounts." };
     }
 
-    if (actor.role === "super_admin") {
+    // Developer has the same provisioning rights (and limits) as Super Admin.
+    if (actor.role === "super_admin" || actor.role === "developer") {
       if (targetRole === "developer" || targetRole === "super_admin") {
         return {
           allowed: false,

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
-import { identity, sameOrigin } from "@/features/portal/server";
+import { identity, sameOrigin, readClientFor, withAdminPowers } from "@/features/portal/server";
 import {
   canWrite,
   isModuleVisibleToDepartment,
@@ -31,13 +31,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { client, membership, backendConfigured, error } = await identity();
-    if (!client || !membership) {
+    const { client: userClient, membership: rawMembership, backendConfigured, error } = await identity();
+    if (!userClient || !rawMembership) {
       return NextResponse.json(
         { error: error || "Sign in required" },
         { status: backendConfigured ? 401 : 503 }
       );
     }
+    const membership = withAdminPowers(rawMembership);
+    const client = readClientFor(rawMembership, userClient, getAdminSupabaseClient());
 
     const rl = checkRateLimit(`workbook:${membership.user_id}`, 120, 60_000);
     if (!rl.allowed) {
@@ -269,7 +271,7 @@ export async function POST(request: Request) {
           const adminClient = createSupabaseAdmin(supabaseUrl, serviceKey);
           await adminClient.from("nirf_audit").insert({
             actor_id: membership.user_id,
-            actor_role: membership.role,
+            actor_role: membership.actualRole,
             department_id: effectiveDeptId,
             category_id: category?.id || moduleCategoryIds[0],
             action: "workbook.exported",
@@ -462,7 +464,7 @@ export async function POST(request: Request) {
             const bulk = await bulkInsertPortalRecordsOrdered({
               adminClient: bulkAdmin,
               userId: membership.user_id,
-              actorRole: membership.role,
+              actorRole: membership.actualRole,
               category: sheetCat,
               cycleId,
               items:
@@ -511,7 +513,7 @@ export async function POST(request: Request) {
             skippedDuplicates += plan.skippedDuplicates;
 
             for (const item of plan.itemsToInsert) {
-              const saveRes = await client.rpc("nirf_save_record", {
+              const saveRes = await userClient.rpc("nirf_save_record", {
                 p_category: sheetCat.id,
                 p_cycle: cycleId,
                 p_department: targetDept,
@@ -627,7 +629,7 @@ export async function POST(request: Request) {
         const bulk = await bulkInsertPortalRecordsOrdered({
           adminClient: bulkAdminSingle,
           userId: membership.user_id,
-          actorRole: membership.role,
+          actorRole: membership.actualRole,
           category,
           cycleId,
           items: validPayloads.map((p) => ({
@@ -669,7 +671,7 @@ export async function POST(request: Request) {
         skippedDuplicates = plan.skippedDuplicates;
 
         for (const item of plan.itemsToInsert) {
-          const saveRes = await client.rpc("nirf_save_record", {
+          const saveRes = await userClient.rpc("nirf_save_record", {
             p_category: category.id,
             p_cycle: cycleId,
             p_department: targetDept,

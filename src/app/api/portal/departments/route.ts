@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { identity, sameOrigin } from "@/features/portal/server";
+import { identity, sameOrigin, withAdminPowers } from "@/features/portal/server";
 import {
   fetchAllRecordsPaginated,
   getAdminSupabaseClient,
@@ -50,13 +50,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { client, membership, backendConfigured, error } = await identity();
-    if (!client || !membership) {
+    const { client: userClient, membership: rawMembership, backendConfigured, error } = await identity();
+    if (!userClient || !rawMembership) {
       return NextResponse.json(
         { error: error || "Sign in required" },
         { status: backendConfigured ? 401 : 503 }
       );
     }
+    const membership = withAdminPowers(rawMembership);
 
     const rl = checkRateLimit(`dept:${membership.user_id}`, 60, 60_000);
     if (!rl.allowed) {
@@ -118,7 +119,7 @@ export async function POST(request: Request) {
 
       await adminClient.from("nirf_audit").insert({
         actor_id: membership.user_id,
-        actor_role: membership.role,
+        actor_role: membership.actualRole,
         department_id: created.id,
         action: "department.created",
         after_values: { code: created.code, name: created.name },
@@ -167,7 +168,7 @@ export async function POST(request: Request) {
 
       await adminClient.from("nirf_audit").insert({
         actor_id: membership.user_id,
-        actor_role: membership.role,
+        actor_role: membership.actualRole,
         department_id: updated.id,
         action: "department.updated",
         before_values: { code: existing.code, name: existing.name },
@@ -312,7 +313,7 @@ export async function POST(request: Request) {
 
       await adminClient.from("nirf_audit").insert({
         actor_id: membership.user_id,
-        actor_role: membership.role,
+        actor_role: membership.actualRole,
         action: "department.deleted",
         before_values: { code: existing.code, name: existing.name },
       });

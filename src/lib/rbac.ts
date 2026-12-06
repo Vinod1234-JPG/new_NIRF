@@ -15,7 +15,8 @@ export const ROLE_ROUTE_RULES: readonly RoleRouteRule[] = [
   {
     prefix: "/super-admin",
     login: "/super-admin/login",
-    allowedRoles: ["super_admin"],
+    // Developer has every Super Admin power (owner decision, 2026-12-06).
+    allowedRoles: ["super_admin", "developer"],
   },
   {
     prefix: "/dean",
@@ -35,27 +36,27 @@ export const ROLE_ROUTE_RULES: readonly RoleRouteRule[] = [
   {
     prefix: "/analytics",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
   },
   {
     prefix: "/evidence",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
   },
   {
     prefix: "/audit-logs",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
   },
   {
     prefix: "/workbooks",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
   },
   {
     prefix: "/portal",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
   },
 ];
 

@@ -99,3 +99,26 @@ export function sameOrigin(request: Request) {
   }
   return false;
 }
+
+/**
+ * Developer has every Super Admin power on the server (owner decision, 2026-12-06).
+ * The returned membership carries role "super_admin" so every Super Admin check applies,
+ * while `actualRole` keeps "developer" for audit logs and Developer-only tools (branding).
+ * Super Admin limits still apply: neither role can create Super Admin or Developer accounts.
+ */
+export type EffectiveMembership = Membership & { actualRole: Membership["role"] };
+
+export function withAdminPowers(membership: Membership): EffectiveMembership {
+  return membership.role === "developer"
+    ? { ...membership, role: "super_admin", actualRole: "developer" }
+    : { ...membership, actualRole: membership.role };
+}
+
+/**
+ * Database row rules (RLS) still see the real "developer" role, which has no institutional rows.
+ * For a Developer, read with the server key; the API applies Super Admin visibility in code.
+ * Database functions that rely on the signed-in user (auth.uid()) must keep using the user client.
+ */
+export function readClientFor<T>(membership: Membership, userClient: T, adminClient: T | null): T {
+  return membership.role === "developer" && adminClient ? adminClient : userClient;
+}

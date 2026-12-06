@@ -615,7 +615,9 @@ export type RecordData = {id:string;category_id:string;cycle_id:string;departmen
 export function categoryById(id:string) {return categories.find(c=>c.id===id);}
 /** Accepted text in a number column of an uploaded module: blank, a number such as "1,200.5" or "45%", or an explicit not-applicable marker. */
 const CUSTOM_NUMERIC_TEXT = /^\s*(?:|[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)?(?:\.\d+)?\s*%?|-|—|n\/?a|nil|none)\s*$/i;
-export function canWrite(role?:Role) {return role==='super_admin'||role==='department_admin'||role==='coordinator';}
+export function canWrite(role?:Role) {return role==='super_admin'||role==='developer'||role==='department_admin'||role==='coordinator';}
+/** Developer has every Super Admin power (owner decision, 2026-12-06). */
+export function hasAdminPowers(role?:Role|null) {return role==='super_admin'||role==='developer';}
 /**
  * `strictNumbers` is used for web-form saves: number columns of uploaded modules must hold a number.
  * Excel imports leave it off so cells are kept exactly as they appear in the institution's workbook.

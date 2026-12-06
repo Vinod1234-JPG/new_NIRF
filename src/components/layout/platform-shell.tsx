@@ -100,6 +100,8 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const role = member?.role;
+  // Developer sees everything Super Admin sees (owner decision, 2026-12-06).
+  const adminRole = role === "developer" ? "super_admin" : role;
   const isDeveloperLoginGate = pathname === "/developer" && role !== "developer";
   const matchedProtectedRule = useMemo(
     () =>
@@ -155,7 +157,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   );
 
   const showDeptTagsInNav =
-    (role === "super_admin" || role === "dean") && !activeDepartmentId;
+    (adminRole === "super_admin" || role === "dean") && !activeDepartmentId;
 
   const activeCycleLabel =
     cycles.find((c) => c.id === activeCycleId)?.name ||
@@ -178,7 +180,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           name: formatModuleDisplayName(
             m,
             departments,
-            role === "super_admin" || role === "dean" ? false : showDeptTagsInNav
+            adminRole === "super_admin" || role === "dean" ? false : showDeptTagsInNav
           ),
           departmentIds: deptIds,
           deptSearchText,
@@ -188,7 +190,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           updateStatus,
         };
       }),
-    [modules, categories, countsByCategory, deptById, departments, role, showDeptTagsInNav]
+    [modules, categories, countsByCategory, deptById, departments, role, adminRole, showDeptTagsInNav]
   );
 
   const filteredWorkbooks = useMemo(
@@ -203,7 +205,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     [navWorkbooks, sidebarModuleQuery]
   );
 
-  const isInstitutionalSidebar = role === "super_admin" || role === "dean";
+  const isInstitutionalSidebar = adminRole === "super_admin" || role === "dean";
   const sidebarDeptGroups = useMemo(
     () =>
       isInstitutionalSidebar
@@ -250,7 +252,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         name: "Super Admin Hub",
         href: "/super-admin",
         icon: "shield",
-        visible: !role || role === "super_admin",
+        visible: !role || adminRole === "super_admin",
       },
       {
         name: "Dean Monitoring",
@@ -291,13 +293,13 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         href: "/analytics",
         icon: "chart",
         badge: member ? `${coveredCategoriesCount}/${totalInputCategoriesCount}` : undefined,
-        visible: role !== "developer",
+        visible: true,
       },
       {
         name: "Supporting Evidence",
         href: "/evidence",
         icon: "doc",
-        visible: role !== "developer",
+        visible: true,
       },
       {
         name: "Activity & Audit Logs",
@@ -398,7 +400,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           {navWorkbooks.length === 0 ? (
             <div className="px-3 py-2.5 rounded-[var(--r-sm)] border border-border bg-bg-2 text-xs text-text-muted space-y-2">
               <p>No Excel modules added yet.</p>
-              {role === "super_admin" && (
+              {adminRole === "super_admin" && (
                 <Link
                   href="/super-admin"
                   onClick={() => setMobileDrawerOpen(false)}
@@ -631,7 +633,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               member
                 ? modules[0]
                   ? `/workbooks/${encodeURIComponent(modules[0].code)}`
-                  : member.role === "super_admin"
+                  : adminRole === "super_admin"
                   ? "/super-admin"
                   : "/analytics"
                 : "/auth/login"
@@ -644,7 +646,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               {member
                 ? modules[0]
                   ? "Open Excel Dashboards"
-                  : member.role === "super_admin"
+                  : adminRole === "super_admin"
                   ? "Add Excel File"
                   : "Open Analytics"
                 : "Sign In to Workspace"}
@@ -787,7 +789,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 ))}
               </select>
 
-              {(member.role === "super_admin" || member.role === "dean") && (
+              {(adminRole === "super_admin" || member.role === "dean") && (
                 <select
                   aria-label="Department Filter"
                   value={activeDepartmentId}
@@ -821,7 +823,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </button>
 
           {/* System Health / Notifications Trigger (Super Admin Only) */}
-          {member?.role === "super_admin" && (
+          {adminRole === "super_admin" && (
             <div className="relative">
               <button
                 type="button"
