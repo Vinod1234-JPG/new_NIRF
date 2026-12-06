@@ -3,10 +3,11 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { usePlatform } from "@/context/platform-context";
 import {
   canWrite,
+  findEquivalentModuleInScope,
   recordSchema,
   Category,
   RecordData,
@@ -54,6 +55,7 @@ export function CategoryModuleWorkspace({
   moduleCode,
   initialCategoryId,
 }: CategoryWorkspaceProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const queryCat = searchParams.get("category");
   const chartTokens = useChartTokens();
@@ -116,6 +118,48 @@ export function CategoryModuleWorkspace({
 
   const activeCategory: Category | undefined =
     categoryById(activeCategoryId) || moduleCategories[0];
+
+  const lastValidModuleRef = React.useRef<{ code: string; name: string } | null>(null);
+  const lastActiveCatNameRef = React.useRef<string>("");
+  useEffect(() => {
+    if (moduleMeta) {
+      lastValidModuleRef.current = { code: moduleMeta.code, name: moduleMeta.name };
+    }
+    if (activeCategory?.name) {
+      lastActiveCatNameRef.current = activeCategory.name;
+    }
+  }, [moduleMeta, activeCategory?.name]);
+
+  const equivalentTargetModule =
+    sessionStatus === "authenticated" &&
+    !isLoadingData &&
+    (member?.role === "super_admin" || member?.role === "dean") &&
+    Boolean(activeDepartmentId) &&
+    !moduleMeta &&
+    modules.length > 0
+      ? findEquivalentModuleInScope(
+          effectiveModuleCode,
+          modules,
+          lastValidModuleRef.current?.name
+        )
+      : undefined;
+
+  useEffect(() => {
+    if (!equivalentTargetModule) return;
+    const desiredCatName = lastActiveCatNameRef.current.trim().toLowerCase();
+    const targetModCats = categories.filter(
+      (c) => c.module === equivalentTargetModule.code
+    );
+    const matchedSheet = desiredCatName
+      ? targetModCats.find((c) => c.name.trim().toLowerCase() === desiredCatName)
+      : undefined;
+    const nextHref = matchedSheet
+      ? `/workbooks/${encodeURIComponent(
+          equivalentTargetModule.code
+        )}?category=${encodeURIComponent(matchedSheet.id)}`
+      : `/workbooks/${encodeURIComponent(equivalentTargetModule.code)}`;
+    router.replace(nextHref);
+  }, [equivalentTargetModule, categories, router]);
 
   const [records, setRecords] = useState<RecordData[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -909,7 +953,7 @@ export function CategoryModuleWorkspace({
         moduleMeta.departmentIds?.length === 1 &&
         moduleMeta.departmentIds[0] === member?.department_id));
 
-  if (sessionStatus === "loading" || isLoadingData) {
+  if (sessionStatus === "loading" || isLoadingData || Boolean(equivalentTargetModule)) {
     return (
       <div className="space-y-6 pb-12 nirf-view-fade">
         <NirfSkeleton className="h-36 w-full rounded-[var(--r-lg)]" />
@@ -920,6 +964,9 @@ export function CategoryModuleWorkspace({
   }
 
   if (!moduleMeta || !activeCategory) {
+    const selectedDeptMeta = activeDepartmentId
+      ? departments.find((d) => d.id === activeDepartmentId)
+      : null;
     return (
       <div className="space-y-6 pb-12 nirf-view-fade">
         <div className="nirf-card border-border-strong p-8 sm:p-10 text-center space-y-4">
@@ -928,14 +975,18 @@ export function CategoryModuleWorkspace({
           </div>
           <h1 className="font-display text-2xl font-semibold text-text-primary">
             {sessionStatus === "authenticated"
-              ? `Module “${effectiveModuleCode || "Workspace"}” Unavailable`
+              ? selectedDeptMeta && (role === "super_admin" || role === "dean") && modules.length === 0
+                ? `No Excel Modules in ${selectedDeptMeta.code}`
+                : `Module “${effectiveModuleCode || "Workspace"}” Unavailable`
               : "Sign In to Access Uploaded Excel Modules"}
           </h1>
           <p className="text-sm text-text-muted max-w-lg mx-auto">
             {sessionStatus === "authenticated"
               ? member?.role === "department_admin" || member?.role === "coordinator"
                 ? "This Excel module has not been allocated to your department by Super Admin."
-                : "Built-in NIRF module templates have been removed. Upload an Excel workbook (.xlsx) from the Super Admin Dashboard to create this module and its worksheets."
+                : selectedDeptMeta && modules.length === 0
+                ? `${selectedDeptMeta.code} (${selectedDeptMeta.name}) does not have any Excel modules allocated yet. Switch departments or upload/allocate an Excel module from the ${role === "dean" ? "Dean" : "Super Admin"} Dashboard.`
+                : "This workbook code is not in the currently selected department filter. Switch back to All Departments or choose one of this department’s modules below."
               : "Sign in via your role portal to load Admin-uploaded Excel modules and dashboards."}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   filterModulesAndCategoriesForCoordinator,
   filterOverviewByVisibleCategories,
+  findEquivalentModuleInScope,
   sortCategoriesOrderWise,
   sortModulesOrderWise,
   sortRecordsSequentially,
@@ -285,5 +286,21 @@ describe("Senior QA End-to-End Portal & Coordinator Verification", () => {
     // Ensure cycles change only adjusts formCycleId and never resets records/totalRecords
     expect(source).toContain("lastAppliedQueryCatRef");
     expect(source).toMatch(/useEffect\(\(\)\s*=>\s*\{\s*setRecords\(\[\]\);\s*setTotalRecords\(0\);[\s\S]*?\},\s*\[activeCycleId,\s*activeDepartmentId\]\)/);
+  });
+
+  it("matches equivalent module when Super Admin or Dean switches departments while viewing a workbook", () => {
+    const deptBModules: Array<Pick<PortalModule, "code" | "name" | "filename" | "weight">> = [
+      { code: "RP_10", name: "NIRF RP", filename: "2.RP.xlsx", weight: 30 },
+      { code: "TLR_12", name: "NIRF TLR", filename: "1.TLR.xlsx", weight: 30 },
+      { code: "GO_10", name: "NIRF GO", filename: "3.GO.xlsx", weight: 20 },
+    ];
+    expect(findEquivalentModuleInScope("TLR_6", deptBModules)?.code).toBe("TLR_12");
+    expect(findEquivalentModuleInScope("RP_AIML", deptBModules)?.code).toBe("RP_10");
+    // Falls back to first module in target department when no base family matches (e.g., switching from TLR_6 to MATHE)
+    const matheModules: Array<Pick<PortalModule, "code" | "name" | "filename" | "weight">> = [
+      { code: "1FACULTYMASTER", name: "NIRF Faculty master", filename: "1.xlsx", weight: 0 },
+    ];
+    expect(findEquivalentModuleInScope("TLR_6", matheModules)?.code).toBe("1FACULTYMASTER");
+    expect(findEquivalentModuleInScope("TLR_6", [])).toBeUndefined();
   });
 });

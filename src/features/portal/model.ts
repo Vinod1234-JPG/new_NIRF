@@ -158,6 +158,52 @@ export function filterModulesAndCategoriesForDepartment(
   return { modules: visibleModules, categories: visibleCategories };
 }
 
+/** Finds the closest equivalent module in another department scope when Super Admin/Dean switches departments. */
+export function findEquivalentModuleInScope<
+  T extends Pick<PortalModule, "code" | "name" | "filename" | "weight">
+>(
+  currentCode: string,
+  targetModules: T[],
+  currentModuleName?: string | null
+): T | undefined {
+  if (targetModules.length === 0) return undefined;
+  const upperCode = currentCode.trim().toUpperCase();
+  const exact = targetModules.find((m) => m.code.toUpperCase() === upperCode);
+  if (exact) return exact;
+
+  const stripCopySuffix = (code: string) =>
+    code.toUpperCase().replace(/_\d+$/, "").replace(/_[A-Z0-9]{1,6}$/, (m) => {
+      const base = code.toUpperCase().slice(0, -m.length);
+      return /^(TLR|RP|GO|OI|PR)$/i.test(base) ? "" : m;
+    });
+
+  const baseFamily = stripCopySuffix(upperCode);
+  if (baseFamily) {
+    const familyMatch = targetModules.find(
+      (m) => stripCopySuffix(m.code) === baseFamily
+    );
+    if (familyMatch) return familyMatch;
+  }
+
+  const headToken = upperCode.split(/[_-]/)[0] || "";
+  if (headToken.length >= 2) {
+    const tokenMatch = targetModules.find(
+      (m) => (m.code.toUpperCase().split(/[_-]/)[0] || "") === headToken
+    );
+    if (tokenMatch) return tokenMatch;
+  }
+
+  if (currentModuleName) {
+    const normName = currentModuleName.trim().toLowerCase();
+    const nameMatch = targetModules.find(
+      (m) => m.name.trim().toLowerCase() === normName
+    );
+    if (nameMatch) return nameMatch;
+  }
+
+  return targetModules[0];
+}
+
 /** Filters modules and categories strictly to worksheets assigned to a coordinator within their department. */
 export function filterModulesAndCategoriesForCoordinator(
   mods: PortalModule[],
