@@ -1164,7 +1164,8 @@ export function InstitutionalDashboardHub({
   };
 
 
-  /** Exports many module workbooks (2 at a time) and saves them as one ZIP. Runs in the browser so no single request hits the server time limit. */
+  /** Exports many module workbooks (6 at a time) and saves them as one ZIP. Runs in the browser so no single request hits the server time limit. */
+  const BUNDLE_PARALLEL_EXPORTS = 6;
   const handleExportBundle = async (scope: "department" | "all") => {
     setBundleMessage(null);
     if (!isAuthorizedForView) {
@@ -1203,7 +1204,7 @@ export function InstitutionalDashboardHub({
     };
 
     try {
-      await Promise.all([worker(), worker()]);
+      await Promise.all(Array.from({ length: BUNDLE_PARALLEL_EXPORTS }, () => worker()));
       if (bundleCancelRef.current) {
         setBundleMessage({ tone: "error", text: "Download cancelled. No ZIP was saved." });
         return;

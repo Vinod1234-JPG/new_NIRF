@@ -127,50 +127,71 @@ export async function POST(request: Request) {
           ? membership.department_id
           : requestedDeptId || null;
 
-      let authDeptCode: string | null = null;
-      if (effectiveDeptId) {
-        const deptQuery = await client
-          .from("nirf_departments")
-          .select("code")
-          .eq("id", effectiveDeptId)
-          .single();
-        authDeptCode = deptQuery.data?.code || null;
-      }
-
       const exportCategories = category
         ? [category]
         : scopedActiveCategories.filter((c) => c.module === mod.code);
       const moduleCategoryIds = exportCategories.map((c) => c.id);
-
       const isCoordinatorTemplateOnly = membership.role === "coordinator";
-      const scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {};
 
+      // The department name, the records and the template are independent: fetch them together.
+      const deptCodePromise: Promise<string | null> = effectiveDeptId
+        ? Promise.resolve(
+            client.from("nirf_departments").select("code").eq("id", effectiveDeptId).single()
+          ).then((r) => (r.data as { code?: string } | null)?.code || null)
+        : Promise.resolve(null);
+
+      const recordsPromise =
+        !isCoordinatorTemplateOnly && moduleCategoryIds.length > 0
+          ? fetchAllRecordsPaginated(
+              (from, to) => {
+                let recordsQuery = client
+                  .from("nirf_records")
+                  .select("id,category_id,values,source_row,created_at,updated_at")
+                  .in("category_id", moduleCategoryIds)
+                  .is("deleted_at", null)
+                  .order("created_at", { ascending: true })
+                  .order("id", { ascending: true })
+                  .range(from, to);
+                if (cycleId) recordsQuery = recordsQuery.eq("cycle_id", cycleId);
+                if (effectiveDeptId) recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
+                return recordsQuery;
+              },
+              20000
+            )
+          : Promise.resolve(null);
+
+      const templatePromise = loadModuleTemplate(mod);
+
+      const auditPromise = (async () => {
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        if (!serviceKey || !supabaseUrl) return;
+        try {
+          const adminClient = createSupabaseAdmin(supabaseUrl, serviceKey);
+          await adminClient.from("nirf_audit").insert({
+            actor_id: membership.user_id,
+            actor_role: membership.actualRole,
+            department_id: effectiveDeptId,
+            category_id: category?.id || moduleCategoryIds[0],
+            action: "workbook.exported",
+          });
+        } catch {
+          // Ignore non-critical audit insert error
+        }
+      })();
+
+      const [authDeptCode, recordsRes, templateBuffer] = await Promise.all([
+        deptCodePromise,
+        recordsPromise,
+        templatePromise,
+      ]);
+
+      const scopedRecordsByCategory: Record<string, Array<Record<string, string | number>>> = {};
       const rawRowsByCategory: Record<
         string,
         Array<{ values: Record<string, string | number>; updated_at?: string }>
       > = {};
-      if (!isCoordinatorTemplateOnly && moduleCategoryIds.length > 0) {
-        const recordsRes = await fetchAllRecordsPaginated(
-          (from, to) => {
-            let recordsQuery = client
-              .from("nirf_records")
-              .select("id,category_id,values,source_row,created_at,updated_at")
-              .in("category_id", moduleCategoryIds)
-              .is("deleted_at", null)
-              .order("created_at", { ascending: true })
-              .order("id", { ascending: true })
-              .range(from, to);
-
-            if (cycleId) {
-              recordsQuery = recordsQuery.eq("cycle_id", cycleId);
-            }
-            if (effectiveDeptId) {
-              recordsQuery = recordsQuery.eq("department_id", effectiveDeptId);
-            }
-            return recordsQuery;
-          },
-          20000
-        );
+      if (recordsRes) {
         for (const row of recordsRes.data || []) {
           const cid = String((row as { category_id?: string }).category_id || "");
           if (!rawRowsByCategory[cid]) {
@@ -199,36 +220,6 @@ export async function POST(request: Request) {
             }
             return r.values;
           });
-        }
-      }
-
-      let templateBuffer: Buffer | null = null;
-      if (mod.storageBucket && mod.storagePath) {
-        const adminClient = getAdminSupabaseClient();
-        if (adminClient) {
-          try {
-            const { data: blob } = await adminClient.storage
-              .from(mod.storageBucket)
-              .download(mod.storagePath);
-            if (blob) {
-              templateBuffer = Buffer.from(await blob.arrayBuffer());
-            }
-          } catch {
-            // Fall back to clean generated workbook below
-          }
-        }
-      }
-
-      if (!templateBuffer && mod.filename) {
-        const officialTemplatePath = path.resolve(
-          process.cwd(),
-          "src",
-          "templates",
-          "excels",
-          mod.filename
-        );
-        if (fs.existsSync(officialTemplatePath)) {
-          templateBuffer = fs.readFileSync(officialTemplatePath);
         }
       }
 
@@ -264,22 +255,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (serviceKey && supabaseUrl) {
-        try {
-          const adminClient = createSupabaseAdmin(supabaseUrl, serviceKey);
-          await adminClient.from("nirf_audit").insert({
-            actor_id: membership.user_id,
-            actor_role: membership.actualRole,
-            department_id: effectiveDeptId,
-            category_id: category?.id || moduleCategoryIds[0],
-            action: "workbook.exported",
-          });
-        } catch {
-          // Ignore non-critical audit insert error
-        }
-      }
+      await auditPromise;
 
       const safeCatSlug = category
         ? `${category.name.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Template.xlsx`
@@ -741,4 +717,46 @@ async function archiveSupersededRows(
     if (!res.error) archived++;
   }
   return archived;
+}
+
+/**
+ * Excel templates rarely change, but the all-departments ZIP asks for the same one up to 16
+ * times. Warm server instances keep each downloaded template, keyed by its storage path and
+ * content hash, so a re-uploaded template is fetched fresh.
+ */
+const templateCache = new Map<string, { buffer: Buffer; at: number }>();
+const TEMPLATE_CACHE_MS = 10 * 60_000;
+
+async function loadModuleTemplate(mod: {
+  storageBucket?: string;
+  storagePath?: string;
+  filename?: string;
+  sha256?: string;
+  updatedAt?: string;
+  uploadedAt?: string;
+}): Promise<Buffer | null> {
+  if (mod.storageBucket && mod.storagePath) {
+    const key = `${mod.storageBucket}/${mod.storagePath}#${mod.sha256 || mod.updatedAt || mod.uploadedAt || ""}`;
+    const hit = templateCache.get(key);
+    if (hit && Date.now() - hit.at < TEMPLATE_CACHE_MS) return hit.buffer;
+    const adminClient = getAdminSupabaseClient();
+    if (adminClient) {
+      try {
+        const { data: blob } = await adminClient.storage.from(mod.storageBucket).download(mod.storagePath);
+        if (blob) {
+          const buffer = Buffer.from(await blob.arrayBuffer());
+          if (templateCache.size > 200) templateCache.clear();
+          templateCache.set(key, { buffer, at: Date.now() });
+          return buffer;
+        }
+      } catch {
+        // Fall back to the bundled template or a clean generated workbook
+      }
+    }
+  }
+  if (mod.filename) {
+    const officialTemplatePath = path.resolve(process.cwd(), "src", "templates", "excels", mod.filename);
+    if (fs.existsSync(officialTemplatePath)) return fs.readFileSync(officialTemplatePath);
+  }
+  return null;
 }
