@@ -42,6 +42,7 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { buildZip } from "@/lib/zip-store";
+import { formatDateTime } from "@/lib/format-date";
 
 /** Department progress bar colours: complete, 50-99%, below 50%. */
 const PROGRESS_COLORS = { complete: "#2f7d32", partial: "#d97706", low: "#dc2626" } as const;
@@ -2304,7 +2305,7 @@ export function InstitutionalDashboardHub({
                 {scopedAuditLogs.slice(0, 8).map((log) => (
                   <tr key={log.id}>
                     <td className="font-mono text-text-muted">
-                      {new Date(log.created_at).toLocaleString()}
+                      {formatDateTime(log.created_at)}
                     </td>
                     <td className="font-bold text-accent-text">
                       {log.action}

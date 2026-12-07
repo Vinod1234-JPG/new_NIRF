@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { formatDateTime } from "@/lib/format-date";
 
 interface DirectoryUser {
   user_id: string;
@@ -40,7 +41,7 @@ const LOGIN_PATH: Record<string, string> = {
 const MANAGEABLE = new Set(["super_admin", "dean", "department_admin", "coordinator"]);
 
 function fmt(ts: string | null) {
-  return ts ? new Date(ts).toLocaleString() : "Never";
+  return ts ? formatDateTime(ts) : "Never";
 }
 
 export function AllUsersPanel() {

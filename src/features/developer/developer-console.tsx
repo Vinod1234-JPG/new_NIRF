@@ -14,6 +14,7 @@ import { NirfSkeleton } from "@/components/ui/nirf-ui";
 import { RoleLoginCard } from "@/components/auth/role-login-card";
 import dynamic from "next/dynamic";
 import { AllUsersPanel } from "./all-users-panel";
+import { formatDateTime } from "@/lib/format-date";
 
 // Developer has every Super Admin power (owner decision, 2026-12-06).
 const LazyInstitutionalHub = dynamic(
@@ -1071,7 +1072,7 @@ export function DeveloperConsole() {
                       </p>
                       <p className="text-text-muted mt-0.5">
                         Preset: {ver.value.palette || "forest"} ·{" "}
-                        {new Date(ver.created_at).toLocaleString()}
+                        {formatDateTime(ver.created_at)}
                       </p>
                     </div>
                     {idx === 0 ? (
@@ -1138,7 +1139,7 @@ export function DeveloperConsole() {
                   {auditLogs.map((a) => (
                     <tr key={a.id}>
                       <td className="font-mono text-text-muted">
-                        {new Date(a.created_at).toLocaleString()}
+                        {formatDateTime(a.created_at)}
                       </td>
                       <td className="font-bold text-accent-text">
                         {a.action}

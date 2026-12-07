@@ -108,3 +108,41 @@ test("Super Admin downloads an Excel module export", async ({ page, baseURL }) =
   // .xlsx files are ZIP archives and start with "PK".
   expect(body.subarray(0, 2).toString("latin1")).toBe("PK");
 });
+
+/** Every date on screen must read DD/MM/YYYY (two-digit day and month), never 12/7/2026. */
+async function expectDayMonthYearDates(page: Page) {
+  const text = await page.locator("body").innerText();
+  const found = text.match(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g) || [];
+  for (const d of found) {
+    const [day, month] = d.split("/");
+    expect(d, `date "${d}" is not DD/MM/YYYY`).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+    expect(Number(day)).toBeLessThanOrEqual(31);
+    expect(Number(month)).toBeLessThanOrEqual(12);
+  }
+}
+
+function todayDDMMYYYY() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+}
+
+test.describe("Dates are shown day/month/year on every dashboard", () => {
+  for (const role of ROLES) {
+    test(`${role} dashboard shows DD/MM/YYYY dates`, async ({ page }) => {
+      await signIn(page, readState().accounts[role]);
+      await expectDashboard(page, role);
+      await page.waitForLoadState("networkidle");
+      await expectDayMonthYearDates(page);
+    });
+  }
+
+  test("Developer All Users tab shows today's sign-in as DD/MM/YYYY", async ({ page }) => {
+    const { accounts } = readState();
+    await signIn(page, accounts.developer);
+    await expectDashboard(page, "developer");
+    await page.getByText("All Users & Logins").first().click();
+    await expect(page.getByText(accounts.super_admin.email)).toBeVisible();
+    await expect(page.getByText(todayDDMMYYYY()).first()).toBeVisible();
+    await expectDayMonthYearDates(page);
+  });
+});

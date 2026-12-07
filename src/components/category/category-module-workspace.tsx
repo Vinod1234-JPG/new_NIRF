@@ -35,6 +35,7 @@ import {
   postFormDataWithRetry,
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
+import { formatDate, formatDateTime, formatDateValue } from "@/lib/format-date";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -894,7 +895,8 @@ export function CategoryModuleWorkspace({
           label: field.label,
         });
       }
-      return String(raw);
+      // saved dates (2025-02-15) read day/month/year: 15/02/2025
+      return formatDateValue(raw);
     }
     if (field.computed && spec) {
       const val = SafeExcelEvaluator.evaluateRowFormula(
@@ -1777,7 +1779,7 @@ export function CategoryModuleWorkspace({
                             );
                           })}
                           <td className="text-text-muted tabular-nums whitespace-nowrap">
-                            {new Date(rec.updated_at).toLocaleDateString()}
+                            {formatDate(rec.updated_at)}
                           </td>
                           <td className="text-right whitespace-nowrap">
                             <button
@@ -1820,7 +1822,7 @@ export function CategoryModuleWorkspace({
                       ))}
                       <div className="pt-2 border-t border-border flex items-center justify-between">
                         <span className="text-text-muted tabular-nums">
-                          {new Date(rec.updated_at).toLocaleDateString()}
+                          {formatDate(rec.updated_at)}
                         </span>
                         <button
                           type="button"
@@ -1952,9 +1954,7 @@ export function CategoryModuleWorkspace({
         title={`${activeCategory.name} — Complete Source Record`}
         subtitle={
           detailRecord
-            ? `Revision ${detailRecord.revision} · Updated ${new Date(
-                detailRecord.updated_at
-              ).toLocaleString()}`
+            ? `Revision ${detailRecord.revision} · Updated ${formatDateTime(detailRecord.updated_at)}`
             : undefined
         }
         maxWidthClass="max-w-2xl"

@@ -27,6 +27,7 @@ import {
   updatePillClass,
   updateSurfaceClass,
 } from "@/components/ui/update-status-badge";
+import { formatDateTime } from "@/lib/format-date";
 
 export function DepartmentAdminHub() {
   const {
@@ -786,7 +787,7 @@ export function DepartmentAdminHub() {
                 {auditLogs.slice(0, 6).map((a) => (
                   <tr key={a.id}>
                     <td className="font-mono text-text-muted">
-                      {new Date(a.created_at).toLocaleString()}
+                      {formatDateTime(a.created_at)}
                     </td>
                     <td className="font-bold text-accent-text">
                       {a.action}

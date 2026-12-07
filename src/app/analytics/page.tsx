@@ -21,6 +21,7 @@ import {
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
+import { formatDateTime } from "@/lib/format-date";
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -345,7 +346,7 @@ export default function AnalyticsPage() {
                         {row.records}
                       </td>
                       <td className="text-text-muted tabular-nums">
-                        {new Date(row.last_updated).toLocaleString()}
+                        {formatDateTime(row.last_updated)}
                       </td>
                     </tr>
                   );

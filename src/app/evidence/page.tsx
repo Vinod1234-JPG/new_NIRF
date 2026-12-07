@@ -6,6 +6,7 @@ import { FolderGit2, Lock, Search, FileText } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { formatDate } from "@/lib/format-date";
 
 export default function EvidencePage() {
   const { sessionStatus, backendConfigured, member, evidence } = usePlatform();
@@ -109,7 +110,7 @@ export default function EvidencePage() {
                     </div>
                   </div>
                   <div className="pt-2 border-t border-border text-xs text-text-muted flex items-center justify-between">
-                    <span>{new Date(doc.created_at).toLocaleDateString()}</span>
+                    <span>{formatDate(doc.created_at)}</span>
                     <span className="font-mono text-accent-text font-bold">
                       Private Bucket
                     </span>

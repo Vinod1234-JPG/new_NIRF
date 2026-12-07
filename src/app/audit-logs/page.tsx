@@ -7,6 +7,7 @@ import { usePlatform } from "@/context/platform-context";
 import { roleNames, Role } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { formatDateTime } from "@/lib/format-date";
 
 export default function AuditLogsPage() {
   const { sessionStatus, backendConfigured, member, auditLogs, departments, categoryById } =
@@ -122,7 +123,7 @@ export default function AuditLogsPage() {
                   {filteredLogs.map((log) => (
                     <tr key={log.id}>
                       <td className="font-mono text-text-muted whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString()}
+                        {formatDateTime(log.created_at)}
                       </td>
                       <td className="font-mono font-bold text-accent-text">
                         {log.action}
