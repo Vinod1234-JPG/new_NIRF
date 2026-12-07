@@ -9,6 +9,7 @@ import {
   matchesAuthorizedDepartment,
   sortCategoriesOrderWise,
   sortModulesOrderWise,
+  countDatesInText,
 } from "./model";
 
 export interface CustomModulesSnapshot {
@@ -750,6 +751,8 @@ export function planDeduplicatedBulkInsert<
   itemsToInsert: TIncoming[];
   skippedDuplicates: number;
   excessDuplicateIds: string[];
+  /** Old single-date copies of incoming multi-date rows; archive them when inserting. */
+  supersededIds: string[];
 } {
   const existingByKey = new Map<string, TExisting[]>();
   for (const row of existingRows) {
@@ -799,7 +802,74 @@ export function planDeduplicatedBulkInsert<
     }
   }
 
-  return { itemsToInsert, skippedDuplicates, excessDuplicateIds };
+  const supersededIds = findSupersededSingleDateRows(existingByKey, itemsToInsert, new Set(incomingCounts.keys()));
+  return { itemsToInsert, skippedDuplicates, excessDuplicateIds, supersededIds };
+}
+
+/** ISO dates (YYYY-MM-DD) a date-like text piece could mean, e.g. "15/2/2025" -> 2025-02-15. */
+function isoCandidatesInText(raw: string): Set<string> {
+  const out = new Set<string>();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const add = (y: number, m: number, d: number) => {
+    if (y < 100) y += 2000;
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) out.add(`${y}-${pad(m)}-${pad(d)}`);
+  };
+  for (const m of raw.matchAll(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/g)) add(+m[1], +m[2], +m[3]);
+  for (const m of raw.matchAll(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/g)) {
+    add(+m[3], +m[2], +m[1]); // day/month/year
+    add(+m[3], +m[1], +m[2]); // month/day/year
+  }
+  return out;
+}
+
+/**
+ * Rows imported before multi-date cells were kept whole hold only the first date
+ * ("2025-02-15" for "15/2/2025, 06/09/2025"). When a re-upload brings the full cell, the old
+ * row is the same record and is returned here to be archived, so the sheet is not duplicated.
+ * Every other field must match exactly.
+ */
+function findSupersededSingleDateRows<
+  TExisting extends { id: string; department_id: string | null; values: Record<string, unknown> },
+>(
+  unmatchedExisting: Map<string, TExisting[]>,
+  itemsToInsert: Array<{ departmentId: string | null; values: Record<string, unknown> }>,
+  exactKeys: Set<string>
+): string[] {
+  const pool: TExisting[] = [];
+  for (const list of unmatchedExisting.values()) pool.push(...list);
+  // A row that exactly matches any incoming row is kept as it is.
+  const used = new Set<string>();
+  const superseded: string[] = [];
+  const text = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
+
+  for (const item of itemsToInsert) {
+    const multiKeys = Object.keys(item.values || {}).filter(
+      (k) => typeof item.values[k] === "string" && countDatesInText(item.values[k] as string) > 1
+    );
+    if (!multiKeys.length) continue;
+    const match = pool.find((row) => {
+      if (used.has(row.id) || (row.department_id || null) !== (item.departmentId || null)) return false;
+      const rowKey = `${row.department_id || "INST"}::${canonicalRecordSignature(row.values || {})}`;
+      if (exactKeys.has(rowKey)) return false;
+      const keys = new Set([...Object.keys(row.values || {}), ...Object.keys(item.values || {})]);
+      for (const k of keys) {
+        const a = text(row.values?.[k]);
+        const b = text(item.values?.[k]);
+        if (multiKeys.includes(k)) {
+          if (a === b) continue;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !isoCandidatesInText(b).has(a)) return false;
+        } else if (a !== b) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (match) {
+      used.add(match.id);
+      superseded.push(match.id);
+    }
+  }
+  return superseded;
 }
 
 /**
@@ -1037,13 +1107,29 @@ export async function bulkInsertPortalRecordsOrdered(params: {
     return { inserted: 0, skippedDuplicates: 0, cleanedExcess: 0, error: loadErr };
   }
 
-  const { itemsToInsert, skippedDuplicates, excessDuplicateIds } =
+  const { itemsToInsert, skippedDuplicates, excessDuplicateIds, supersededIds } =
     planDeduplicatedBulkInsert(existingRows, normalizedItems);
+
+  // Old single-date copies are archived first so the full row takes their sheet position;
+  // they are restored if the insert fails.
+  const supersededSet = new Set(supersededIds);
+  if (supersededIds.length > 0) {
+    const nowIso = new Date().toISOString();
+    const { error: supErr } = await adminClient
+      .from("nirf_records")
+      .update({ deleted_at: nowIso, updated_by: userId, updated_at: nowIso })
+      .in("id", supersededIds);
+    if (supErr) supersededSet.clear();
+  }
+  const restoreSuperseded = async () => {
+    if (supersededSet.size === 0) return;
+    await adminClient.from("nirf_records").update({ deleted_at: null }).in("id", [...supersededSet]);
+  };
 
   const excessSet = new Set(excessDuplicateIds);
   const usedSourceRows = new Set<string>();
   for (const r of existingRows) {
-    if (!excessSet.has(r.id) && typeof r.source_row === "number") {
+    if (!excessSet.has(r.id) && !supersededSet.has(r.id) && typeof r.source_row === "number") {
       usedSourceRows.add(`${r.department_id || "INST"}::${r.source_row}`);
     }
   }
@@ -1112,6 +1198,7 @@ export async function bulkInsertPortalRecordsOrdered(params: {
 
     const { error } = await adminClient.from("nirf_records").insert(rows);
     if (error) {
+      if (inserted === 0) await restoreSuperseded();
       return { inserted, skippedDuplicates, cleanedExcess, error: error.message };
     }
     inserted += slice.length;
@@ -1125,7 +1212,7 @@ export async function bulkInsertPortalRecordsOrdered(params: {
       department_id: itemsToInsert[0]?.departmentId || null,
       category_id: category.id,
       action: "workbook.imported",
-      after_values: { inserted, skippedDuplicates, cleanedExcess },
+      after_values: { inserted, skippedDuplicates, cleanedExcess, replacedSingleDateRows: supersededSet.size },
     })
     .then(
       () => undefined,

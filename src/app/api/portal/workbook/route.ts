@@ -492,10 +492,11 @@ export async function POST(request: Request) {
               id: string;
               department_id: string | null;
               values: Record<string, unknown>;
+              revision: number;
             }>((from, to) => {
               let q = client
                 .from("nirf_records")
-                .select("id,department_id,values")
+                .select("id,department_id,values,revision")
                 .eq("category_id", sheetCat.id)
                 .eq("cycle_id", cycleId)
                 .is("deleted_at", null)
@@ -532,6 +533,10 @@ export async function POST(request: Request) {
               sheetCommitted++;
               committed++;
             }
+            sheetCleaned = await archiveSupersededRows(
+              userClient, sheetCat.id, cycleId, targetDept, existingRes.data, plan.supersededIds
+            );
+            cleanedDuplicates += sheetCleaned;
           }
           sheetBreakdown.push({
             sheetName: sheetRes.sheetName,
@@ -649,10 +654,11 @@ export async function POST(request: Request) {
           id: string;
           department_id: string | null;
           values: Record<string, unknown>;
+          revision: number;
         }>((from, to) => {
           let q = client
             .from("nirf_records")
-            .select("id,department_id,values")
+            .select("id,department_id,values,revision")
             .eq("category_id", category.id)
             .eq("cycle_id", cycleId)
             .is("deleted_at", null)
@@ -689,6 +695,9 @@ export async function POST(request: Request) {
           }
           committed++;
         }
+        cleanedDuplicates = await archiveSupersededRows(
+          userClient, category.id, cycleId, targetDept, existingRes.data, plan.supersededIds
+        );
       }
 
       return NextResponse.json({ ok: true, committed, skippedDuplicates, cleanedDuplicates });
@@ -702,4 +711,34 @@ export async function POST(request: Request) {
       { status: isClientValidation ? err.status : 500 }
     );
   }
+}
+
+/**
+ * Archives old single-date copies of rows that a re-upload brought back with every date
+ * ("15/2/2025, 06/09/2025"), so the record is not shown twice. Archived rows can be restored.
+ */
+async function archiveSupersededRows(
+  userClient: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ error: unknown }> },
+  categoryId: string,
+  cycleId: string,
+  department: string | null | undefined,
+  existing: Array<{ id: string; values: Record<string, unknown>; revision: number }>,
+  ids: string[]
+): Promise<number> {
+  let archived = 0;
+  for (const id of ids) {
+    const row = existing.find((r) => r.id === id);
+    if (!row) continue;
+    const res = await userClient.rpc("nirf_save_record", {
+      p_category: categoryId,
+      p_cycle: cycleId,
+      p_department: department || null,
+      p_values: row.values,
+      p_id: row.id,
+      p_revision: row.revision,
+      p_delete: true,
+    });
+    if (!res.error) archived++;
+  }
+  return archived;
 }
