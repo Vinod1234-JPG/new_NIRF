@@ -12,7 +12,7 @@ Institutional platform centralizing data collection, structured web entry, origi
 | Role | Login Route | Workspace Route | Access Boundary |
 |---|---|---|---|
 | **Super Admin** | `/super-admin/login` | `/super-admin` | Institutional analytics, department management, HOD/Dean/Coordinator invitations, exact-template institutional exports |
-| **Dean** | `/dean/login` | `/dean` | Read-only institution-wide mirror sharing identical `/api/portal` queries and calculations as Super Admin |
+| **Dean** | `/dean/login` | `/dean` | Institution-wide view; edits records of any department; college consolidated Excel export |
 | **Department Admin (HOD)** | `/department-admin/login` | `/department-admin` | Department-scoped analytics, multi-coordinator provisioning, category assignments, record management |
 | **NIRF Coordinator** | `/coordinator/login` | `/coordinator` | Guided web forms, staged XLSX import, record editing, and supporting evidence for HOD-assigned categories |
 | **Developer** | `/developer/login` | `/developer` | Theme/branding studio, 36-category schema explorer, 2,282-formula registry (`/api/portal/formulas`), zero default institutional record access |
@@ -48,7 +48,7 @@ pnpm build          # Run production Next.js build
 
 ### Browser tests (Playwright)
 
-`tests/e2e` signs in through every role's real login page (Developer, Super Admin, Dean, HOD, Coordinator), checks each dashboard, the Developer's Super Admin Hub and All Users tab, Dean read-only, wrong-portal refusal, signed-out redirects and an Excel export. Setup creates temporary `qa-e2e-*@example.test` accounts and a `ZZ-E2E-*` department in Supabase; teardown deletes them (also cleaning up after a crashed run).
+`tests/e2e` signs in through every role's real login page (Developer, Super Admin, Dean, HOD, Coordinator), checks each dashboard, the Developer's Super Admin Hub and All Users tab, Dean record add/edit/archive, college consolidated export (Super Admin and Dean, HOD refused), DD/MM/YYYY dates, wrong-portal refusal, signed-out redirects and an Excel export. Setup creates temporary `qa-e2e-*@example.test` accounts and a `ZZ-E2E-*` department in Supabase; teardown deletes them (also cleaning up after a crashed run).
 
 Run locally: `pnpm build`, then `pnpm test:e2e` (first time: `pnpm exec playwright install chromium`). Set `E2E_BASE_URL` to test an already running site.
 

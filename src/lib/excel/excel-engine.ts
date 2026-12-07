@@ -413,7 +413,8 @@ function collectTemplateTotalRows(
  */
 function matchAndConsumeTemplateTotalRow(
   totals: TemplateTotalRow[],
-  recValues: Record<string, string | number>
+  recValues: Record<string, string | number>,
+  matchRepeatedCopies = false
 ): boolean {
   if (totals.length === 0) return false;
   const filled = new Map<number, string>();
@@ -423,7 +424,7 @@ function matchAndConsumeTemplateTotalRow(
     if (text) filled.set(columnLettersToIndex(key), text);
   }
   for (const t of totals) {
-    if (t.used) continue;
+    if (t.used && !matchRepeatedCopies) continue;
     let ok = true;
     for (const [col, label] of t.labels) {
       if (filled.get(col) !== label) { ok = false; break; }
@@ -1576,6 +1577,8 @@ export class ExcelEngine {
     options?: {
       restrictToProvidedCategories?: boolean;
       clearExistingDataRows?: boolean;
+      /** College-wide export: every department's saved copy of a template total line is dropped. */
+      dropRepeatedTemplateTotals?: boolean;
     }
   ): Promise<Buffer> {
     const workbook = await loadValidatedWorkbook(
@@ -1679,7 +1682,7 @@ export class ExcelEngine {
       for (const recValues of rows) {
         // A saved copy of a template total line (e.g. "Three-year total CC" =SUM(B5:B7)) is already
         // in the template with its live formula; writing it again would show the line twice.
-        if (matchAndConsumeTemplateTotalRow(templateTotalRows, recValues)) continue;
+        if (matchAndConsumeTemplateTotalRow(templateTotalRows, recValues, options?.dropRepeatedTemplateTotals)) continue;
         while (rowIdx <= ws.rowCount && rowHasProtectedFooterOrRollup(ws, ws.getRow(rowIdx), fieldColIndices)) {
           rowIdx++;
         }

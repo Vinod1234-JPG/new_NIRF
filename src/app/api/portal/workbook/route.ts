@@ -19,6 +19,7 @@ import {
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
+import { buildTemplateGroups, consolidateGroupRecords } from "@/features/portal/template-groups";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { readUploadForm } from "@/lib/upload-limit";
 
@@ -113,6 +114,105 @@ export async function POST(request: Request) {
       membership.role === "coordinator"
         ? activeCategories.filter((c) => coordinatorAssignedIds.includes(c.id))
         : activeCategories;
+
+    if (operation === "export-consolidated") {
+      // College-wide export of one template: every department's rows in one workbook.
+      if (membership.role !== "super_admin" && membership.role !== "dean") {
+        return NextResponse.json(
+          { error: "Only the Dean and Super Admin can export college consolidated data." },
+          { status: 403 }
+        );
+      }
+      const group = buildTemplateGroups(activeModules, activeCategories).find((g) =>
+        g.moduleCodes.includes(mod.code)
+      );
+      const baseMod = group && activeModules.find((m) => m.code === group.baseModuleCode);
+      if (!group || !baseMod) {
+        return NextResponse.json({ error: "Unknown Excel template" }, { status: 404 });
+      }
+      const baseCats = activeCategories.filter((c) => c.module === baseMod.code);
+      const groupCats = activeCategories.filter((c) => group.moduleCodes.includes(c.module));
+      const groupCatIds = groupCats
+        .filter((c) => c.view !== "guidance" && c.view !== "analytics")
+        .map((c) => c.id);
+
+      const [deptRes, recordsRes, templateBuffer] = await Promise.all([
+        client.from("nirf_departments").select("id,code,name").order("code", { ascending: true }),
+        groupCatIds.length
+          ? fetchAllRecordsPaginated(
+              (from, to) => {
+                let q = client
+                  .from("nirf_records")
+                  .select("id,category_id,department_id,values,source_row,created_at")
+                  .in("category_id", groupCatIds)
+                  .is("deleted_at", null)
+                  .order("created_at", { ascending: true })
+                  .order("id", { ascending: true })
+                  .range(from, to);
+                if (cycleId) q = q.eq("cycle_id", cycleId);
+                return q;
+              },
+              100000
+            )
+          : Promise.resolve({ data: [] as unknown[] }),
+        loadModuleTemplate(baseMod),
+      ]);
+
+      const merged = consolidateGroupRecords({
+        baseCategories: baseCats,
+        groupCategories: groupCats,
+        records: (recordsRes.data || []) as Parameters<typeof consolidateGroupRecords>[0]["records"],
+        departments: (deptRes.data || []) as Array<{ id: string; code: string; name: string }>,
+      });
+
+      let outputBuffer: Buffer;
+      try {
+        if (!templateBuffer) throw new Error("no template");
+        outputBuffer = await ExcelEngine.exportFromOfficialTemplate(
+          templateBuffer,
+          baseMod.code,
+          merged,
+          baseCats,
+          { clearExistingDataRows: true, dropRepeatedTemplateTotals: true }
+        );
+      } catch {
+        outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
+          baseMod.code,
+          merged,
+          null,
+          activeModules,
+          baseCats
+        );
+      }
+
+      const adminForAudit = getAdminSupabaseClient();
+      if (adminForAudit) {
+        await adminForAudit
+          .from("nirf_audit")
+          .insert({
+            actor_id: membership.user_id,
+            actor_role: membership.actualRole,
+            department_id: null,
+            category_id: baseCats[0]?.id || null,
+            action: "workbook.exported",
+            after_values: { consolidated: true, template: group.code, modules: group.moduleCodes.length },
+          })
+          .then(
+            () => undefined,
+            () => undefined
+          );
+      }
+
+      const fileName = `College_Consolidated_${group.code}_${excelSafeName(group.label)}.xlsx`;
+      return new NextResponse(new Uint8Array(outputBuffer), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${fileName}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
 
     if (operation === "export") {
       if (membership.role === "developer") {
@@ -717,6 +817,10 @@ async function archiveSupersededRows(
     if (!res.error) archived++;
   }
   return archived;
+}
+
+function excelSafeName(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 80);
 }
 
 /**

@@ -1083,6 +1083,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ data: saved.data });
       }
 
+      if (membership.role === "dean") {
+        // Built-in sheets are saved by a database function that still treats Dean as read-only.
+        return fail("Dean can edit records of uploaded Excel modules only.", 403);
+      }
       const result = await userClient.rpc("nirf_save_record", {
         p_category: category.id,
         p_cycle: body.cycle,

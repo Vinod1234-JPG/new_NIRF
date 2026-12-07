@@ -60,16 +60,41 @@ test("Super Admin can invite; only Developer sees the Super Admin role option", 
   await expect(roleSelect.locator('option[value="super_admin"]')).toHaveCount(0);
 });
 
-test("Dean dashboard is read-only (no invite button, saves refused)", async ({ page }) => {
-  const { accounts } = readState();
+test("Dean can add, edit and archive a record (but still cannot invite)", async ({ page }) => {
+  const { accounts, departmentId } = readState();
   await signIn(page, accounts.dean);
   await expectDashboard(page, "dean");
   await expect(page.getByText("Invite Team Member")).toHaveCount(0);
 
-  const res = await page.request.post("/api/portal", {
-    data: { action: "save", category: "x", cycle: "00000000-0000-0000-0000-000000000000", values: {} },
-  });
-  expect(res.status()).toBe(403);
+  const ws = (await (await page.request.get("/api/portal?action=workspace")).json()) as {
+    categories?: Array<{ id: string; view: string; scope: string; isCustom?: boolean;
+      fields: Array<{ key: string; type: string; options: string[]; computed: boolean; department: boolean }> }>;
+    activeCycleId?: string;
+    cycles?: Array<{ id: string }>;
+  };
+  const cycle = ws.activeCycleId || ws.cycles?.[0]?.id;
+  const cat = (ws.categories || []).find(
+    (c) => c.isCustom && c.view === "records" && c.scope === "verified-department-and-category-assignment" &&
+      c.fields.some((f) => !f.computed && !f.department && f.type !== "number" && f.type !== "date" && !f.options.length)
+  );
+  test.skip(!cat || !cycle, "No uploaded Excel worksheet to edit");
+  const field = cat!.fields.find((f) => !f.computed && !f.department && f.type !== "number" && f.type !== "date" && !f.options.length)!;
+  const save = (extra: Record<string, unknown>) =>
+    page.request.post("/api/portal", {
+      data: { action: "save", category: cat!.id, cycle, department: departmentId, ...extra },
+    });
+
+  const created = await save({ values: { [field.key]: "E2E dean entry" } });
+  expect(created.status(), await created.text()).toBe(200);
+  const rec = (await created.json()).data as { id: string; revision: number };
+
+  const edited = await save({ id: rec.id, revision: rec.revision, values: { [field.key]: "E2E dean edited" } });
+  expect(edited.status(), await edited.text()).toBe(200);
+  const rec2 = (await edited.json()).data as { id: string; revision: number; values: Record<string, unknown> };
+  expect(rec2.values[field.key]).toBe("E2E dean edited");
+
+  const archived = await save({ id: rec.id, revision: rec2.revision, values: rec2.values, deleted: true });
+  expect(archived.status(), await archived.text()).toBe(200);
 });
 
 test("A HOD account is refused on the Super Admin login page", async ({ page }) => {
@@ -144,5 +169,67 @@ test.describe("Dates are shown day/month/year on every dashboard", () => {
     await expect(page.getByText(accounts.super_admin.email)).toBeVisible();
     await expect(page.getByText(todayDDMMYYYY()).first()).toBeVisible();
     await expectDayMonthYearDates(page);
+  });
+});
+
+test.describe("College consolidated data export", () => {
+  for (const role of ["super_admin", "dean"] as const) {
+    test(`${role} exports one template with every department's rows in the same sheets`, async ({ page, baseURL }) => {
+      await signIn(page, readState().accounts[role]);
+      await expectDashboard(page, role);
+
+      // The button opens a multi-select list of the uploaded templates.
+      await page.getByRole("button", { name: /Consolidated Data Export/i }).click();
+      const boxes = page.getByRole("group", { name: "Excel templates" }).getByRole("checkbox");
+      expect(await boxes.count()).toBeGreaterThan(0);
+      await expect(page.getByText(/Excel 1 ·/)).toBeVisible();
+
+      const ws = (await (await page.request.get("/api/portal?action=workspace")).json()) as {
+        modules?: Array<{ code: string; departmentIds?: string[] }>;
+        activeCycleId?: string;
+      };
+      const mod = (ws.modules || []).find((m) => /^RP(_|$)/.test(m.code)) || ws.modules?.[0];
+      test.skip(!mod, "No uploaded Excel modules");
+      const res = await page.request.post("/api/portal/workbook", {
+        headers: { origin: new URL(baseURL!).origin },
+        multipart: { operation: "export-consolidated", module: mod!.code, cycle: ws.activeCycleId || "" },
+      });
+      expect(res.status(), (await res.body()).toString().slice(0, 200)).toBe(200);
+      expect(res.headers()["content-disposition"]).toContain("College_Consolidated_");
+      const body = await res.body();
+      expect(body.subarray(0, 2).toString("latin1")).toBe("PK");
+
+      // Rows of several departments must land in one sheet.
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(body as unknown as ArrayBuffer);
+      let maxDepts = 0;
+      wb.eachSheet((sheet) => {
+        const header = sheet.getRow(4);
+        let deptCol = 0;
+        header.eachCell((c, col) => {
+          if (!deptCol && /^department/i.test(String(c.value ?? "").trim())) deptCol = col;
+        });
+        if (!deptCol) return;
+        const seen = new Set<string>();
+        sheet.eachRow((row, n) => {
+          if (n <= 4) return;
+          const v = String(row.getCell(deptCol).value ?? "").trim();
+          if (v && !/total|note/i.test(v)) seen.add(v.toLowerCase());
+        });
+        maxDepts = Math.max(maxDepts, seen.size);
+      });
+      expect(maxDepts).toBeGreaterThan(1);
+    });
+  }
+
+  test("a HOD cannot use the college-wide export", async ({ page, baseURL }) => {
+    await signIn(page, readState().accounts.department_admin);
+    await expectDashboard(page, "department_admin");
+    const res = await page.request.post("/api/portal/workbook", {
+      headers: { origin: new URL(baseURL!).origin },
+      multipart: { operation: "export-consolidated", module: "RP" },
+    });
+    expect([403, 404]).toContain(res.status());
   });
 });

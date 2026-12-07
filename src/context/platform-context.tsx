@@ -109,6 +109,9 @@ interface PlatformContextType {
   configHistory: ServerConfigRow[];
   modules: PortalModule[];
   categories: Category[];
+  /** Every uploaded module and worksheet, ignoring the selected department (college-wide exports). */
+  allModules: PortalModule[];
+  allCategories: Category[];
   categoryById: (id: string) => Category | undefined;
   branding: PlatformBranding;
   setPreviewPalette: (palette: ThemePalette) => void;
@@ -714,6 +717,8 @@ export function PlatformProvider({
       configHistory,
       modules: visibleModules,
       categories: visibleCategories,
+      allModules: dynamicModules,
+      allCategories: dynamicCategories,
       categoryById: findCategoryById,
       branding,
       setPreviewPalette,
@@ -748,6 +753,8 @@ export function PlatformProvider({
       configHistory,
       visibleModules,
       visibleCategories,
+      dynamicModules,
+      dynamicCategories,
       findCategoryById,
       branding,
       setPreviewPalette,

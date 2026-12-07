@@ -175,9 +175,12 @@ describe("Phase 03: Five-Role Authentication & User Hierarchy Invariants", () =>
       expect(deanProvision.success).toBe(false);
     });
 
-    it("Dean is read-only and cannot write records", () => {
-      expect(canWrite("dean")).toBe(false);
+    it("Dean can edit records (owner decision 2026-12-07); every role but none can write", () => {
+      expect(canWrite("dean")).toBe(true);
       expect(canWrite("super_admin")).toBe(true);
+      expect(canWrite("department_admin")).toBe(true);
+      expect(canWrite("coordinator")).toBe(true);
+      expect(canWrite(undefined)).toBe(false);
     });
 
     it("Web-form saves reject text in number columns of uploaded modules; imports keep cells verbatim", () => {

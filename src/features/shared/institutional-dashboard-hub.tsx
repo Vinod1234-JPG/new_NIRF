@@ -42,6 +42,7 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { buildZip } from "@/lib/zip-store";
+import { ConsolidatedExportButton } from "./consolidated-export";
 import { formatDateTime } from "@/lib/format-date";
 
 /** Department progress bar colours: complete, 50-99%, below 50%. */
@@ -143,7 +144,7 @@ export function InstitutionalDashboardHub({
   const isAuthorizedForView =
     sessionStatus === "authenticated" &&
     (member?.role === mode || (mode === "super_admin" && member?.role === "developer"));
-  // Dean is read-only: only Super Admin may create, invite, upload or delete.
+  // Dean edits records (2026-12-07) but only Super Admin may create accounts, invite, upload or delete modules.
   const canMutate = isAuthorizedForView && isSuperAdmin;
 
   const selectedScopeDept = activeDepartmentId
@@ -1340,6 +1341,8 @@ export function InstitutionalDashboardHub({
               <span>Export Official XLSX</span>
             </button>
           )}
+
+          {isAuthorizedForView && modules.length > 0 && <ConsolidatedExportButton />}
 
           {canMutate && (
             <>
