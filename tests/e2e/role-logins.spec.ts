@@ -1,0 +1,110 @@
+import { test, expect, type Page } from "@playwright/test";
+import { HOME_PATH, LOGIN_PATH, ROLES, readState, type E2EAccount, type E2ERole } from "./fixtures";
+
+async function signIn(page: Page, account: E2EAccount, loginRole: E2ERole = account.role) {
+  // The login card treats the backend as "not configured" until its first
+  // session check returns, so wait for that before submitting.
+  const sessionChecked = page.waitForResponse(
+    (r) => r.url().includes("/api/portal?action=session") && r.status() === 200
+  );
+  await page.goto(LOGIN_PATH[loginRole]);
+  await sessionChecked;
+  await page.locator(`#email-${loginRole}`).fill(account.email);
+  await page.locator(`#password-${loginRole}`).fill(account.password);
+  await page.locator('form button[type="submit"]').last().click();
+}
+
+/** Signed in and the dashboard shell has loaded (not the login form again). */
+async function expectDashboard(page: Page, role: E2ERole) {
+  await expect(page).toHaveURL(new RegExp(`${HOME_PATH[role]}(\\?.*)?$`));
+  await expect(page.getByRole("button", { name: /sign out/i })).toBeVisible();
+  await expect(page.locator(`#password-${role}`)).toHaveCount(0);
+}
+
+test.describe("Every role can sign in through its own login page", () => {
+  for (const role of ROLES) {
+    test(`${role} signs in and lands on its dashboard`, async ({ page }) => {
+      const account = readState().accounts[role];
+      await signIn(page, account);
+      await expectDashboard(page, role);
+    });
+  }
+});
+
+test("Developer sees the Super Admin Hub and the All Users tab", async ({ page }) => {
+  const { accounts } = readState();
+  await signIn(page, accounts.developer);
+  await expectDashboard(page, "developer");
+  await expect(page.getByText("Super Admin Hub (all features)").first()).toBeVisible();
+
+  await page.getByText("All Users & Logins").first().click();
+  await expect(page.getByRole("heading", { name: /All Users & Login Accounts/i })).toBeVisible();
+  // The test Super Admin created by setup must be listed by login email.
+  await expect(page.getByText(accounts.super_admin.email)).toBeVisible();
+});
+
+test("Developer can open /super-admin too", async ({ page }) => {
+  await signIn(page, readState().accounts.developer);
+  await expectDashboard(page, "developer");
+  await page.goto("/super-admin");
+  await expect(page.getByRole("button", { name: /sign out/i })).toBeVisible();
+  await expect(page.getByText("Invite Team Member").first()).toBeVisible();
+});
+
+test("Super Admin can invite; only Developer sees the Super Admin role option", async ({ page }) => {
+  await signIn(page, readState().accounts.super_admin);
+  await expectDashboard(page, "super_admin");
+  await page.getByText("Invite Team Member").first().click();
+  const roleSelect = page.locator("select").filter({ has: page.locator('option[value="dean"]') }).first();
+  await expect(roleSelect).toBeVisible();
+  await expect(roleSelect.locator('option[value="super_admin"]')).toHaveCount(0);
+});
+
+test("Dean dashboard is read-only (no invite button, saves refused)", async ({ page }) => {
+  const { accounts } = readState();
+  await signIn(page, accounts.dean);
+  await expectDashboard(page, "dean");
+  await expect(page.getByText("Invite Team Member")).toHaveCount(0);
+
+  const res = await page.request.post("/api/portal", {
+    data: { action: "save", category: "x", cycle: "00000000-0000-0000-0000-000000000000", values: {} },
+  });
+  expect(res.status()).toBe(403);
+});
+
+test("A HOD account is refused on the Super Admin login page", async ({ page }) => {
+  await signIn(page, readState().accounts.department_admin, "super_admin");
+  await expect(page.getByText(/Access denied/i)).toBeVisible();
+  await expect(page).toHaveURL(/\/super-admin\/login/);
+});
+
+test("Signed-out visitors are sent to the login page", async ({ page }) => {
+  for (const role of ROLES) {
+    await page.goto(HOME_PATH[role]);
+    await expect(page).toHaveURL(new RegExp(`${LOGIN_PATH[role]}`));
+  }
+});
+
+test("Super Admin downloads an Excel module export", async ({ page, baseURL }) => {
+  await signIn(page, readState().accounts.super_admin);
+  await expectDashboard(page, "super_admin");
+
+  const ws = await page.request.get("/api/portal?action=workspace");
+  expect(ws.ok()).toBeTruthy();
+  const data = (await ws.json()) as {
+    modules?: Array<{ code: string }>;
+    activeCycleId?: string;
+  };
+  const moduleCode = data.modules?.[0]?.code;
+  test.skip(!moduleCode, "No uploaded Excel modules to export");
+
+  const res = await page.request.post("/api/portal/workbook", {
+    headers: { origin: new URL(baseURL!).origin },
+    multipart: { operation: "export", module: moduleCode!, cycle: data.activeCycleId || "" },
+  });
+  expect(res.status()).toBe(200);
+  const body = await res.body();
+  expect(body.length).toBeGreaterThan(1000);
+  // .xlsx files are ZIP archives and start with "PK".
+  expect(body.subarray(0, 2).toString("latin1")).toBe("PK");
+});

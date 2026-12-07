@@ -21,6 +21,7 @@ dist/
 coverage/
 test-results/
 playwright-report/
+tests/e2e/.state.json
 
 # OS and Editor
 .DS_Store

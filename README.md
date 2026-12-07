@@ -40,7 +40,16 @@ pnpm dev            # Start Next.js development server on http://localhost:3000
 pnpm audit:sources  # Run Python source workbook & formula registry audit
 pnpm test:excel     # Run 16 Excel fidelity & safety tests
 pnpm test           # Run Vitest unit & integration suites
+pnpm test:e2e       # Browser login tests (Playwright); needs `pnpm build` and Supabase keys in .env.local
 pnpm typecheck      # Run TypeScript strict type checking
 pnpm lint           # Run Next.js ESLint checks
 pnpm build          # Run production Next.js build
 ```
+
+### Browser tests (Playwright)
+
+`tests/e2e` signs in through every role's real login page (Developer, Super Admin, Dean, HOD, Coordinator), checks each dashboard, the Developer's Super Admin Hub and All Users tab, Dean read-only, wrong-portal refusal, signed-out redirects and an Excel export. Setup creates temporary `qa-e2e-*@example.test` accounts and a `ZZ-E2E-*` department in Supabase; teardown deletes them (also cleaning up after a crashed run).
+
+Run locally: `pnpm build`, then `pnpm test:e2e` (first time: `pnpm exec playwright install chromium`). Set `E2E_BASE_URL` to test an already running site.
+
+In CI the `e2e` job runs after `verify` once these GitHub repository secrets exist: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`. Without them it skips itself.
