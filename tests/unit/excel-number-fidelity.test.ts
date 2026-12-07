@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import { ExcelEngine, toExcelCellValue, toExcelDateCellValue } from "@/lib/excel/excel-engine";
 import { formatDisplayNumber, formatFormulaDisplayValue } from "@/formula-engine/excel-evaluator";
+import { categories, countDatesInText, recordSchema } from "@/features/portal/model";
 
 describe("Excel number fidelity", () => {
   it("writes plain numbers back as real numbers, keeps everything else as typed", () => {
@@ -175,5 +176,53 @@ describe("Excel number fidelity", () => {
     // re-importing the download gives the same saved values
     const v2 = await ExcelEngine.validateFullWorkbook(out, "DT", "department_admin", "CSE", "CSE", [], parsed.categories);
     expect(v2.sheetResults[0].previewRows.map((r) => r.values.B)).toEqual(["2011-07-04", "2023-05-15", "Continuing"]);
+  });
+
+  it("keeps a cell with two dates exactly as typed instead of only the first date", async () => {
+    expect(countDatesInText("15/2/2025,06/09/2025")).toBe(2);
+    expect(countDatesInText("13/05/2023, 19/04/2023")).toBe(2);
+    expect(countDatesInText("15-05-2023")).toBe(1);
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("FPPP");
+    ws.getRow(1).values = ["Department", "Amount Actually Received (INR)", "Receipt Date", "Voucher"];
+    ws.getRow(2).values = ["Mechanical", 50000, "15/2/2025,06/09/2025", "000085 and 000110"];
+    ws.getRow(3).values = ["Mechanical", 50000, "23/03/2024,18/07/2024", "000036 and000053"];
+    ws.getRow(4).values = ["Mechanical", 50000, "13/05/2023, 19/04/2023", "461901 and 461999"];
+    ws.getRow(5).values = ["Mechanical", 35000, new Date(Date.UTC(2025, 5, 1)), "x"];
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await ExcelEngine.parseUploadedExcelModule(buf, {
+      moduleCode: "MD", moduleName: "MD", weight: 0,
+      scope: "verified-department-and-category-assignment", filename: "m.xlsx",
+    });
+    const cat = parsed.categories[0];
+    expect(cat.fields.find((f) => f.key === "C")?.type).toBe("date");
+    const v = await ExcelEngine.validateFullWorkbook(buf, "MD", "department_admin", "MECH", "MECH", [], parsed.categories);
+    const saved = v.sheetResults[0].previewRows.map((r) => r.values);
+    expect(saved.map((r) => r.C)).toEqual([
+      "15/2/2025,06/09/2025",
+      "23/03/2024,18/07/2024",
+      "13/05/2023, 19/04/2023",
+      "2025-06-01",
+    ]);
+    // web-form saves accept the same text
+    expect(recordSchema(cat).safeParse(saved[0]).success).toBe(true);
+    // the download writes the text back unchanged
+    const out = await ExcelEngine.exportFromOfficialTemplate(buf, "MD", { [cat.id]: saved }, parsed.categories, {
+      clearExistingDataRows: true,
+    });
+    const re = new ExcelJS.Workbook();
+    // @ts-expect-error Buffer compatibility in ExcelJS
+    await re.xlsx.load(out);
+    expect(re.getWorksheet("FPPP")!.getCell("C2").value).toBe("15/2/2025,06/09/2025");
+  });
+
+  it("built-in date fields accept several dates in one cell but still refuse junk", () => {
+    const cat = categories.find((c) => !c.isCustom && c.fields.some((f) => f.type === "date" && !f.computed))!;
+    const f = cat.fields.find((x) => x.type === "date" && !x.computed)!;
+    const schema = recordSchema(cat);
+    expect(schema.safeParse({ [f.key]: "2024-03-23" }).success).toBe(true);
+    expect(schema.safeParse({ [f.key]: "23/03/2024, 18/07/2024" }).success).toBe(true);
+    expect(schema.safeParse({ [f.key]: "not a date" }).success).toBe(false);
   });
 });

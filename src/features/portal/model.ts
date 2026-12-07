@@ -612,6 +612,10 @@ export const modules: PortalModule[] = source.modules;
 export const categories: Category[] = source.categories;
 export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};
 export type RecordData = {id:string;category_id:string;cycle_id:string;department_id:string|null;values:Record<string,string|number>;revision:number;updated_at:string;source_row:number|null};
+const DATE_IN_TEXT_RE =
+  /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+\d{2,4}\b|\b[A-Za-z]{3,9}[\s,-]+\d{1,2}[\s,.-]+\d{2,4}\b/g;
+/** Number of date-looking pieces in a text cell (e.g. 2 for "13/05/2023, 19/04/2023"). */
+export function countDatesInText(raw:string):number {return (raw.match(DATE_IN_TEXT_RE)||[]).length;}
 export function categoryById(id:string) {return categories.find(c=>c.id===id);}
 /** Accepted text in a number column of an uploaded module: blank, a number such as "1,200.5" or "45%", or an explicit not-applicable marker. */
 const CUSTOM_NUMERIC_TEXT = /^\s*(?:|[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)?(?:\.\d+)?\s*%?|-|—|n\/?a|nil|none)\s*$/i;
@@ -645,7 +649,7 @@ export function recordSchema(category:Category, opts:{strictNumbers?:boolean}={}
     }
     fields[f.key] = f.type==='number' ? z.number().finite().min(0).optional() :
       f.options.length ? z.string().refine(v=>v===''||f.options.includes(v),'Choose a source-defined option').optional() :
-      f.type==='date' ? z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/,'Use a valid date').optional() : z.string().max(4000).optional();
+      f.type==='date' ? z.string().max(4000).refine(v=>v===''||/^\d{4}-\d{2}-\d{2}$/.test(v)||countDatesInText(v)>1,'Use a valid date').optional() : z.string().max(4000).optional();
   }
   return z.object(fields).strict().refine(v=>Object.values(v).some(x=>x!==''&&x!==undefined),'Enter at least one value');
 }

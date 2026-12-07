@@ -2109,7 +2109,10 @@ export function CategoryModuleWorkspace({
                       type={
                         f.type === "number"
                           ? "number"
-                          : f.type === "date"
+                          : f.type === "date" &&
+                            (formValues[f.key] === undefined ||
+                              formValues[f.key] === "" ||
+                              /^\d{4}-\d{2}-\d{2}$/.test(String(formValues[f.key])))
                           ? "date"
                           : "text"
                       }

@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { countDatesInText } from "@/features/portal/model";
 import * as XLSX from "xlsx";
 import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
@@ -740,6 +741,12 @@ function normalizeDateCell(
     DATE_STATUS_PLACEHOLDER_RE.test(raw)
   ) {
     return { ok: true, value: "", raw };
+  }
+
+  // A cell holding more than one date ("15/2/2025, 06/09/2025") is kept exactly as typed;
+  // reading only the first date would silently drop the others.
+  if (countDatesInText(raw) > 1) {
+    return { ok: true, value: raw, raw };
   }
 
   const isoMatch = raw.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
