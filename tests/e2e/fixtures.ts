@@ -1,5 +1,4 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { loadEnvConfig } from "@next/env";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -39,8 +38,19 @@ export const HOME_PATH: Record<E2ERole, string> = {
 /** State file shared between global setup, tests and teardown (git-ignored). */
 export const STATE_FILE = path.join(__dirname, ".state.json");
 
+/** Loads .env.local into process.env (CI passes real env vars instead). */
+function loadLocalEnv() {
+  const file = path.join(process.cwd(), ".env.local");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!m || process.env[m[1]]) continue;
+    process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+  }
+}
+
 export function adminClient(): SupabaseClient {
-  loadEnvConfig(process.cwd());
+  loadLocalEnv();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
