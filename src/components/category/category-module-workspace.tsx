@@ -609,6 +609,78 @@ export function CategoryModuleWorkspace({
     }
   };
 
+  // Inline editing: click a cell in the table, change it, press Enter (or click away) to save.
+  const [cellEdit, setCellEdit] = useState<{ recId: string; key: string; value: string } | null>(null);
+  const [cellBusy, setCellBusy] = useState<string | null>(null);
+  const cellLockRef = React.useRef(false);
+  const canEditCells = userCanWriteCategory && !showArchived;
+
+  const startCellEdit = (rec: RecordData, f: Category["fields"][number]) => {
+    if (!canEditCells || f.computed || cellBusy) return;
+    const raw = rec.values?.[f.key];
+    setCellEdit({ recId: rec.id, key: f.key, value: raw === undefined || raw === null ? "" : String(raw) });
+  };
+
+  const commitCellEdit = async () => {
+    const edit = cellEdit;
+    if (!edit || cellLockRef.current) return;
+    const rec = records.find((r) => r.id === edit.recId);
+    const before = rec?.values?.[edit.key];
+    if (!rec || String(before ?? "") === edit.value) {
+      setCellEdit(null);
+      return;
+    }
+    const nextValues = { ...rec.values, [edit.key]: edit.value };
+    const parsed = recordSchema(activeCategory).safeParse(nextValues);
+    if (!parsed.success) {
+      setActionBanner({ tone: "error", text: parsed.error.issues[0]?.message || "That value is not valid." });
+      return;
+    }
+    cellLockRef.current = true;
+    setCellBusy(`${edit.recId}:${edit.key}`);
+    try {
+      const res = await fetch("/api/portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          category: activeCategory.id,
+          cycle: rec.cycle_id,
+          department: rec.department_id,
+          values: parsed.data,
+          id: rec.id,
+          revision: rec.revision,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "The change could not be saved.");
+      const saved = (Array.isArray(json.data) ? json.data[0] : json.data) as Partial<RecordData> | undefined;
+      setRecords((prev) =>
+        prev.map((r) =>
+          r.id === rec.id
+            ? {
+                ...r,
+                values: (saved?.values as RecordData["values"]) || parsed.data,
+                revision: typeof saved?.revision === "number" ? saved.revision : r.revision + 1,
+                updated_at: saved?.updated_at || new Date().toISOString(),
+              }
+            : r
+        )
+      );
+      setCellEdit(null);
+      setActionBanner({ tone: "success", text: "Saved. Every dashboard and export now shows the new value." });
+      void refreshWorkspace();
+      void loadModuleMetaAndEval();
+    } catch (err) {
+      setActionBanner({ tone: "error", text: err instanceof Error ? err.message : "The change could not be saved." });
+      await loadCategoryRecords();
+      setCellEdit(null);
+    } finally {
+      cellLockRef.current = false;
+      setCellBusy(null);
+    }
+  };
+
   const handleArchiveRestore = async (rec: RecordData) => {
     if (archiveLockRef.current) return;
     const confirmText = showArchived
@@ -1768,13 +1840,73 @@ export function CategoryModuleWorkspace({
                           )}
                           {displayedFields.map((f) => {
                             const cellText = renderCellDisplayValue(f, rec);
+                            const editable = canEditCells && !f.computed;
+                            const isEditing = cellEdit?.recId === rec.id && cellEdit.key === f.key;
+                            const isSaving = cellBusy === `${rec.id}:${f.key}`;
+                            if (isEditing) {
+                              const inputType =
+                                f.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(cellEdit.value || "2000-01-01")
+                                  ? "date"
+                                  : "text";
+                              return (
+                                <td key={f.key} className="p-1 min-w-[160px]">
+                                  {f.options?.length ? (
+                                    <select
+                                      autoFocus
+                                      aria-label={`Edit ${f.label}`}
+                                      className="nirf-input w-full text-xs"
+                                      value={cellEdit.value}
+                                      disabled={isSaving}
+                                      onChange={(e) => setCellEdit({ ...cellEdit, value: e.target.value })}
+                                      onBlur={() => void commitCellEdit()}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") void commitCellEdit();
+                                        if (e.key === "Escape") setCellEdit(null);
+                                      }}
+                                    >
+                                      <option value="">—</option>
+                                      {f.options.map((o) => (
+                                        <option key={o} value={o}>
+                                          {o}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      autoFocus
+                                      type={inputType}
+                                      aria-label={`Edit ${f.label}`}
+                                      className="nirf-input w-full text-xs"
+                                      value={cellEdit.value}
+                                      disabled={isSaving}
+                                      onChange={(e) => setCellEdit({ ...cellEdit, value: e.target.value })}
+                                      onBlur={() => void commitCellEdit()}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") void commitCellEdit();
+                                        if (e.key === "Escape") setCellEdit(null);
+                                      }}
+                                    />
+                                  )}
+                                </td>
+                              );
+                            }
                             return (
                               <td
                                 key={f.key}
-                                title={cellText}
+                                title={editable ? `${cellText || "(empty)"} — click to edit` : cellText}
+                                onClick={editable ? () => startCellEdit(rec, f) : undefined}
+                                onKeyDown={
+                                  editable
+                                    ? (e) => {
+                                        if (e.key === "Enter" || e.key === "F2") startCellEdit(rec, f);
+                                      }
+                                    : undefined
+                                }
+                                tabIndex={editable ? 0 : undefined}
+                                data-editable={editable ? "true" : undefined}
                                 className={`font-medium max-w-[260px] truncate ${
                                   f.computed ? "font-mono text-accent-text" : "text-text-primary"
-                                }`}
+                                } ${editable ? "cursor-text hover:bg-panel-2 hover:outline hover:outline-1 hover:outline-border" : ""}`}
                               >
                                 {cellText}
                               </td>

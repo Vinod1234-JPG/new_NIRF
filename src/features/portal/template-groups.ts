@@ -3,11 +3,13 @@ import { sortModulesOrderWise, sortRecordsSequentially } from "./model";
 
 /**
  * Each department uploads its own copy of the same Excel template (TLR for AI, TLR for CSE, ...).
- * A "template group" is every uploaded module with the same set of worksheets, so the college-wide
- * consolidated export can put all departments' rows into one workbook per template.
+ * A "template group" is every uploaded module with the same worksheets and mostly the same column
+ * headings, so the college-wide consolidated export can put all departments' rows into one
+ * workbook per template. Files that only share sheet names (e.g. Result Analysis for different
+ * semesters, whose subject columns differ) stay separate.
  */
 export interface TemplateGroup {
-  /** Stable id: the sorted worksheet names. */
+  /** Stable id: the sorted worksheet names plus the first module of the group. */
   key: string;
   /** Short code shown to users, e.g. "TLR". */
   code: string;
@@ -36,35 +38,61 @@ function mostCommon(values: string[]): string {
   return best;
 }
 
+type GroupCategory = Pick<Category, "module" | "name"> & Partial<Pick<Category, "view" | "fields">>;
+
+/** Share of column headings two uploads have in common over their data worksheets (1 = identical). */
+function headingSimilarity(a: string, b: string, categories: GroupCategory[]): number {
+  const labels = (code: string) => {
+    const set = new Set<string>();
+    for (const c of categories) {
+      if (c.module !== code || c.view === "guidance" || c.view === "analytics") continue;
+      for (const f of c.fields || []) {
+        if (!f.computed && f.label.trim()) set.add(`${norm(c.name)}::${norm(f.label)}`);
+      }
+    }
+    return set;
+  };
+  const la = labels(a);
+  const lb = labels(b);
+  if (la.size === 0 && lb.size === 0) return 1;
+  let both = 0;
+  for (const x of la) if (lb.has(x)) both++;
+  return both / (la.size + lb.size - both);
+}
+
+/** Uploads join one template when they have the same worksheets and at least 60% of the headings. */
+const SAME_TEMPLATE_SIMILARITY = 0.6;
+
 export function buildTemplateGroups(
   modules: Array<Pick<PortalModule, "code" | "name" | "filename" | "sortOrder" | "departmentIds">>,
-  categories: Array<Pick<Category, "module" | "name">>
+  categories: GroupCategory[]
 ): TemplateGroup[] {
   const ordered = sortModulesOrderWise(modules);
-  const byKey = new Map<string, typeof ordered>();
+  const clusters: Array<{ sheetKey: string; mods: typeof ordered }> = [];
   for (const m of ordered) {
     const sheets = categories.filter((c) => c.module === m.code).map((c) => norm(c.name));
     if (sheets.length === 0) continue;
-    const key = [...new Set(sheets)].sort().join("|");
-    const list = byKey.get(key) || [];
-    list.push(m);
-    byKey.set(key, list);
+    const sheetKey = [...new Set(sheets)].sort().join("|");
+    const home = clusters.find(
+      (cl) =>
+        cl.sheetKey === sheetKey &&
+        headingSimilarity(cl.mods[0].code, m.code, categories) >= SAME_TEMPLATE_SIMILARITY
+    );
+    if (home) home.mods.push(m);
+    else clusters.push({ sheetKey, mods: [m] });
   }
-  const groups: TemplateGroup[] = [];
-  for (const [key, mods] of byKey) {
+  return clusters.map(({ sheetKey, mods }) => {
     const label = mostCommon(mods.map((m) => m.name));
     const base = mods.find((m) => m.name === label) || mods[0];
-    const code = mostCommon(mods.map((m) => m.code.replace(/_\d+$/, "")));
-    groups.push({
-      key,
-      code,
+    return {
+      key: `${sheetKey}::${mods[0].code}`,
+      code: mostCommon(mods.map((m) => m.code.replace(/_\d+$/, ""))),
       label,
       baseModuleCode: base.code,
       moduleCodes: mods.map((m) => m.code),
       departmentIds: [...new Set(mods.flatMap((m) => m.departmentIds || []))],
-    });
-  }
-  return groups;
+    };
+  });
 }
 
 export function isSummaryLikeCategory(cat: Pick<Category, "view" | "name" | "formulaSpecs">): boolean {
@@ -85,42 +113,82 @@ type RecordRow = {
 
 const SERIAL_LABEL = /^(sl|sr|s)\.?\s*no\.?$/i;
 
+export interface ConsolidatedRows {
+  rows: Record<string, Array<Record<string, string | number>>>;
+  /** Per worksheet: headings of columns added at the end (columns a department added, Department). */
+  extraColumns: Record<string, string[]>;
+}
+
+/** Key of the n-th added column in consolidated rows. */
+export const extraColumnKey = (i: number) => `__extra${i}`;
+
+/** "remarks#0", "remarks#1": the n-th column with that heading. */
+function occurrenceKeys(fields: Category["fields"]): string[] {
+  const seen = new Map<string, number>();
+  return fields.map((f) => {
+    const l = norm(f.label);
+    const n = seen.get(l) || 0;
+    seen.set(l, n + 1);
+    return `${l}#${n}`;
+  });
+}
+
 /**
- * Merges every department's rows of a template group into the base template's worksheets:
- * fields are matched by column title (then by column letter), departments follow the given order,
- * each department keeps its own row order, blank department cells get the department name and
- * Sl. No. runs 1, 2, 3 ... across the whole college.
+ * Merges every department's rows of a template group into the base template's worksheets.
+ * Columns are matched by heading only (the n-th "Remarks" to the n-th "Remarks"), so a column a
+ * department inserted never lands under another heading; such columns are added at the end of
+ * the sheet. Sheets without a department column get one. Departments follow the given order,
+ * each keeps its own row order, and Sl. No. runs 1, 2, 3 ... across the whole college.
  */
 export function consolidateGroupRecords(params: {
   baseCategories: Category[];
   groupCategories: Category[];
   records: RecordRow[];
   departments: Array<{ id: string; code: string; name: string }>;
-}): Record<string, Array<Record<string, string | number>>> {
+}): ConsolidatedRows {
   const { baseCategories, groupCategories, records, departments } = params;
   const deptOrder = new Map(departments.map((d, i) => [d.id, i]));
   const deptById = new Map(departments.map((d) => [d.id, d]));
-  const out: Record<string, Array<Record<string, string | number>>> = {};
+  const out: ConsolidatedRows = { rows: {}, extraColumns: {} };
 
   for (const base of baseCategories) {
     if (base.view === "guidance" || base.view === "analytics" || isSummaryLikeCategory(base)) continue;
     const sources = groupCategories.filter((c) => norm(c.name) === norm(base.name));
-    const baseByLabel = new Map(base.fields.filter((f) => !f.computed).map((f) => [norm(f.label), f.key]));
-    const baseKeys = new Set(base.fields.filter((f) => !f.computed).map((f) => f.key));
-    const deptField = base.fields.find((f) => f.department && !f.computed);
-    const serialField = base.fields.find((f) => !f.computed && SERIAL_LABEL.test(f.label.trim()));
+    const baseFields = base.fields.filter((f) => !f.computed);
+    const baseOcc = occurrenceKeys(baseFields);
+    const baseByOcc = new Map(baseOcc.map((o, i) => [o, baseFields[i].key]));
+    const extras: string[] = [];
+    const extraByOcc = new Map<string, string>();
+    const deptField = baseFields.find((f) => f.department);
+    const serialField = baseFields.find((f) => SERIAL_LABEL.test(f.label.trim()));
 
     const blocks: Array<{ order: number; rows: Array<Record<string, string | number>> }> = [];
     for (const src of sources) {
+      const srcRecords = records.filter((r) => r.category_id === src.id);
+      if (srcRecords.length === 0) continue;
+      const srcFields = src.fields.filter((f) => !f.computed);
+      const srcOcc = occurrenceKeys(srcFields);
       const keyMap = new Map<string, string>();
-      for (const f of src.fields) {
-        if (f.computed) continue;
-        const target = baseByLabel.get(norm(f.label)) ?? (baseKeys.has(f.key) ? f.key : undefined);
-        if (target) keyMap.set(f.key, target);
-      }
-      const srcRows = records.filter((r) => r.category_id === src.id);
+      srcFields.forEach((f, i) => {
+        const occ = srcOcc[i];
+        const target = baseByOcc.get(occ);
+        if (target) {
+          keyMap.set(f.key, target);
+          return;
+        }
+        const used = srcRecords.some((r) => r.values?.[f.key] !== undefined && String(r.values[f.key]).trim() !== "");
+        if (!used) return;
+        let extraKey = extraByOcc.get(occ);
+        if (!extraKey) {
+          extraKey = extraColumnKey(extras.length);
+          extras.push(f.label.trim() || `Column ${f.key}`);
+          extraByOcc.set(occ, extraKey);
+        }
+        keyMap.set(f.key, extraKey);
+      });
+
       const byDept = new Map<string | null, RecordRow[]>();
-      for (const r of srcRows) {
+      for (const r of srcRecords) {
         const list = byDept.get(r.department_id) || [];
         list.push(r);
         byDept.set(r.department_id, list);
@@ -139,6 +207,7 @@ export function consolidateGroupRecords(params: {
             if (deptField && dept && (v[deptField.key] === undefined || String(v[deptField.key]).trim() === "")) {
               v[deptField.key] = dept.name;
             }
+            if (!deptField && dept) v.__department = dept.name;
             return v;
           }),
         });
@@ -146,6 +215,16 @@ export function consolidateGroupRecords(params: {
     }
     blocks.sort((a, b) => a.order - b.order);
     const rows = blocks.flatMap((b) => b.rows);
+    if (!rows.length) continue;
+
+    if (!deptField) {
+      const key = extraColumnKey(extras.length);
+      extras.push("Department");
+      for (const row of rows) {
+        if (row.__department !== undefined) row[key] = row.__department;
+        delete row.__department;
+      }
+    }
     if (serialField) {
       let n = 0;
       for (const row of rows) {
@@ -155,7 +234,8 @@ export function consolidateGroupRecords(params: {
         }
       }
     }
-    if (rows.length) out[base.id] = rows;
+    out.rows[base.id] = rows;
+    if (extras.length) out.extraColumns[base.id] = extras;
   }
   return out;
 }

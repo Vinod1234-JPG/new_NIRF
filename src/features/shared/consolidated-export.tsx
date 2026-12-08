@@ -31,13 +31,43 @@ export function ConsolidatedExportButton() {
   const { allModules, allCategories, activeCycleId, cycles, departments } = usePlatform();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Per template: departments left out (none = every department). */
+  const [excluded, setExcluded] = useState<Record<string, Set<string>>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
   const cancelRef = useRef(false);
 
   const groups = useMemo(() => buildTemplateGroups(allModules, allCategories), [allModules, allCategories]);
-  const deptCount = (ids: string[]) => ids.filter((id) => departments.some((d) => d.id === id)).length;
+  /** Departments of a template in department order, each with the upload(s) it came from. */
+  const groupDepartments = (g: (typeof groups)[number]) =>
+    departments
+      .filter((d) => g.departmentIds.includes(d.id))
+      .map((d) => ({
+        ...d,
+        uploads: allModules
+          .filter((m) => g.moduleCodes.includes(m.code) && (m.departmentIds || []).includes(d.id))
+          .map((m) => m.code),
+      }));
+  const includedIds = (g: (typeof groups)[number]) =>
+    groupDepartments(g)
+      .map((d) => d.id)
+      .filter((id) => !excluded[g.key]?.has(id));
+  const toggleDept = (g: (typeof groups)[number], id: string) =>
+    setExcluded((prev) => {
+      const next = new Set(prev[g.key] || []);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return { ...prev, [g.key]: next };
+    });
+  const toggleExpanded = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   const cycleName = cycles.find((c) => c.id === activeCycleId)?.name || "All_Cycles";
 
   if (groups.length === 0) return null;
@@ -58,6 +88,11 @@ export function ConsolidatedExportButton() {
   const run = async () => {
     const chosen = groups.filter((g) => selected.has(g.key));
     if (chosen.length === 0) return;
+    const empty = chosen.find((g) => includedIds(g).length === 0);
+    if (empty) {
+      setMessage({ tone: "error", text: `${empty.code}: tick at least one department.` });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     cancelRef.current = false;
@@ -76,6 +111,7 @@ export function ConsolidatedExportButton() {
           body.set("operation", "export-consolidated");
           body.set("module", g.baseModuleCode);
           if (activeCycleId) body.set("cycle", activeCycleId);
+          if (excluded[g.key]?.size) body.set("departments", includedIds(g).join(","));
           const res = await fetch("/api/portal/workbook", { method: "POST", body });
           if (!res.ok) {
             const j = await res.json().catch(() => ({}));
@@ -171,31 +207,80 @@ export function ConsolidatedExportButton() {
             Select all ({groups.length} templates)
           </label>
           <div className="max-h-[45vh] overflow-y-auto space-y-2 pr-1" role="group" aria-label="Excel templates">
-            {groups.map((g, i) => (
-              <label
-                key={g.key}
-                className="flex items-start gap-2.5 p-2.5 rounded-[var(--r-sm)] border border-border bg-panel-2 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={selected.has(g.key)}
-                  disabled={busy}
-                  onChange={() => toggle(g.key)}
-                  aria-label={`Excel ${i + 1}: ${g.code} ${g.label}`}
-                />
-                <span>
-                  <strong className="text-text-primary">
-                    Excel {i + 1} · {g.code}
-                  </strong>{" "}
-                  — {g.label}
-                  <span className="block text-text-muted">
-                    {deptCount(g.departmentIds)} department{deptCount(g.departmentIds) === 1 ? "" : "s"} ·{" "}
-                    {g.moduleCodes.length} upload{g.moduleCodes.length === 1 ? "" : "s"}
-                  </span>
-                </span>
-              </label>
-            ))}
+            {groups.map((g, i) => {
+              const gDepts = groupDepartments(g);
+              const nIncluded = includedIds(g).length;
+              const isOpen = expanded.has(g.key);
+              return (
+                <div key={g.key} className="p-2.5 rounded-[var(--r-sm)] border border-border bg-panel-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={selected.has(g.key)}
+                      disabled={busy}
+                      onChange={() => toggle(g.key)}
+                      aria-label={`Excel ${i + 1}: ${g.code} ${g.label}`}
+                    />
+                    <span>
+                      <strong className="text-text-primary">
+                        Excel {i + 1} · {g.code}
+                      </strong>{" "}
+                      — {g.label}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className="ml-6 mt-1 text-text-muted underline decoration-dotted hover:text-text-primary"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleExpanded(g.key)}
+                  >
+                    {nIncluded === gDepts.length
+                      ? `${gDepts.length} department${gDepts.length === 1 ? "" : "s"}`
+                      : `${nIncluded} of ${gDepts.length} departments`}{" "}
+                    · {g.moduleCodes.length} upload{g.moduleCodes.length === 1 ? "" : "s"} {isOpen ? "▲" : "▼"}
+                  </button>
+                  {isOpen && (
+                    <div className="ml-6 mt-2 space-y-1" role="group" aria-label={`Departments in ${g.code}`}>
+                      <div className="flex gap-3 pb-1">
+                        <button
+                          type="button"
+                          className="font-semibold text-text-primary underline"
+                          disabled={busy}
+                          onClick={() => setExcluded((prev) => ({ ...prev, [g.key]: new Set() }))}
+                        >
+                          All
+                        </button>
+                        <button
+                          type="button"
+                          className="font-semibold text-text-primary underline"
+                          disabled={busy}
+                          onClick={() =>
+                            setExcluded((prev) => ({ ...prev, [g.key]: new Set(gDepts.map((d) => d.id)) }))
+                          }
+                        >
+                          None
+                        </button>
+                      </div>
+                      {gDepts.map((d) => (
+                        <label key={d.id} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={!excluded[g.key]?.has(d.id)}
+                            disabled={busy}
+                            onChange={() => toggleDept(g, d.id)}
+                          />
+                          <span className="text-text-primary">
+                            {d.code} — {d.name}
+                          </span>
+                          <span className="text-text-muted">({d.uploads.join(", ")})</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           {progress && (
             <p className="font-semibold text-text-primary" role="status">

@@ -110,6 +110,10 @@ function extractTextFromValue(raw: unknown): string {
     if ("hyperlink" in raw && typeof (raw as { hyperlink?: unknown }).hyperlink === "string") {
       return String((raw as { hyperlink: string }).hyperlink).trim();
     }
+    if ("error" in raw && typeof (raw as { error?: unknown }).error === "string") {
+      // A formula showing an Excel error (#DIV/0!, #REF!) keeps that text, as Excel shows it.
+      return String((raw as { error: string }).error).trim();
+    }
     if ("formula" in raw || "sharedFormula" in raw || "error" in raw) {
       return "";
     }
@@ -122,7 +126,8 @@ function extractRawCellText(cellVal: ExcelJS.Cell): string {
   if (fromVal) return fromVal;
   try {
     const rawText = (cellVal as { text?: unknown }).text;
-    if (typeof rawText === "string") return rawText.trim();
+    // ExcelJS turns an object result into "[object Object]"; never save that as data.
+    if (typeof rawText === "string") return rawText.trim() === "[object Object]" ? "" : rawText.trim();
     if (rawText !== null && rawText !== undefined && typeof rawText === "object") {
       return extractTextFromValue(rawText);
     }
@@ -405,6 +410,25 @@ function collectTemplateTotalRows(
     if (labels.size > 0) out.push({ labels, formulaCols, used: false });
   });
   return out;
+}
+
+/**
+ * A merged block inside the data rows (e.g. B177:B178 left in an uploaded template) makes two
+ * records share one cell, so the second overwrites the first. Such blocks are split before the
+ * rows are filled; header, footer and note merges outside the data columns are kept.
+ */
+function unmergeDataAreaMerges(ws: ExcelJS.Worksheet, dataStartRow: number, fieldColIndices: Set<number>) {
+  const merges = (ws as unknown as { _merges?: Record<string, { model: { top: number; left: number; bottom: number; right: number }; range: string }> })._merges;
+  if (!merges) return;
+  for (const m of Object.values(merges)) {
+    const { top, left, bottom, right } = m.model;
+    if (top < dataStartRow || (bottom === top && right === left)) continue;
+    let touchesField = false;
+    for (let c = left; c <= right; c++) if (fieldColIndices.has(c)) touchesField = true;
+    if (!touchesField) continue;
+    if (rowHasProtectedFooterOrRollup(ws, ws.getRow(top), fieldColIndices)) continue;
+    ws.unMergeCells(m.range);
+  }
 }
 
 /**
@@ -1579,6 +1603,8 @@ export class ExcelEngine {
       clearExistingDataRows?: boolean;
       /** College-wide export: every department's saved copy of a template total line is dropped. */
       dropRepeatedTemplateTotals?: boolean;
+      /** College-wide export: headings of columns to add after the template's own (per worksheet id). */
+      extraColumns?: Record<string, string[]>;
     }
   ): Promise<Buffer> {
     const workbook = await loadValidatedWorkbook(
@@ -1677,7 +1703,41 @@ export class ExcelEngine {
         continue;
       }
 
+      unmergeDataAreaMerges(ws, dataStartRow, fieldColIndices);
       const templateTotalRows = collectTemplateTotalRows(ws, dataStartRow, fieldColIndices);
+
+      // Consolidated export: extra columns (a department's own column, Department) go after the
+      // last used column so nothing in the template is overwritten.
+      const extraLabels = options?.extraColumns?.[cat.id] || [];
+      // "Last used" means a cell with content or a merge; formatting alone (which a template may
+      // carry far to the right) does not count, so the added columns sit next to the data.
+      let lastUsedCol = Math.max(...[...fieldColIndices]);
+      if (extraLabels.length) {
+        ws.eachRow({ includeEmpty: false }, (row) => {
+          row.eachCell({ includeEmpty: false }, (cell, col) => {
+            if (col > lastUsedCol && cell.value !== null && cell.value !== undefined && cell.value !== "") {
+              lastUsedCol = col;
+            }
+          });
+        });
+        const merges = (ws as unknown as { _merges?: Record<string, { model?: { right?: number } }> })._merges || {};
+        for (const m of Object.values(merges)) {
+          if ((m.model?.right ?? 0) > lastUsedCol) lastUsedCol = m.model!.right!;
+        }
+      }
+      const extraStartCol = lastUsedCol + 1;
+      if (extraLabels.length) {
+        const headerRowNum = cat.headerRow ?? 4;
+        const headerRow = ws.getRow(headerRowNum);
+        const styleSource = headerRow.getCell(Math.max(...[...fieldColIndices]));
+        extraLabels.forEach((label, i) => {
+          const cell = headerRow.getCell(extraStartCol + i);
+          cell.value = label;
+          if (styleSource.style) cell.style = JSON.parse(JSON.stringify(styleSource.style));
+          ws.getColumn(extraStartCol + i).width = Math.min(40, Math.max(14, label.length + 4));
+        });
+      }
+
       let rowIdx = dataStartRow;
       for (const recValues of rows) {
         // A saved copy of a template total line (e.g. "Three-year total CC" =SUM(B5:B7)) is already
@@ -1703,6 +1763,12 @@ export class ExcelEngine {
               field.type === "date" ? toExcelDateCellValue(val, cell) : toExcelCellValue(val, cell);
           }
         }
+        extraLabels.forEach((_, i) => {
+          const val = recValues[`__extra${i}`];
+          if (val === undefined || val === "") return;
+          const cell = targetRow.getCell(extraStartCol + i);
+          cell.value = toExcelCellValue(val, cell);
+        });
       }
     }
 

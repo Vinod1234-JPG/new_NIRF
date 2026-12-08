@@ -158,10 +158,21 @@ export async function POST(request: Request) {
         loadModuleTemplate(baseMod),
       ]);
 
+      // Optional: only the departments the user ticked (comma-separated ids). Empty = all.
+      const onlyDepts = new Set(
+        String(form.get("departments") || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      );
+      type ConsolidatedRecord = Parameters<typeof consolidateGroupRecords>[0]["records"][number];
+      const groupRecords = ((recordsRes.data || []) as ConsolidatedRecord[]).filter(
+        (r) => onlyDepts.size === 0 || (r.department_id != null && onlyDepts.has(r.department_id))
+      );
       const merged = consolidateGroupRecords({
         baseCategories: baseCats,
         groupCategories: groupCats,
-        records: (recordsRes.data || []) as Parameters<typeof consolidateGroupRecords>[0]["records"],
+        records: groupRecords,
         departments: (deptRes.data || []) as Array<{ id: string; code: string; name: string }>,
       });
 
@@ -171,14 +182,14 @@ export async function POST(request: Request) {
         outputBuffer = await ExcelEngine.exportFromOfficialTemplate(
           templateBuffer,
           baseMod.code,
-          merged,
+          merged.rows,
           baseCats,
-          { clearExistingDataRows: true, dropRepeatedTemplateTotals: true }
+          { clearExistingDataRows: true, dropRepeatedTemplateTotals: true, extraColumns: merged.extraColumns }
         );
       } catch {
         outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
           baseMod.code,
-          merged,
+          merged.rows,
           null,
           activeModules,
           baseCats
@@ -195,7 +206,12 @@ export async function POST(request: Request) {
             department_id: null,
             category_id: baseCats[0]?.id || null,
             action: "workbook.exported",
-            after_values: { consolidated: true, template: group.code, modules: group.moduleCodes.length },
+            after_values: {
+              consolidated: true,
+              template: group.code,
+              modules: group.moduleCodes.length,
+              departments: onlyDepts.size ? [...onlyDepts] : "all",
+            },
           })
           .then(
             () => undefined,

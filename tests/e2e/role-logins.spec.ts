@@ -97,6 +97,61 @@ test("Dean can add, edit and archive a record (but still cannot invite)", async 
   expect(archived.status(), await archived.text()).toBe(200);
 });
 
+test("Dean edits a value directly in the dashboard table and it is saved everywhere", async ({ page }) => {
+  const { accounts, departmentId } = readState();
+  await signIn(page, accounts.dean);
+  await expectDashboard(page, "dean");
+  const ws = (await (await page.request.get("/api/portal?action=workspace")).json()) as {
+    categories?: Array<{ id: string; view: string; scope: string; isCustom?: boolean;
+      fields: Array<{ key: string; label: string; type: string; options: string[]; computed: boolean; department: boolean }> }>;
+    activeCycleId?: string;
+  };
+  const isText = (f: { computed: boolean; department: boolean; type: string; options: string[] }) =>
+    !f.computed && !f.department && f.type !== "number" && f.type !== "date" && !f.options.length;
+  const cat = (ws.categories || []).find(
+    (c) => c.isCustom && c.view === "records" && c.scope === "verified-department-and-category-assignment" && c.fields.some(isText)
+  );
+  test.skip(!cat || !ws.activeCycleId, "No uploaded Excel worksheet to edit");
+  const field = cat!.fields.find(isText)!;
+  const stamp = `E2E inline ${Date.now()}`;
+  const created = await page.request.post("/api/portal", {
+    data: { action: "save", category: cat!.id, cycle: ws.activeCycleId, department: departmentId, values: { [field.key]: stamp } },
+  });
+  expect(created.status(), await created.text()).toBe(200);
+  const rec = (await created.json()).data as { id: string };
+
+  try {
+    await page.goto(`/portal/${cat!.id}`);
+    await page.getByPlaceholder(/Search records/i).fill(stamp);
+    const cell = page.locator(`td[data-editable="true"]`, { hasText: stamp }).first();
+    await expect(cell).toBeVisible({ timeout: 30_000 });
+    await cell.click();
+    const input = page.getByLabel(`Edit ${field.label}`);
+    await expect(input).toBeVisible();
+    await input.fill(`${stamp} edited`);
+    await input.press("Enter");
+    await expect(page.getByText(/Saved\. Every dashboard and export now shows the new value/)).toBeVisible();
+    await expect(page.locator("td", { hasText: `${stamp} edited` }).first()).toBeVisible();
+
+    // The saved record (what every dashboard and export reads) has the new value.
+    const list = await page.request.get(
+      `/api/portal?action=records&category=${cat!.id}&cycle=${ws.activeCycleId}&department=${departmentId}&page=0&pageSize=50&search=${encodeURIComponent(stamp)}`
+    );
+    const rows = ((await list.json()).data || []) as Array<{ id: string; values: Record<string, unknown> }>;
+    expect(rows.find((r) => r.id === rec.id)?.values[field.key]).toBe(`${stamp} edited`);
+  } finally {
+    const cur = ((await (await page.request.get(
+      `/api/portal?action=records&category=${cat!.id}&cycle=${ws.activeCycleId}&department=${departmentId}&page=0&pageSize=50&search=${encodeURIComponent(stamp)}`
+    )).json()).data || []) as Array<{ id: string; revision: number; values: Record<string, unknown> }>;
+    const r = cur.find((x) => x.id === rec.id);
+    if (r) {
+      await page.request.post("/api/portal", {
+        data: { action: "save", category: cat!.id, cycle: ws.activeCycleId, department: departmentId, id: r.id, revision: r.revision, values: r.values, deleted: true },
+      });
+    }
+  }
+});
+
 test("A HOD account is refused on the Super Admin login page", async ({ page }) => {
   await signIn(page, readState().accounts.department_admin, "super_admin");
   await expect(page.getByText(/Access denied/i)).toBeVisible();
@@ -222,6 +277,57 @@ test.describe("College consolidated data export", () => {
       expect(maxDepts).toBeGreaterThan(1);
     });
   }
+
+  test("each Excel lists its departments, and only ticked departments are exported", async ({ page, baseURL }) => {
+    await signIn(page, readState().accounts.super_admin);
+    await expectDashboard(page, "super_admin");
+    await page.getByRole("button", { name: /Consolidated Data Export/i }).click();
+    // Clicking "N departments" under Excel 1 shows its departments with checkboxes.
+    await page.getByRole("button", { name: /\d+ departments? · \d+ uploads?/ }).first().click();
+    const deptList = page.getByRole("group", { name: /^Departments in / }).first();
+    await expect(deptList).toBeVisible();
+    expect(await deptList.getByRole("checkbox").count()).toBeGreaterThan(0);
+
+    const ws = (await (await page.request.get("/api/portal?action=workspace")).json()) as {
+      modules?: Array<{ code: string; departmentIds?: string[] }>;
+      departments?: Array<{ id: string; name: string }>;
+      activeCycleId?: string;
+    };
+    const mod = (ws.modules || []).find((m) => /^RP(_|$)/.test(m.code) && (m.departmentIds || []).length);
+    test.skip(!mod, "No uploaded RP module");
+    const dept = (ws.departments || []).find((d) => d.id === mod!.departmentIds![0])!;
+    const ExcelJS = (await import("exceljs")).default;
+    // Data rows per export: all departments vs only the ticked one.
+    const dataRows = async (departments?: string) => {
+      const res = await page.request.post("/api/portal/workbook", {
+        headers: { origin: new URL(baseURL!).origin },
+        multipart: {
+          operation: "export-consolidated", module: mod!.code, cycle: ws.activeCycleId || "",
+          ...(departments ? { departments } : {}),
+        },
+      });
+      expect(res.status()).toBe(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load((await res.body()) as unknown as ArrayBuffer);
+      let n = 0;
+      wb.eachSheet((sheet) => {
+        let deptCol = 0;
+        sheet.getRow(4).eachCell((c, col) => {
+          if (!deptCol && /^department/i.test(String(c.value ?? "").trim())) deptCol = col;
+        });
+        if (!deptCol) return;
+        sheet.eachRow((row, r) => {
+          const v = String(row.getCell(deptCol).value ?? "").trim();
+          if (r > 4 && v && !/total|note/i.test(v)) n++;
+        });
+      });
+      return n;
+    };
+    const all = await dataRows();
+    const one = await dataRows(dept.id);
+    expect(one).toBeGreaterThan(0);
+    expect(one).toBeLessThan(all);
+  });
 
   test("a HOD cannot use the college-wide export", async ({ page, baseURL }) => {
     await signIn(page, readState().accounts.department_admin);
