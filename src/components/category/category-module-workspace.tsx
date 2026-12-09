@@ -25,6 +25,7 @@ import {
   useChartTokens,
 } from "@/components/ui/nirf-ui";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import {
   SafeExcelEvaluator,
@@ -1144,6 +1145,8 @@ export function CategoryModuleWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <DashboardManualButton manualKey="workbook" />
+
           <button
             type="button"
             disabled={exportBusy}

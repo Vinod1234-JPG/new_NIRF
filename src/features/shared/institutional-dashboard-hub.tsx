@@ -35,6 +35,7 @@ import {
   updateSurfaceClass,
 } from "@/components/ui/update-status-badge";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 import {
   parseUploadJsonResponse,
@@ -144,8 +145,9 @@ export function InstitutionalDashboardHub({
   const isAuthorizedForView =
     sessionStatus === "authenticated" &&
     (member?.role === mode || (mode === "super_admin" && member?.role === "developer"));
-  // Dean edits records (2026-12-07) but only Super Admin may create accounts, invite, upload or delete modules.
+  // Dean edits records and may delete Excel modules (2026-12-09), while only Super Admin may create accounts, invite, allocate, or upload modules.
   const canMutate = isAuthorizedForView && isSuperAdmin;
+  const canDeleteExcel = isAuthorizedForView && (isSuperAdmin || mode === "dean");
 
   const selectedScopeDept = activeDepartmentId
     ? departments.find((d) => d.id === activeDepartmentId) || null
@@ -1331,6 +1333,8 @@ export function InstitutionalDashboardHub({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <DashboardManualButton manualKey={isSuperAdmin ? "super_admin" : "dean"} />
+
           {modules.length > 0 && (
             <button
               type="button"
@@ -1779,7 +1783,7 @@ export function InstitutionalDashboardHub({
                   : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
               </h2>
               <div className="flex items-center gap-3 shrink-0">
-                {canMutate && (modules.length > 0 || totalCommittedRecords > 0) && (
+                {canDeleteExcel && (modules.length > 0 || totalCommittedRecords > 0) && (
                   <button
                     type="button"
                     onClick={() => setRemoveAllOpen(true)}
@@ -1927,14 +1931,16 @@ export function InstitutionalDashboardHub({
                                 >
                                   Depts
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setRemoveModuleCode(m.code)}
-                                  className="font-bold text-semantic-error hover:underline"
-                                >
-                                  Remove
-                                </button>
                               </>
+                            )}
+                            {canDeleteExcel && (
+                              <button
+                                type="button"
+                                onClick={() => setRemoveModuleCode(m.code)}
+                                className="font-bold text-semantic-error hover:underline"
+                              >
+                                Remove
+                              </button>
                             )}
                           </div>
                         </div>

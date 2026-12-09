@@ -11,6 +11,7 @@ import {
 } from "./configuration-store";
 import { PortalIcon, type PortalIconName } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { RoleLoginCard } from "@/components/auth/role-login-card";
 import dynamic from "next/dynamic";
 import { AllUsersPanel } from "./all-users-panel";
@@ -281,6 +282,7 @@ export function DeveloperConsole() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <DashboardManualButton manualKey="developer" />
           {!isAuthenticatedDeveloper ? (
             <Link
               href="/developer/login"

@@ -6,6 +6,7 @@ import { FolderGit2, Lock, Search, FileText } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { formatDate } from "@/lib/format-date";
 
 export default function EvidencePage() {
@@ -25,17 +26,22 @@ export default function EvidencePage() {
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
-      <div className="nirf-card border-border-strong p-6 sm:p-8 space-y-2">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
-          <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Private Supabase Storage (nirf-evidence)</span>
-        </span>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
-          Supporting Evidence Document Vault
-        </h1>
-        <p className="text-sm text-text-muted max-w-2xl">
-          Row-scoped supporting documents stored privately with PostgreSQL RLS alignment across appointment letters, sanction orders, and checklists.
-        </p>
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-2 max-w-2xl">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+            <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Private Supabase Storage (nirf-evidence)</span>
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            Supporting Evidence Document Vault
+          </h1>
+          <p className="text-sm text-text-muted max-w-2xl">
+            Row-scoped supporting documents stored privately with PostgreSQL RLS alignment across appointment letters, sanction orders, and checklists.
+          </p>
+        </div>
+        <div className="shrink-0 self-start">
+          <DashboardManualButton manualKey="evidence" />
+        </div>
       </div>
 
       {isLoadingSession ? (

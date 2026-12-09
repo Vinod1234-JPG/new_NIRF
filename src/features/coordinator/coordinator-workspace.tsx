@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import {
   buildRecordCountByCategoryMap,
   getCategoryUpdateStatus,
@@ -133,24 +134,30 @@ export function CoordinatorWorkspace() {
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
       {/* Page Header */}
-      <div className="nirf-card border-border-strong p-6 sm:p-8 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
-            <PortalIcon name="users" />
-            <span>Department NIRF Coordinator Workspace</span>
-          </span>
-          {dept && (
-            <span className="text-xs font-semibold text-accent-text">
-              · Department: {dept.code}
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+              <PortalIcon name="users" />
+              <span>Department NIRF Coordinator Workspace</span>
             </span>
-          )}
+            {dept && (
+              <span className="text-xs font-semibold text-accent-text">
+                · Department: {dept.code}
+              </span>
+            )}
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            Structured Forms, Imports &amp; Assigned Categories
+          </h1>
+          <p className="text-sm text-text-muted max-w-2xl">
+            Collaborate on your department’s centralized dataset using validated web forms or original-format XLSX imports.
+          </p>
         </div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
-          Structured Forms, Imports &amp; Assigned Categories
-        </h1>
-        <p className="text-sm text-text-muted max-w-2xl">
-          Collaborate on your department’s centralized dataset using validated web forms or original-format XLSX imports.
-        </p>
+
+        <div className="shrink-0 self-start">
+          <DashboardManualButton manualKey="coordinator" />
+        </div>
       </div>
 
       {!isAuthorizedCoord && (

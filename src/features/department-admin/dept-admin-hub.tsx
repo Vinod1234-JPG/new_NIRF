@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
@@ -301,16 +302,19 @@ export function DepartmentAdminHub() {
           </p>
         </div>
 
-        {isAuthorizedHod && (
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="nirf-btn nirf-btn-primary text-xs shrink-0 self-start"
-          >
-            <PortalIcon name="users" />
-            <span>Add Coordinator</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start">
+          <DashboardManualButton manualKey="department_admin" />
+          {isAuthorizedHod && (
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="nirf-btn nirf-btn-primary text-xs shrink-0"
+            >
+              <PortalIcon name="users" />
+              <span>Add Coordinator</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {!isAuthorizedHod && (

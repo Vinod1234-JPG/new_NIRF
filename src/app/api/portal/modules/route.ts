@@ -212,11 +212,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!["super_admin", "department_admin"].includes(membership.role)) {
+    if (!["super_admin", "department_admin", "dean"].includes(membership.role)) {
       return NextResponse.json(
         {
           error:
-            "Only Super Admin or Department HOD can manage or update Excel templates.",
+            "Only Super Admin, Dean, or Department HOD can manage or update Excel templates.",
         },
         { status: 403 }
       );
@@ -235,13 +235,23 @@ export async function POST(request: Request) {
 
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      if (membership.role !== "super_admin") {
+      const body = await request.json().catch(() => null);
+      const isRemoveAction = body?.action === "remove" || body?.action === "remove-all";
+      const canRemove = membership.role === "super_admin" || membership.role === "dean";
+
+      if (isRemoveAction) {
+        if (!canRemove) {
+          return NextResponse.json(
+            { error: "Only Super Admin or Dean can remove institutional Excel modules." },
+            { status: 403 }
+          );
+        }
+      } else if (membership.role !== "super_admin") {
         return NextResponse.json(
-          { error: "Only Super Admin can allocate or remove institutional modules." },
+          { error: "Only Super Admin can allocate or configure institutional modules." },
           { status: 403 }
         );
       }
-      const body = await request.json();
       if (body?.action === "remove") {
         const targetCode = String(body.moduleCode || "").trim().toUpperCase();
         if (!targetCode) {
@@ -390,6 +400,13 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json({ error: "Unsupported action." }, { status: 400 });
+    }
+
+    if (!["super_admin", "department_admin"].includes(membership.role)) {
+      return NextResponse.json(
+        { error: "Only Super Admin or Department HOD can upload or update Excel templates." },
+        { status: 403 }
+      );
     }
 
     const upload = await readUploadForm(request);

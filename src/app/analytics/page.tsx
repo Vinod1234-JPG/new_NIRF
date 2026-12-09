@@ -20,6 +20,7 @@ import {
 } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton, useChartTokens } from "@/components/ui/nirf-ui";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 import { formatDateTime } from "@/lib/format-date";
 
@@ -125,14 +126,17 @@ export default function AnalyticsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowTable(!showTable)}
-          className="nirf-btn nirf-btn-secondary text-xs self-start shrink-0"
-        >
-          <TableIcon className="h-4 w-4 text-accent-text" aria-hidden="true" />
-          <span>{showTable ? "Chart View" : "Accessible Table"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start shrink-0">
+          <DashboardManualButton manualKey="analytics" />
+          <button
+            type="button"
+            onClick={() => setShowTable(!showTable)}
+            className="nirf-btn nirf-btn-secondary text-xs shrink-0"
+          >
+            <TableIcon className="h-4 w-4 text-accent-text" aria-hidden="true" />
+            <span>{showTable ? "Chart View" : "Accessible Table"}</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}

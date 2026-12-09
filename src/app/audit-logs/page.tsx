@@ -7,6 +7,7 @@ import { usePlatform } from "@/context/platform-context";
 import { roleNames, Role } from "@/features/portal/model";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfSkeleton } from "@/components/ui/nirf-ui";
+import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { formatDateTime } from "@/lib/format-date";
 
 export default function AuditLogsPage() {
@@ -32,17 +33,22 @@ export default function AuditLogsPage() {
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
-      <div className="nirf-card border-border-strong p-6 sm:p-8 space-y-2">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
-          <History className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Server-Generated Append-Only Audit Ledger</span>
-        </span>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
-          Institutional Activity &amp; Audit Logs
-        </h1>
-        <p className="text-sm text-text-muted max-w-2xl">
-          Automatic record of authenticated operations scoped by RLS policy across creations, edits, archival/restoration, publishes, and exports.
-        </p>
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-2 max-w-2xl">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+            <History className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Server-Generated Append-Only Audit Ledger</span>
+          </span>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-text-primary tracking-tight">
+            Institutional Activity &amp; Audit Logs
+          </h1>
+          <p className="text-sm text-text-muted max-w-2xl">
+            Automatic record of authenticated operations scoped by RLS policy across creations, edits, archival/restoration, publishes, and exports.
+          </p>
+        </div>
+        <div className="shrink-0 self-start">
+          <DashboardManualButton manualKey="audit_logs" />
+        </div>
       </div>
 
       {isLoadingSession ? (
