@@ -1290,8 +1290,8 @@ export function InstitutionalDashboardHub({
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
       {/* Page Header */}
-      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+        <div className="space-y-2 min-w-0 flex-1 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
               <PortalIcon name={isSuperAdmin ? "shield" : "cap"} />
@@ -1332,7 +1332,7 @@ export function InstitutionalDashboardHub({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 shrink-0 [&>button]:w-full [&>button]:whitespace-nowrap">
           <DashboardManualButton manualKey={isSuperAdmin ? "super_admin" : "dean"} />
 
           {modules.length > 0 && (

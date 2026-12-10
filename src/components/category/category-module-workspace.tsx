@@ -1126,8 +1126,8 @@ export function CategoryModuleWorkspace({
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
       {/* Module Header */}
-      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="space-y-2 max-w-2xl">
+      <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+        <div className="space-y-2 min-w-0 flex-1 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-xs font-bold px-3 py-1 rounded-full bg-badge-bg text-badge-fg">
               MODULE {moduleMeta.code}
@@ -1144,7 +1144,7 @@ export function CategoryModuleWorkspace({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 shrink-0 [&>button]:w-full [&>button]:whitespace-nowrap">
           <DashboardManualButton manualKey="workbook" />
 
           <button
