@@ -3,7 +3,9 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useQuery } from "@tanstack/react-query";
 import { usePlatform } from "@/context/platform-context";
+import { fetchPortalJson } from "@/lib/query-client";
 import {
   MAX_EXCEL_MODULES,
   deriveExcelModuleMeta,
@@ -152,9 +154,13 @@ export function InstitutionalDashboardHub({
   const selectedScopeDept = activeDepartmentId
     ? departments.find((d) => d.id === activeDepartmentId) || null
     : null;
+  const visibleDirectoryMembers = useMemo(
+    () => members.filter((m) => m.role !== "developer"),
+    [members]
+  );
   const scopedDirectoryMembers = selectedScopeDept
-    ? members.filter((m) => m.department_id === selectedScopeDept.id)
-    : members;
+    ? visibleDirectoryMembers.filter((m) => m.department_id === selectedScopeDept.id)
+    : visibleDirectoryMembers;
   const scopedDirectoryDepts = selectedScopeDept
     ? departments.filter((d) => d.id === selectedScopeDept.id)
     : departments;
@@ -279,8 +285,6 @@ export function InstitutionalDashboardHub({
   const [busy, setBusy] = useState(false);
   const [updateTemplateTarget, setUpdateTemplateTarget] =
     useState<TemplateUpdateTarget | null>(null);
-  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
-  const [evalLoading, setEvalLoading] = useState(false);
 
   const moduleEvalSignature = modules
     .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
@@ -290,35 +294,35 @@ export function InstitutionalDashboardHub({
     setExcelCycleId(activeCycleId || cycles[0]?.id || "");
   }, [activeCycleId, cycles]);
 
-  useEffect(() => {
-    if (!isAuthorizedForView || modules.length === 0) {
-      setEvalReports([]);
-      return;
-    }
-    const controller = new AbortController();
-    setEvalReports([]);
-    setEvalLoading(true);
-    const qs = new URLSearchParams({ action: "evaluate_all" });
-    if (activeCycleId) qs.set("cycle", activeCycleId);
-    if (activeDepartmentId) qs.set("department", activeDepartmentId);
-    fetch(`/api/portal?${qs.toString()}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (!controller.signal.aborted && json?.reports) {
-          setEvalReports(json.reports);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!controller.signal.aborted) setEvalLoading(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [isAuthorizedForView, moduleEvalSignature, totalCommittedRecords, activeCycleId, activeDepartmentId, modules.length]);
+  const evalQuery = useQuery({
+    queryKey: [
+      "portal",
+      "evaluate_all",
+      {
+        cycle: activeCycleId || "",
+        department: activeDepartmentId || "",
+        sig: moduleEvalSignature,
+        totalCommittedRecords,
+      },
+    ],
+    enabled: isAuthorizedForView && modules.length > 0,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ action: "evaluate_all" });
+      if (activeCycleId) qs.set("cycle", activeCycleId);
+      if (activeDepartmentId) qs.set("department", activeDepartmentId);
+      return fetchPortalJson<{ reports?: ModuleEvaluationReport[] }>(
+        `/api/portal?${qs.toString()}`,
+        signal
+      );
+    },
+  });
+  const evalReports = evalQuery.data?.reports || [];
+  const evalLoading = evalQuery.isFetching && evalReports.length === 0;
+
+  const deptById = useMemo(
+    () => new Map(departments.map((d) => [d.id, d])),
+    [departments]
+  );
 
   const moduleStats = useMemo(
     () =>
@@ -328,7 +332,7 @@ export function InstitutionalDashboardHub({
         const deptIds = Array.isArray(m.departmentIds) ? m.departmentIds : [];
         const deptSearchText = deptIds
           .map((id) => {
-            const d = departments.find((dep) => dep.id === id);
+            const d = deptById.get(id);
             return d ? `${d.code} ${d.name}` : "";
           })
           .join(" ");
@@ -349,7 +353,7 @@ export function InstitutionalDashboardHub({
           updateStatus,
         };
       }),
-    [modules, categories, countsByCategory, departments, selectedScopeDept]
+    [modules, categories, countsByCategory, departments, deptById, selectedScopeDept]
   );
 
   const filteredModuleStats = useMemo(() => {
@@ -2200,7 +2204,7 @@ export function InstitutionalDashboardHub({
                       return !q || `${d.code} ${d.name}`.toLowerCase().includes(q);
                     })
                     .map((d) => {
-                      const staffCount = members.filter(
+                      const staffCount = visibleDirectoryMembers.filter(
                         (m) => m.department_id === d.id
                       ).length;
                       const recCount = overview
@@ -3448,7 +3452,7 @@ export function InstitutionalDashboardHub({
                         </td>
                         <td className="font-semibold text-text-primary">{d.name}</td>
                         <td className="text-right tabular-nums text-text-muted">
-                          {members.filter((m) => m.department_id === d.id).length}
+                          {visibleDirectoryMembers.filter((m) => m.department_id === d.id).length}
                         </td>
                         <td className="text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">

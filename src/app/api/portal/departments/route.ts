@@ -10,6 +10,7 @@ import {
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "bom1";
 
 const departmentCodeSchema = z
   .string()

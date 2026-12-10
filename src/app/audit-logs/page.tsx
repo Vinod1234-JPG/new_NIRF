@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, History, Lock } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
@@ -18,18 +18,26 @@ export default function AuditLogsPage() {
 
   const isLoadingSession = sessionStatus === "loading";
 
-  const filteredLogs = auditLogs.filter((log) => {
-    const matchesAction = actionFilter === "ALL" || log.action === actionFilter;
-    const catName = categoryById(log.category_id || "")?.name || "Platform";
-    const matchesSearch =
-      searchQuery === "" ||
-      log.action.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.actor_role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      catName.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesAction && matchesSearch;
-  });
+  const filteredLogs = useMemo(
+    () =>
+      auditLogs.filter((log) => {
+        const matchesAction = actionFilter === "ALL" || log.action === actionFilter;
+        const catName = categoryById(log.category_id || "")?.name || "Platform";
+        const q = searchQuery.toLowerCase();
+        const matchesSearch =
+          q === "" ||
+          log.action.toLowerCase().includes(q) ||
+          log.actor_role.toLowerCase().includes(q) ||
+          catName.toLowerCase().includes(q);
+        return matchesAction && matchesSearch;
+      }),
+    [auditLogs, actionFilter, searchQuery, categoryById]
+  );
 
-  const uniqueActions = Array.from(new Set(auditLogs.map((l) => l.action)));
+  const uniqueActions = useMemo(
+    () => Array.from(new Set(auditLogs.map((l) => l.action))),
+    [auditLogs]
+  );
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">

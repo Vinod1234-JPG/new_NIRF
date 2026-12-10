@@ -25,6 +25,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+export const preferredRegion = "bom1";
 
 const uuid = z.string().uuid();
 

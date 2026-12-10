@@ -4,6 +4,7 @@ import { getAdminSupabaseClient } from "@/features/portal/custom-modules-server"
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "bom1";
 
 /**
  * Developer-only directory of every login account: membership role and

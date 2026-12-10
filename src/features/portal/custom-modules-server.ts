@@ -25,6 +25,20 @@ let cachedCustomModulesSnapshot: {
   snapshot: { modules: PortalModule[]; categories: Category[] };
 } | null = null;
 
+let inFlightCustomModulesSnapshot: Promise<{
+  modules: PortalModule[];
+  categories: Category[];
+  configId?: number | null;
+}> | null = null;
+
+let cachedBrandingConfigRows: {
+  fetchedAt: number;
+  limit: number;
+  rows: Array<{ id: number; value: Record<string, unknown>; created_at: string }>;
+} | null = null;
+
+let cachedAdminClient: { key: string; client: SupabaseClient } | null = null;
+
 /** Trims non-row-level formulaSpecs (up to 100/sheet) from bootstrap payloads while retaining server evaluation data. */
 export function stripServerOnlyFormulaSpecs(categories: Category[]): Category[] {
   return categories.map((c) => {
@@ -50,7 +64,15 @@ export function getAdminSupabaseClient(): SupabaseClient | null {
   ) {
     return null;
   }
-  return createSupabaseAdmin(url, serviceKey);
+  const cacheKey = `${url}::${serviceKey.slice(-12)}`;
+  if (cachedAdminClient && cachedAdminClient.key === cacheKey) {
+    return cachedAdminClient.client;
+  }
+  const client = createSupabaseAdmin(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  cachedAdminClient = { key: cacheKey, client };
+  return client;
 }
 
 function sanitizeSnapshotCategories(rawCats: Category[]): Category[] {
@@ -118,7 +140,7 @@ export async function loadCustomModulesSnapshot(
   client: SupabaseClient,
   options?: { maxAgeMs?: number }
 ): Promise<{ modules: PortalModule[]; categories: Category[]; configId?: number | null }> {
-  const maxAgeMs = options?.maxAgeMs ?? 2_000;
+  const maxAgeMs = options?.maxAgeMs ?? 15_000;
   const now = Date.now();
 
   if (cachedCustomModulesSnapshot && maxAgeMs > 0 && now - cachedCustomModulesSnapshot.checkedAt < maxAgeMs) {
@@ -128,54 +150,73 @@ export async function loadCustomModulesSnapshot(
     };
   }
 
-  if (cachedCustomModulesSnapshot) {
-    const { data: idRows, error: idErr } = await client
+  if (maxAgeMs > 0 && inFlightCustomModulesSnapshot) {
+    return inFlightCustomModulesSnapshot;
+  }
+
+  const fetchPromise = (async () => {
+    if (cachedCustomModulesSnapshot) {
+      const { data: idRows, error: idErr } = await client
+        .from("nirf_config")
+        .select("id")
+        .contains("value", { kind: "custom_modules" })
+        .order("id", { ascending: false })
+        .limit(1);
+
+      if (!idErr) {
+        if (!idRows || idRows.length === 0) {
+          cachedCustomModulesSnapshot = null;
+          return { modules: [], categories: [], configId: null };
+        }
+        if (idRows[0].id === cachedCustomModulesSnapshot.configId) {
+          cachedCustomModulesSnapshot.checkedAt = Date.now();
+          return {
+            ...cachedCustomModulesSnapshot.snapshot,
+            configId: cachedCustomModulesSnapshot.configId,
+          };
+        }
+      }
+    }
+
+    const { data } = await client
       .from("nirf_config")
-      .select("id")
+      .select("id,value,created_at")
       .contains("value", { kind: "custom_modules" })
       .order("id", { ascending: false })
       .limit(1);
 
-    if (!idErr) {
-      if (!idRows || idRows.length === 0) {
-        cachedCustomModulesSnapshot = null;
-        return { modules: [], categories: [], configId: null };
-      }
-      if (idRows[0].id === cachedCustomModulesSnapshot.configId) {
-        cachedCustomModulesSnapshot.checkedAt = now;
-        return {
-          ...cachedCustomModulesSnapshot.snapshot,
-          configId: cachedCustomModulesSnapshot.configId,
-        };
+    if (data && data.length > 0) {
+      const val = data[0].value as Record<string, unknown>;
+      const snapshot = {
+        modules: Array.isArray(val?.modules) ? (val.modules as PortalModule[]) : [],
+        categories: sanitizeSnapshotCategories(
+          Array.isArray(val?.categories) ? (val.categories as Category[]) : []
+        ),
+      };
+      cachedCustomModulesSnapshot = {
+        configId: Number(data[0].id),
+        checkedAt: Date.now(),
+        snapshot,
+      };
+      return { ...snapshot, configId: Number(data[0].id) };
+    }
+
+    cachedCustomModulesSnapshot = null;
+    return { modules: [], categories: [], configId: null };
+  })();
+
+  if (maxAgeMs > 0) {
+    inFlightCustomModulesSnapshot = fetchPromise;
+    try {
+      return await fetchPromise;
+    } finally {
+      if (inFlightCustomModulesSnapshot === fetchPromise) {
+        inFlightCustomModulesSnapshot = null;
       }
     }
   }
 
-  const { data } = await client
-    .from("nirf_config")
-    .select("id,value,created_at")
-    .contains("value", { kind: "custom_modules" })
-    .order("id", { ascending: false })
-    .limit(1);
-
-  if (data && data.length > 0) {
-    const val = data[0].value as Record<string, unknown>;
-    const snapshot = {
-      modules: Array.isArray(val?.modules) ? (val.modules as PortalModule[]) : [],
-      categories: sanitizeSnapshotCategories(
-        Array.isArray(val?.categories) ? (val.categories as Category[]) : []
-      ),
-    };
-    cachedCustomModulesSnapshot = {
-      configId: Number(data[0].id),
-      checkedAt: Date.now(),
-      snapshot,
-    };
-    return { ...snapshot, configId: Number(data[0].id) };
-  }
-
-  cachedCustomModulesSnapshot = null;
-  return { modules: [], categories: [], configId: null };
+  return fetchPromise;
 }
 
 /** Loads latest portal branding config rows without downloading large custom_modules JSONB blobs. */
@@ -183,6 +224,15 @@ export async function loadBrandingConfigRows(
   client: SupabaseClient,
   limit = 10
 ): Promise<Array<{ id: number; value: Record<string, unknown>; created_at: string }>> {
+  const now = Date.now();
+  if (
+    cachedBrandingConfigRows &&
+    cachedBrandingConfigRows.limit >= limit &&
+    now - cachedBrandingConfigRows.fetchedAt < 30_000
+  ) {
+    return cachedBrandingConfigRows.rows.slice(0, limit);
+  }
+
   const { data, error } = await client
     .from("nirf_config")
     .select("id,value,created_at")
@@ -191,7 +241,7 @@ export async function loadBrandingConfigRows(
     .limit(limit);
 
   if (error || !data) return [];
-  return data
+  const rows = data
     .filter((row) => {
       const v = row?.value as Record<string, unknown> | undefined;
       return !v || v.kind !== "custom_modules";
@@ -201,10 +251,15 @@ export async function loadBrandingConfigRows(
       value: (row.value as Record<string, unknown>) || {},
       created_at: String(row.created_at || ""),
     }));
+
+  cachedBrandingConfigRows = { fetchedAt: Date.now(), limit, rows };
+  return rows;
 }
 
 export function invalidateCustomModulesSnapshotCache(): void {
   cachedCustomModulesSnapshot = null;
+  inFlightCustomModulesSnapshot = null;
+  cachedBrandingConfigRows = null;
 }
 
 /**
@@ -1168,7 +1223,7 @@ export async function bulkInsertPortalRecordsOrdered(params: {
   }
 
   const baseMs = Date.now();
-  const chunkSize = 100;
+  const chunkSize = 250;
   let inserted = 0;
 
   for (let offset = 0; offset < itemsToInsert.length; offset += chunkSize) {

@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useQuery } from "@tanstack/react-query";
+import { fetchPortalJson } from "@/lib/query-client";
 import {
   Table as TableIcon,
   Info,
@@ -51,8 +53,6 @@ export default function AnalyticsPage() {
   } = usePlatform();
 
   const [showTable, setShowTable] = useState(false);
-  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
-  const [evalLoading, setEvalLoading] = useState(false);
   const chart = useChartTokens();
   const scoreStatus = getScoreStatus();
 
@@ -65,33 +65,35 @@ export default function AnalyticsPage() {
     .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
     .join("|");
 
-  useEffect(() => {
-    if (!isAuthorized || modules.length === 0) {
-      setEvalReports([]);
-      return;
-    }
-    const controller = new AbortController();
-    setEvalReports([]);
-    setEvalLoading(true);
-    const qs = new URLSearchParams({ action: "evaluate_all" });
-    if (activeCycleId) qs.set("cycle", activeCycleId);
-    if (activeDepartmentId) qs.set("department", activeDepartmentId);
-    fetch(`/api/portal?${qs.toString()}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (!controller.signal.aborted && json?.reports) setEvalReports(json.reports);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!controller.signal.aborted) setEvalLoading(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [isAuthorized, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, activeDepartmentId]);
+  const effectiveEvalDept =
+    member?.role === "department_admin" || member?.role === "coordinator"
+      ? member.department_id || ""
+      : activeDepartmentId || "";
+
+  const evalQuery = useQuery({
+    queryKey: [
+      "portal",
+      "evaluate_all",
+      {
+        cycle: activeCycleId || "",
+        department: effectiveEvalDept,
+        sig: moduleEvalSignature,
+        totalCommittedRecords,
+      },
+    ],
+    enabled: isAuthorized && modules.length > 0,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ action: "evaluate_all" });
+      if (activeCycleId) qs.set("cycle", activeCycleId);
+      if (effectiveEvalDept) qs.set("department", effectiveEvalDept);
+      return fetchPortalJson<{ reports?: ModuleEvaluationReport[] }>(
+        `/api/portal?${qs.toString()}`,
+        signal
+      );
+    },
+  });
+  const evalReports = evalQuery.data?.reports || [];
+  const evalLoading = evalQuery.isFetching && evalReports.length === 0;
 
   const showDeptTags =
     (member?.role === "super_admin" || member?.role === "developer" || member?.role === "dean") && !activeDepartmentId;

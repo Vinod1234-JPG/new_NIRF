@@ -40,12 +40,18 @@ export async function identity() {
     };
   }
 
-  const { data: membership, error: profileError } = await client
-    .from("nirf_memberships")
-    .select("*")
-    .eq("user_id", data.user.id)
-    .eq("is_active", true)
-    .single();
+  const [
+    { data: membership, error: profileError },
+    { data: assurance, error: assuranceError },
+  ] = await Promise.all([
+    client
+      .from("nirf_memberships")
+      .select("user_id,full_name,role,department_id,is_active")
+      .eq("user_id", data.user.id)
+      .eq("is_active", true)
+      .single(),
+    client.auth.mfa.getAuthenticatorAssuranceLevel(),
+  ]);
 
   if (profileError || !membership) {
     return {
@@ -58,8 +64,6 @@ export async function identity() {
     };
   }
 
-  const { data: assurance, error: assuranceError } =
-    await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if (
     membership.role !== "coordinator" &&
     assurance?.nextLevel === "aal2" &&

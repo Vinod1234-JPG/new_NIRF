@@ -218,6 +218,17 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     [isInstitutionalSidebar, filteredWorkbooks, departments, activeDepartmentId]
   );
 
+  const searchResults = useMemo(() => {
+    if (!searchFocused) return [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return categories
+      .filter((c) =>
+        `${c.module} ${c.name} ${c.description}`.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [categories, searchFocused, searchQuery]);
+
   if (isStandalonePortalPage) {
     return <>{children}</>;
   }
@@ -315,17 +326,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       visible: boolean;
     }>
   ).filter((g) => g.visible);
-
-  const searchResults =
-    searchQuery.trim().length > 0
-      ? categories
-          .filter((c) =>
-            `${c.module} ${c.name} ${c.description}`
-              .toLowerCase()
-              .includes(searchQuery.trim().toLowerCase())
-          )
-          .slice(0, 8)
-      : [];
 
   const getBreadcrumb = () => {
     if (pathname === "/") return "Portal Gateway";
@@ -448,6 +448,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                           <Link
                             key={`${group.key}::${item.code}`}
                             href={item.href}
+                            prefetch={false}
                             aria-current={isActive ? "page" : undefined}
                             onClick={() => setMobileDrawerOpen(false)}
                             className={`flex items-center justify-between gap-2 min-w-0 min-h-[40px] rounded-[var(--r-sm)] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
@@ -501,6 +502,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                       <Link
                         key={item.code}
                         href={item.href}
+                        prefetch={false}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => setMobileDrawerOpen(false)}
                         className={`flex items-center justify-between gap-2 min-w-0 min-h-[42px] rounded-[var(--r-sm)] px-3 py-2 text-xs font-semibold transition-colors ${
@@ -746,6 +748,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={cat.id}
                   href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
+                  prefetch={false}
                   onClick={() => setSearchFocused(false)}
                   className="flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--r-sm)] hover:bg-row-hover text-xs transition-colors"
                 >

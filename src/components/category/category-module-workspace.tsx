@@ -4,7 +4,9 @@ import React, { useMemo, useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePlatform } from "@/context/platform-context";
+import { fetchPortalJson } from "@/lib/query-client";
 import {
   canWrite,
   findEquivalentModuleInScope,
@@ -24,7 +26,6 @@ import {
   NirfSkeleton,
   useChartTokens,
 } from "@/components/ui/nirf-ui";
-import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import {
@@ -37,6 +38,15 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { formatDate, formatDateTime, formatDateValue } from "@/lib/format-date";
+
+const EMPTY_RECORDS: RecordData[] = [];
+const EMPTY_DISTRIBUTION: Array<{ label: string; records: number }> = [];
+const EMPTY_FORMULAS: Array<{ cell: string; normalizedExpression: string; status: string }> = [];
+
+const LiveFormulaPanel = dynamic(
+  () => import("@/components/ui/live-formula-panel").then((m) => m.LiveFormulaPanel),
+  { ssr: false, loading: () => <NirfSkeleton className="h-28 w-full rounded-[var(--r-md)]" /> }
+);
 
 const LazyBarChart = dynamic(
   () => import("@/components/ui/nirf-bar-chart").then((m) => m.NirfBarChart),
@@ -163,8 +173,7 @@ export function CategoryModuleWorkspace({
     router.replace(nextHref);
   }, [equivalentTargetModule, categories, router]);
 
-  const [records, setRecords] = useState<RecordData[]>([]);
-  const [totalRecords, setTotalRecords] = useState(0);
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(100);
   const [searchQuery, setSearchQuery] = useState("");
@@ -177,22 +186,12 @@ export function CategoryModuleWorkspace({
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
-  const [loadingRecords, setLoadingRecords] = useState(false);
-  const [recordsError, setRecordsError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{
     tone: "success" | "error";
     text: string;
   } | null>(null);
 
-  const [distribution, setDistribution] = useState<
-    Array<{ label: string; records: number }>
-  >([]);
   const [showDistTable, setShowDistTable] = useState(false);
-
-  const [sheetFormulas, setSheetFormulas] = useState<
-    Array<{ cell: string; normalizedExpression: string; status: string }>
-  >([]);
-  const [moduleEval, setModuleEval] = useState<ModuleEvaluationReport | null>(null);
   const [updateTemplateTarget, setUpdateTemplateTarget] =
     useState<TemplateUpdateTarget | null>(null);
 
@@ -238,10 +237,6 @@ export function CategoryModuleWorkspace({
   const archiveLockRef = React.useRef(false);
   const importLockRef = React.useRef(false);
   const dedupeLockRef = React.useRef(false);
-  const recordsSeqRef = React.useRef(0);
-  const metaSeqRef = React.useRef(0);
-  const recordsAbortRef = React.useRef<AbortController | null>(null);
-  const metaAbortRef = React.useRef<AbortController | null>(null);
 
   const activeCategoryFieldKeySig = activeCategory?.fields.map((f) => f.key).join(",") || "";
   const activeCategoryIdKey = activeCategory?.id || "";
@@ -308,142 +303,137 @@ export function CategoryModuleWorkspace({
   const activeCategoryFormulaCount = activeCategory?.formulaCount || 0;
   const activeCategoryView = activeCategory?.view || "";
   const groupFieldKey = groupField?.key || "";
+  const effectiveQueryDept =
+    member?.role === "department_admin" || member?.role === "coordinator"
+      ? member.department_id || ""
+      : activeDepartmentId || "";
 
-  const loadModuleMetaAndEval = useCallback(async () => {
-    if (!resolvedCategoryId) return;
-    metaAbortRef.current?.abort();
-    const controller = new AbortController();
-    metaAbortRef.current = controller;
-    const reqSeq = ++metaSeqRef.current;
+  const formulasQuery = useQuery({
+    queryKey: [
+      "portal",
+      "formulas",
+      { workbook: effectiveModuleCode, sheet: activeCategoryName },
+    ],
+    enabled: Boolean(resolvedCategoryId) && activeCategoryFormulaCount > 0,
+    staleTime: 10 * 60_000,
+    queryFn: ({ signal }) =>
+      fetchPortalJson<{
+        items?: Array<{ cell: string; normalizedExpression: string; status: string }>;
+      }>(
+        `/api/portal/formulas?workbook=${encodeURIComponent(
+          effectiveModuleCode
+        )}&sheet=${encodeURIComponent(activeCategoryName)}&limit=15`,
+        signal
+      ),
+  });
+  const sheetFormulas =
+    activeCategoryFormulaCount > 0
+      ? formulasQuery.data?.items || EMPTY_FORMULAS
+      : EMPTY_FORMULAS;
 
-    const formulasPromise =
-      activeCategoryFormulaCount > 0
-        ? fetch(
-            `/api/portal/formulas?workbook=${encodeURIComponent(effectiveModuleCode)}&sheet=${encodeURIComponent(
-              activeCategoryName
-            )}&limit=15`,
-            { signal: controller.signal }
-          )
-            .then((r) => (r.ok ? r.json() : null))
-            .then((fData) => {
-              if (!controller.signal.aborted && metaSeqRef.current === reqSeq && fData) {
-                setSheetFormulas(fData.items || []);
-              }
-            })
-            .catch(() => undefined)
-        : Promise.resolve().then(() => {
-            if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
-              setSheetFormulas([]);
-            }
-          });
+  const canFetchCategoryAnalytics =
+    Boolean(resolvedCategoryId) &&
+    sessionStatus === "authenticated" &&
+    userCanAccessRecords &&
+    activeCategoryView !== "guidance";
 
-    if (
-      sessionStatus !== "authenticated" ||
-      !userCanAccessRecords ||
-      activeCategoryView === "guidance"
-    ) {
-      await formulasPromise;
-      if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
-        setDistribution([]);
-      }
-      return;
-    }
+  const moduleEvalQuery = useQuery({
+    queryKey: [
+      "portal",
+      "module_eval",
+      {
+        module: effectiveModuleCode,
+        cycle: activeCycleId || "",
+        department: effectiveQueryDept,
+        sig: moduleMeta?.updatedAt || moduleMeta?.sha256 || "",
+      },
+    ],
+    enabled:
+      Boolean(effectiveModuleCode) &&
+      sessionStatus === "authenticated" &&
+      userCanAccessRecords,
+    queryFn: ({ signal }) => {
+      const eqs = new URLSearchParams({
+        action: "module_eval",
+        module: effectiveModuleCode,
+      });
+      if (activeCycleId) eqs.set("cycle", activeCycleId);
+      if (activeDepartmentId) eqs.set("department", activeDepartmentId);
+      return fetchPortalJson<{ report?: ModuleEvaluationReport | null }>(
+        `/api/portal?${eqs.toString()}`,
+        signal
+      );
+    },
+  });
+  const moduleEval = moduleEvalQuery.data?.report || null;
 
-    const dqs = groupFieldKey
-      ? new URLSearchParams({
-          action: "distribution",
+  const distributionQuery = useQuery({
+    queryKey: [
+      "portal",
+      "distribution",
+      {
+        category: resolvedCategoryId,
+        field: groupFieldKey,
+        cycle: activeCycleId || "",
+        department: effectiveQueryDept,
+        count: countsByCategory.get(resolvedCategoryId) ?? 0,
+      },
+    ],
+    enabled: canFetchCategoryAnalytics && Boolean(groupFieldKey),
+    staleTime: 2 * 60_000,
+    queryFn: async ({ signal }) => {
+      const dqs = new URLSearchParams({
+        action: "distribution",
+        category: resolvedCategoryId,
+        field: groupFieldKey,
+      });
+      if (activeCycleId) dqs.set("cycle", activeCycleId);
+      if (activeDepartmentId) dqs.set("department", activeDepartmentId);
+      const json = await fetchPortalJson<{
+        data?: Array<{ label: string; records: number | string }>;
+      }>(`/api/portal?${dqs.toString()}`, signal);
+      return (json.data || []).map((item) => ({
+        label: item.label,
+        records: Number(item.records),
+      }));
+    },
+  });
+  const distribution =
+    canFetchCategoryAnalytics && groupFieldKey
+      ? distributionQuery.data || EMPTY_DISTRIBUTION
+      : EMPTY_DISTRIBUTION;
+
+  const recordsQueryKey = useMemo(
+    () =>
+      [
+        "portal",
+        "records",
+        {
           category: resolvedCategoryId,
-          field: groupFieldKey,
-        })
-      : null;
-    if (dqs && activeCycleId) dqs.set("cycle", activeCycleId);
-    if (dqs && activeDepartmentId) dqs.set("department", activeDepartmentId);
+          page,
+          pageSize,
+          search: debouncedSearch,
+          archived: showArchived,
+          cycle: activeCycleId || "",
+          department: effectiveQueryDept,
+        },
+      ] as const,
+    [
+      resolvedCategoryId,
+      page,
+      pageSize,
+      debouncedSearch,
+      showArchived,
+      activeCycleId,
+      effectiveQueryDept,
+    ]
+  );
 
-    const eqs = new URLSearchParams({
-      action: "module_eval",
-      module: effectiveModuleCode,
-    });
-    if (activeCycleId) eqs.set("cycle", activeCycleId);
-    if (activeDepartmentId) eqs.set("department", activeDepartmentId);
-
-    try {
-      const [, distRes, evalRes] = await Promise.all([
-        formulasPromise,
-        dqs
-          ? fetch(`/api/portal?${dqs.toString()}`, {
-              cache: "no-store",
-              signal: controller.signal,
-            })
-          : Promise.resolve(null),
-        fetch(`/api/portal?${eqs.toString()}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        }),
-      ]);
-
-      if (controller.signal.aborted || metaSeqRef.current !== reqSeq) return;
-
-      if (evalRes.ok) {
-        const evalJson = await evalRes.json().catch(() => null);
-        if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
-          setModuleEval(evalJson?.report || null);
-        }
-      } else if (metaSeqRef.current === reqSeq) {
-        setModuleEval(null);
-      }
-
-      if (distRes && distRes.ok) {
-        const distJson = await distRes.json();
-        if (!controller.signal.aborted && metaSeqRef.current === reqSeq) {
-          setDistribution(
-            (distJson.data || []).map(
-              (item: { label: string; records: number }) => ({
-                label: item.label,
-                records: Number(item.records),
-              })
-            )
-          );
-        }
-      } else if (metaSeqRef.current === reqSeq) {
-        setDistribution([]);
-      }
-    } catch {
-      // Ignore aborts and transient eval/distribution lookup failures
-    }
-  }, [
-    resolvedCategoryId,
-    activeCategoryName,
-    activeCategoryFormulaCount,
-    activeCategoryView,
-    effectiveModuleCode,
-    sessionStatus,
-    userCanAccessRecords,
-    activeCycleId,
-    activeDepartmentId,
-    groupFieldKey,
-  ]);
-
-  const loadCategoryRecords = useCallback(async () => {
-    if (!resolvedCategoryId) return;
-    recordsAbortRef.current?.abort();
-    const controller = new AbortController();
-    recordsAbortRef.current = controller;
-    const reqSeq = ++recordsSeqRef.current;
-
-    if (
-      sessionStatus !== "authenticated" ||
-      !userCanAccessRecords ||
-      activeCategoryView === "guidance"
-    ) {
-      setRecords([]);
-      setTotalRecords(0);
-      setLoadingRecords(false);
-      return;
-    }
-
-    setLoadingRecords(true);
-    setRecordsError(null);
-    try {
+  const recordsQuery = useQuery({
+    queryKey: recordsQueryKey,
+    enabled: canFetchCategoryAnalytics,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
       const qs = new URLSearchParams({
         action: "records",
         category: resolvedCategoryId,
@@ -454,75 +444,42 @@ export function CategoryModuleWorkspace({
       });
       if (activeCycleId) qs.set("cycle", activeCycleId);
       if (activeDepartmentId) qs.set("department", activeDepartmentId);
+      return fetchPortalJson<{ data: RecordData[]; total: number }>(
+        `/api/portal?${qs.toString()}`,
+        signal
+      );
+    },
+  });
 
-      const recRes = await fetch(`/api/portal?${qs.toString()}`, {
-        cache: "no-store",
-        signal: controller.signal,
-      });
-      const recJson = await recRes.json();
-      if (controller.signal.aborted || recordsSeqRef.current !== reqSeq) return;
-      if (!recRes.ok) {
-        throw new Error(recJson.error || "Unable to fetch records.");
-      }
-      const nextRows = recJson.data || [];
-      setRecords(nextRows);
-      setTotalRecords(recJson.total || 0);
-      setRenderLimit(80);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      if (!controller.signal.aborted && recordsSeqRef.current === reqSeq) {
-        setRecordsError(
-          err instanceof Error ? err.message : "Failed to load category records."
-        );
-      }
-    } finally {
-      if (!controller.signal.aborted && recordsSeqRef.current === reqSeq) {
-        setLoadingRecords(false);
-      }
-    }
-  }, [
-    resolvedCategoryId,
-    activeCategoryView,
-    sessionStatus,
-    userCanAccessRecords,
-    page,
-    pageSize,
-    debouncedSearch,
-    showArchived,
-    activeCycleId,
-    activeDepartmentId,
-  ]);
+  const records = canFetchCategoryAnalytics
+    ? recordsQuery.data?.data ?? EMPTY_RECORDS
+    : EMPTY_RECORDS;
+  const totalRecords = canFetchCategoryAnalytics
+    ? recordsQuery.data?.total ?? 0
+    : 0;
+  const loadingRecords = canFetchCategoryAnalytics && recordsQuery.isPending;
+  const recordsError =
+    canFetchCategoryAnalytics && recordsQuery.error instanceof Error
+      ? recordsQuery.error.message
+      : null;
 
   const loadCategoryData = useCallback(async () => {
-    await Promise.all([loadModuleMetaAndEval(), loadCategoryRecords()]);
-  }, [loadModuleMetaAndEval, loadCategoryRecords]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["portal", "records"] }),
+      queryClient.invalidateQueries({ queryKey: ["portal", "module_eval"] }),
+      queryClient.invalidateQueries({ queryKey: ["portal", "distribution"] }),
+      queryClient.invalidateQueries({ queryKey: ["portal", "evaluate_all"] }),
+    ]);
+  }, [queryClient]);
 
   useEffect(() => {
     setFormCycleId((prev) => activeCycleId || prev || cycles[0]?.id || "");
   }, [activeCycleId, cycles]);
 
   useEffect(() => {
-    setRecords([]);
-    setTotalRecords(0);
-    setModuleEval(null);
-    setDistribution([]);
     setPage(0);
     setRenderLimit(80);
   }, [activeCycleId, activeDepartmentId]);
-
-  useEffect(() => {
-    void loadModuleMetaAndEval();
-    return () => {
-      metaAbortRef.current?.abort();
-    };
-  }, [loadModuleMetaAndEval]);
-
-  useEffect(() => {
-    void loadCategoryRecords();
-    return () => {
-      recordsAbortRef.current?.abort();
-    };
-  }, [loadCategoryRecords]);
 
   const visibleRecords = useMemo(
     () => records.slice(0, renderLimit),
@@ -598,8 +555,7 @@ export function CategoryModuleWorkspace({
         tone: "success",
         text: "Record validated and committed to Supabase. Dashboards updated.",
       });
-      await loadCategoryData();
-      await refreshWorkspace();
+      await Promise.all([loadCategoryData(), refreshWorkspace()]);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Failed to save record."
@@ -656,25 +612,39 @@ export function CategoryModuleWorkspace({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "The change could not be saved.");
       const saved = (Array.isArray(json.data) ? json.data[0] : json.data) as Partial<RecordData> | undefined;
-      setRecords((prev) =>
-        prev.map((r) =>
-          r.id === rec.id
+      queryClient.setQueryData<{ data: RecordData[]; total: number }>(
+        recordsQueryKey,
+        (prev) =>
+          prev
             ? {
-                ...r,
-                values: (saved?.values as RecordData["values"]) || parsed.data,
-                revision: typeof saved?.revision === "number" ? saved.revision : r.revision + 1,
-                updated_at: saved?.updated_at || new Date().toISOString(),
+                ...prev,
+                data: prev.data.map((r) =>
+                  r.id === rec.id
+                    ? {
+                        ...r,
+                        values: (saved?.values as RecordData["values"]) || parsed.data,
+                        revision:
+                          typeof saved?.revision === "number"
+                            ? saved.revision
+                            : r.revision + 1,
+                        updated_at: saved?.updated_at || new Date().toISOString(),
+                      }
+                    : r
+                ),
               }
-            : r
-        )
+            : prev
       );
       setCellEdit(null);
       setActionBanner({ tone: "success", text: "Saved. Every dashboard and export now shows the new value." });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["portal", "module_eval"] }),
+        queryClient.invalidateQueries({ queryKey: ["portal", "distribution"] }),
+        queryClient.invalidateQueries({ queryKey: ["portal", "evaluate_all"] }),
+      ]);
       void refreshWorkspace();
-      void loadModuleMetaAndEval();
     } catch (err) {
       setActionBanner({ tone: "error", text: err instanceof Error ? err.message : "The change could not be saved." });
-      await loadCategoryRecords();
+      void queryClient.invalidateQueries({ queryKey: recordsQueryKey });
       setCellEdit(null);
     } finally {
       cellLockRef.current = false;
@@ -719,8 +689,7 @@ export function CategoryModuleWorkspace({
         tone: "success",
         text: showArchived ? "Record restored." : "Record archived and audited.",
       });
-      await loadCategoryData();
-      await refreshWorkspace();
+      await Promise.all([loadCategoryData(), refreshWorkspace()]);
     } finally {
       archiveLockRef.current = false;
     }
@@ -938,8 +907,7 @@ export function CategoryModuleWorkspace({
             ? `Removed ${json.removed} duplicate row(s) from ${activeCategory.name}.`
             : `No duplicate rows remained in ${activeCategory.name}.`,
       });
-      await loadCategoryData();
-      await refreshWorkspace();
+      await Promise.all([loadCategoryData(), refreshWorkspace()]);
     } catch (err) {
       setActionBanner({
         tone: "error",

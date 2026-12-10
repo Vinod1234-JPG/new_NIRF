@@ -10,7 +10,9 @@ import React, {
   useRef,
 } from "react";
 import { usePathname } from "next/navigation";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
+import { getPortalQueryClient } from "@/lib/query-client";
 import {
   Membership,
   Role,
@@ -157,13 +159,29 @@ function readStoredDeptId(): string {
   }
 }
 
+function isClientSupabaseConfigured(): boolean {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+  if (!url || !anon) return false;
+  if (
+    url.includes("mock-local.supabase.co") ||
+    url.includes("your-project.supabase.co") ||
+    anon.includes("mock-") ||
+    anon.includes("your-anon-key")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function PlatformProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const queryClient = useMemo(() => getPortalQueryClient(), []);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
-  const [backendConfigured, setBackendConfigured] = useState(false);
+  const [backendConfigured, setBackendConfigured] = useState(isClientSupabaseConfigured);
   const [authError, setAuthError] = useState<string | null>(null);
   const [member, setMember] = useState<Membership | null>(null);
   const [email, setEmail] = useState<string | null>(null);
@@ -192,6 +210,8 @@ export function PlatformProvider({
   const pathname = usePathname();
   const initializedRef = useRef(false);
   const lastAuthMemberRef = useRef<Membership | null>(null);
+  const inFlightWorkspaceRef = useRef<Promise<void> | null>(null);
+  const lastWorkspaceDigestRef = useRef<string>("");
   const lastFetchedScopeRef = useRef<{ cycleId: string; deptId: string }>({
     cycleId: "",
     deptId: "",
@@ -282,17 +302,22 @@ export function PlatformProvider({
   }, []);
 
   const refreshWorkspace = useCallback(async (opts?: { silent?: boolean }) => {
+    if (inFlightWorkspaceRef.current && opts?.silent) {
+      return inFlightWorkspaceRef.current;
+    }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setIsOnline(false);
       setNetworkError("You are currently offline. Reconnect to the internet and retry.");
       return;
     }
-    if (!opts?.silent) {
-      setIsLoadingData(true);
-    }
-    setDataError(null);
-    setNetworkError(null);
-    try {
+    let workPromise: Promise<void> | null = null;
+    workPromise = (async () => {
+      if (!opts?.silent) {
+        setIsLoadingData(true);
+      }
+      setDataError(null);
+      setNetworkError(null);
+      try {
       const rawStoredCycle = readRawStoredCycle();
       const isExplicitAll = rawStoredCycle === ALL_CYCLES_SENTINEL;
       const currentCycleChoice =
@@ -414,6 +439,12 @@ export function PlatformProvider({
         }));
       }
 
+      const nextDigest = `${resolvedCycle}:${resolvedDept}:${(data.modules || []).length}:${(data.overview || []).length}:${(data.overview || []).reduce((s: number, o: { records?: number }) => s + Number(o.records || 0), 0)}`;
+      if (!opts?.silent || (lastWorkspaceDigestRef.current && lastWorkspaceDigestRef.current !== nextDigest)) {
+        void queryClient.invalidateQueries({ queryKey: ["portal"] });
+      }
+      lastWorkspaceDigestRef.current = nextDigest;
+
       initializedRef.current = true;
       setNetworkError(null);
     } catch {
@@ -429,8 +460,14 @@ export function PlatformProvider({
       if (!opts?.silent) {
         setIsLoadingData(false);
       }
+      if (inFlightWorkspaceRef.current === workPromise) {
+        inFlightWorkspaceRef.current = null;
+      }
     }
-  }, [applyPaletteToDom, setActiveCycleId, setActiveDepartmentId]);
+    })();
+    inFlightWorkspaceRef.current = workPromise;
+    return workPromise;
+  }, [applyPaletteToDom, queryClient, setActiveCycleId, setActiveDepartmentId]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -496,7 +533,7 @@ export function PlatformProvider({
       if (document.visibilityState !== "visible") return;
       if (!initializedRef.current || !lastAuthMemberRef.current) return;
       const now = Date.now();
-      if (now - lastSyncAt < 3000) return;
+      if (now - lastSyncAt < 30_000) return;
       lastSyncAt = now;
       void refreshWorkspace({ silent: true });
     };
@@ -510,6 +547,8 @@ export function PlatformProvider({
         if (event === "SIGNED_OUT") {
           initializedRef.current = false;
           lastAuthMemberRef.current = null;
+          lastWorkspaceDigestRef.current = "";
+          queryClient.clear();
           setMember(null);
           setSessionStatus("unauthenticated");
           return;
@@ -520,6 +559,7 @@ export function PlatformProvider({
           lastAuthMemberRef.current &&
           lastAuthMemberRef.current.user_id !== session.user.id
         ) {
+          queryClient.clear();
           void refreshWorkspace();
         }
       });
@@ -533,7 +573,7 @@ export function PlatformProvider({
       document.removeEventListener("visibilitychange", triggerSilentRefresh);
       authUnsub?.();
     };
-  }, [pathname, refreshWorkspace]);
+  }, [pathname, queryClient, refreshWorkspace]);
 
   // Lightweight scoped refresh when filters change (1 combined request with AbortController)
   useEffect(() => {
@@ -600,10 +640,12 @@ export function PlatformProvider({
     }
     initializedRef.current = false;
     lastAuthMemberRef.current = null;
+    lastWorkspaceDigestRef.current = "";
+    queryClient.clear();
     setMember(null);
     setSessionStatus("unauthenticated");
     window.location.assign("/auth/login");
-  }, []);
+  }, [queryClient]);
 
   // Calculations stay genuinely unavailable until verified component scores are computed
   const getScoreStatus = useCallback((): WeightedScoreResult => {
@@ -772,9 +814,11 @@ export function PlatformProvider({
   );
 
   return (
-    <PlatformContext.Provider value={contextValue}>
-      {children}
-    </PlatformContext.Provider>
+    <QueryClientProvider client={queryClient}>
+      <PlatformContext.Provider value={contextValue}>
+        {children}
+      </PlatformContext.Provider>
+    </QueryClientProvider>
   );
 }
 

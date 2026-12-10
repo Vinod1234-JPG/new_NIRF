@@ -5,6 +5,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { identity } from "@/features/portal/server";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "bom1";
 
 interface FormulaEntry {
   workbook: string;
@@ -149,7 +150,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          "Cache-Control": "public, max-age=60, s-maxage=3600, stale-while-revalidate=86400",
+          "Cache-Control": "private, max-age=300, stale-while-revalidate=3600",
         },
       }
     );

@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useQuery } from "@tanstack/react-query";
 import { usePlatform } from "@/context/platform-context";
+import { fetchPortalJson } from "@/lib/query-client";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
@@ -88,40 +90,35 @@ export function DepartmentAdminHub() {
   } | null>(null);
   const [updateTemplateTarget, setUpdateTemplateTarget] =
     useState<TemplateUpdateTarget | null>(null);
-  const [evalReports, setEvalReports] = useState<ModuleEvaluationReport[]>([]);
-  const [evalLoading, setEvalLoading] = useState(false);
 
   const moduleEvalSignature = modules
     .map((m) => `${m.code}:${m.updatedAt || m.sha256 || ""}`)
     .join("|");
 
-  useEffect(() => {
-    if (!isAuthorizedHod || modules.length === 0) {
-      setEvalReports([]);
-      return;
-    }
-    const controller = new AbortController();
-    setEvalReports([]);
-    setEvalLoading(true);
-    const qs = new URLSearchParams({ action: "evaluate_all" });
-    if (activeCycleId) qs.set("cycle", activeCycleId);
-    if (member?.department_id) qs.set("department", member.department_id);
-    fetch(`/api/portal?${qs.toString()}`, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (!controller.signal.aborted && json?.reports) setEvalReports(json.reports);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!controller.signal.aborted) setEvalLoading(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [isAuthorizedHod, moduleEvalSignature, totalCommittedRecords, modules.length, activeCycleId, member?.department_id]);
+  const evalQuery = useQuery({
+    queryKey: [
+      "portal",
+      "evaluate_all",
+      {
+        cycle: activeCycleId || "",
+        department: member?.department_id || "",
+        sig: moduleEvalSignature,
+        totalCommittedRecords,
+      },
+    ],
+    enabled: isAuthorizedHod && modules.length > 0,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ action: "evaluate_all" });
+      if (activeCycleId) qs.set("cycle", activeCycleId);
+      if (member?.department_id) qs.set("department", member.department_id);
+      return fetchPortalJson<{ reports?: ModuleEvaluationReport[] }>(
+        `/api/portal?${qs.toString()}`,
+        signal
+      );
+    },
+  });
+  const evalReports = evalQuery.data?.reports || [];
+  const evalLoading = evalQuery.isFetching && evalReports.length === 0;
 
   const handleInviteCoordinator = async (e: React.FormEvent) => {
     e.preventDefault();

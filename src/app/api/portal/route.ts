@@ -28,6 +28,7 @@ import type { Membership, PortalModule, Category } from "@/features/portal/model
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+export const preferredRegion = "bom1";
 const uuid = z.string().uuid();
 const fail = (message: string, status = 400) =>
   NextResponse.json({ error: message }, { status });
@@ -303,7 +304,11 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
   }
   const adminClient = getAdminSupabaseClient();
   if (adminClient) {
-    let query = adminClient.from("nirf_memberships").select("*").order("full_name");
+    let query = adminClient
+      .from("nirf_memberships")
+      .select("user_id,full_name,role,department_id,is_active")
+      .neq("role", "developer")
+      .order("full_name");
     if (membership.role === "department_admin") {
       if (!membership.department_id) return { data: [], error: false };
       query = query.eq("department_id", membership.department_id);
@@ -311,15 +316,22 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
     const result = await query;
     return result.error
       ? { data: [], error: true }
-      : { data: result.data || [], error: false };
+      : {
+          data: (result.data || []).filter((m) => m.role !== "developer"),
+          error: false,
+        };
   }
   const result = await client
     .from("nirf_memberships")
-    .select("*")
+    .select("user_id,full_name,role,department_id,is_active")
+    .neq("role", "developer")
     .order("full_name");
   return result.error
     ? { data: [], error: true }
-    : { data: result.data || [], error: false };
+    : {
+        data: (result.data || []).filter((m) => m.role !== "developer"),
+        error: false,
+      };
 }
 
 export async function GET(request: Request) {
@@ -380,7 +392,7 @@ export async function GET(request: Request) {
             client.from("nirf_cycles").select("id,name,year").order("year", { ascending: false })
           ),
           timed("branding", loadBrandingConfigRows(client, 10)),
-          timed("modules", loadCustomModulesSnapshot(client, { maxAgeMs: 0 })),
+          timed("modules", loadCustomModulesSnapshot(client, { maxAgeMs: 5_000 })),
           timed("assignments", client.from("nirf_assignments").select("user_id,category_id")),
           timed(
             "members",

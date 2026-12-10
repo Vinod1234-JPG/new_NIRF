@@ -6,6 +6,7 @@ import { ProvisioningService } from "@/features/authentication/provisioning-serv
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "bom1";
 
 const inviteSchema = z.object({
   action: z.literal("invite").optional(),
@@ -84,7 +85,16 @@ export async function POST(request: Request) {
   }
 
   const rawBody = await request.json().catch(() => null);
-  const origin = new URL(request.url).origin;
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+  const requestOrigin = forwardedHost
+    ? `${forwardedProto}://${forwardedHost}`
+    : new URL(request.url).origin;
+  const configuredAppUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+  const origin =
+    requestOrigin.includes("localhost") && configuredAppUrl && !configuredAppUrl.includes("localhost")
+      ? configuredAppUrl
+      : requestOrigin;
 
   const admin = createSupabaseAdmin(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },

@@ -283,9 +283,10 @@ describe("Senior QA End-to-End Portal & Coordinator Verification", () => {
       "src/components/category/category-module-workspace.tsx"
     );
     const source = fs.readFileSync(wsPath, "utf8");
-    // Ensure cycles change only adjusts formCycleId and never resets records/totalRecords
+    // Ensure cycles change only adjusts formCycleId and never resets records or pagination
     expect(source).toContain("lastAppliedQueryCatRef");
-    expect(source).toMatch(/useEffect\(\(\)\s*=>\s*\{\s*setRecords\(\[\]\);\s*setTotalRecords\(0\);[\s\S]*?\},\s*\[activeCycleId,\s*activeDepartmentId\]\)/);
+    expect(source).toMatch(/useEffect\(\(\)\s*=>\s*\{\s*setPage\(0\);\s*setRenderLimit\(80\);\s*\},\s*\[activeCycleId,\s*activeDepartmentId\]\)/);
+    expect(source).toContain("recordsQueryKey");
   });
 
   it("matches equivalent module when Super Admin or Dean switches departments while viewing a workbook", () => {

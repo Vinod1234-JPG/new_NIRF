@@ -44,6 +44,37 @@ function fmt(ts: string | null) {
   return ts ? formatDateTime(ts) : "Never";
 }
 
+function generateStrongPassword(length = 14): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%&*";
+  const all = upper + lower + digits + symbols;
+  const pick = (chars: string, byte: number) => chars[byte % chars.length];
+  const bytes = new Uint8Array(length);
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const required = [
+    pick(upper, bytes[0]),
+    pick(lower, bytes[1]),
+    pick(digits, bytes[2]),
+    pick(symbols, bytes[3]),
+  ];
+  const rest: string[] = [];
+  for (let i = 4; i < length; i++) {
+    rest.push(pick(all, bytes[i]));
+  }
+  const combined = [...required, ...rest];
+  for (let i = combined.length - 1; i > 0; i--) {
+    const j = bytes[i] % (i + 1);
+    [combined[i], combined[j]] = [combined[j], combined[i]];
+  }
+  return combined.join("");
+}
+
 export function AllUsersPanel() {
   const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +86,14 @@ export function AllUsersPanel() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [recoveryLink, setRecoveryLink] = useState<string | null>(null);
+  const [issuedCredential, setIssuedCredential] = useState<{
+    fullName: string;
+    email: string;
+    password: string;
+    roleLabel: string;
+    loginPath: string;
+  } | null>(null);
+  const [copiedState, setCopiedState] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -100,10 +139,19 @@ export function AllUsersPanel() {
       );
   }, [users, roleFilter, query]);
 
+  const copyText = async (label: string, text: string) => {
+    await navigator.clipboard?.writeText(text);
+    setCopiedState(label);
+    window.setTimeout(() => {
+      setCopiedState((prev) => (prev === label ? null : prev));
+    }, 2000);
+  };
+
   const resetAccess = async (u: DirectoryUser, password?: string) => {
     setBusy(true);
     setNotice(null);
     setRecoveryLink(null);
+    setIssuedCredential(null);
     try {
       const res = await fetch("/api/portal/invite", {
         method: "POST",
@@ -113,9 +161,17 @@ export function AllUsersPanel() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Reset failed.");
       if (json.mode === "password_updated") {
+        const loginPath = LOGIN_PATH[u.role] || "/auth/login";
+        setIssuedCredential({
+          fullName: u.full_name || json.email,
+          email: json.email,
+          password: password || "",
+          roleLabel: ROLE_LABEL[u.role] || u.role,
+          loginPath,
+        });
         setNotice({
           tone: "success",
-          text: `New password set for ${json.email}. Share it with the user privately; it is not stored anywhere readable.`,
+          text: `New password set for ${json.email}. Copy and share these credentials privately below (passwords remain hashed in Supabase).`,
         });
         setPwTarget(null);
         setNewPw("");
@@ -186,15 +242,43 @@ export function AllUsersPanel() {
           }`}
         >
           {notice.text}
+          {issuedCredential && (
+            <div className="mt-2.5 p-3 rounded-[var(--r-sm)] border border-border bg-panel space-y-1.5 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-sans font-bold text-xs text-text-primary">
+                  {issuedCredential.fullName} ({issuedCredential.roleLabel})
+                </span>
+                <button
+                  type="button"
+                  className="nirf-btn nirf-btn-primary min-h-[28px] px-2.5 text-xs font-sans"
+                  onClick={() => {
+                    const origin = typeof window !== "undefined" ? window.location.origin : "";
+                    const formatted = [
+                      `Role: ${issuedCredential.roleLabel}`,
+                      `Login URL: ${origin}${issuedCredential.loginPath}`,
+                      `Email: ${issuedCredential.email}`,
+                      `Password: ${issuedCredential.password}`,
+                    ].join("\n");
+                    void copyText("issued", formatted);
+                  }}
+                >
+                  {copiedState === "issued" ? "Copied!" : "Copy Credentials"}
+                </button>
+              </div>
+              <div>Login Page: {issuedCredential.loginPath}</div>
+              <div>Email: {issuedCredential.email}</div>
+              <div>Password: {issuedCredential.password}</div>
+            </div>
+          )}
           {recoveryLink && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <code className="break-all font-mono text-[11px]">{recoveryLink}</code>
               <button
                 type="button"
                 className="nirf-btn nirf-btn-secondary min-h-[30px] px-2 text-xs"
-                onClick={() => void navigator.clipboard?.writeText(recoveryLink)}
+                onClick={() => void copyText("recovery", recoveryLink)}
               >
-                Copy link
+                {copiedState === "recovery" ? "Copied!" : "Copy link"}
               </button>
             </div>
           )}
@@ -306,17 +390,37 @@ export function AllUsersPanel() {
               {pwTarget.full_name} · <span className="font-mono">{pwTarget.email}</span> ·{" "}
               {ROLE_LABEL[pwTarget.role]}. The old password stops working immediately.
             </p>
-            <input
-              type="text"
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={128}
-              required
-              value={newPw}
-              onChange={(e) => setNewPw(e.target.value)}
-              placeholder="At least 8 characters"
-              className="nirf-input w-full"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={128}
+                required
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+                placeholder="At least 8 characters"
+                className="nirf-input flex-1 min-w-[200px] font-mono"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs shrink-0"
+                onClick={() => setNewPw(generateStrongPassword(14))}
+              >
+                Generate Strong
+              </button>
+              {newPw.trim().length >= 8 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="nirf-btn nirf-btn-secondary min-h-[38px] px-3 text-xs shrink-0"
+                  onClick={() => void copyText("modal-pw", newPw.trim())}
+                >
+                  {copiedState === "modal-pw" ? "Copied!" : "Copy"}
+                </button>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"

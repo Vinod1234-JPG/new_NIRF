@@ -1,3 +1,4 @@
+import path from "path";
 import type { NextConfig } from "next";
 
 const SECURITY_HEADERS = [
@@ -43,8 +44,15 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
   },
   experimental: {
-    optimizePackageImports: ["lucide-react", "recharts", "zod"],
+    optimizePackageImports: [
+      "lucide-react",
+      "recharts",
+      "zod",
+      "@tanstack/react-query",
+      "@tanstack/react-table",
+    ],
   },
+  outputFileTracingRoot: path.join(__dirname),
   outputFileTracingIncludes: {
     "/api/portal/workbook": ["./src/templates/excels/**/*"],
   },
