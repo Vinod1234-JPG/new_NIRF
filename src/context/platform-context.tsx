@@ -117,7 +117,7 @@ interface PlatformContextType {
   categoryById: (id: string) => Category | undefined;
   branding: PlatformBranding;
   setPreviewPalette: (palette: ThemePalette) => void;
-  refreshWorkspace: () => Promise<void>;
+  refreshWorkspace: (opts?: { silent?: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
   getScoreStatus: () => WeightedScoreResult;
   totalCommittedRecords: number;

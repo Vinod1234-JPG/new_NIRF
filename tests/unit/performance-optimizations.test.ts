@@ -155,4 +155,15 @@ describe("Performance optimization invariants", () => {
     expect(devPanel).toContain("Generate Strong");
     expect(devPanel).toContain("Copy Credentials");
   });
+
+  it("keeps workbook table mounted during background syncs and offers Confirm to All Dashboards after inline edits", () => {
+    const wsPath = path.join(
+      process.cwd(),
+      "src/components/category/category-module-workspace.tsx"
+    );
+    const source = fs.readFileSync(wsPath, "utf8");
+    expect(source).toContain("isLoadingData && modules.length === 0");
+    expect(source).toContain("Confirm to All Dashboards");
+    expect(source).toContain("pendingDashboardSync");
+  });
 });

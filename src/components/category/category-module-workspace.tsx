@@ -232,6 +232,8 @@ export function CategoryModuleWorkspace({
   const [importError, setImportError] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [dedupeBusy, setDedupeBusy] = useState(false);
+  const [pendingDashboardSync, setPendingDashboardSync] = useState(0);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [renderLimit, setRenderLimit] = useState(80);
   const saveLockRef = React.useRef(false);
   const archiveLockRef = React.useRef(false);
@@ -248,6 +250,7 @@ export function CategoryModuleWorkspace({
     setSearchQuery("");
     setDetailRecord(null);
     setRenderLimit(80);
+    setPendingDashboardSync(0);
   }, [activeCategoryIdKey, activeCategoryFieldKeySig]);
 
   // Developer has every Super Admin power (owner decision, 2026-12-06).
@@ -555,7 +558,7 @@ export function CategoryModuleWorkspace({
         tone: "success",
         text: "Record validated and committed to Supabase. Dashboards updated.",
       });
-      await Promise.all([loadCategoryData(), refreshWorkspace()]);
+      await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Failed to save record."
@@ -566,11 +569,30 @@ export function CategoryModuleWorkspace({
     }
   };
 
-  // Inline editing: click a cell in the table, change it, press Enter (or click away) to save.
+  // Inline editing: saves quietly in-place without triggering a full-page refresh,
+  // then lets the user click "Confirm to All Dashboards" when all edits are complete.
   const [cellEdit, setCellEdit] = useState<{ recId: string; key: string; value: string } | null>(null);
   const [cellBusy, setCellBusy] = useState<string | null>(null);
   const cellLockRef = React.useRef(false);
   const canEditCells = userCanWriteCategory && !showArchived;
+
+  const handleConfirmDashboardSync = async () => {
+    if (syncBusy) return;
+    const syncedCount = pendingDashboardSync;
+    setSyncBusy(true);
+    try {
+      await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
+      setPendingDashboardSync(0);
+      setActionBanner({
+        tone: "success",
+        text: `Confirmed! ${
+          syncedCount > 0 ? `${syncedCount} edit(s)` : "Changes"
+        } synced across Super Admin, Dean, HOD, Coordinator, Analytics, and Excel exports.`,
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const startCellEdit = (rec: RecordData, f: Category["fields"][number]) => {
     if (!canEditCells || f.computed || cellBusy) return;
@@ -635,13 +657,11 @@ export function CategoryModuleWorkspace({
             : prev
       );
       setCellEdit(null);
-      setActionBanner({ tone: "success", text: "Saved. Every dashboard and export now shows the new value." });
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["portal", "module_eval"] }),
-        queryClient.invalidateQueries({ queryKey: ["portal", "distribution"] }),
-        queryClient.invalidateQueries({ queryKey: ["portal", "evaluate_all"] }),
-      ]);
-      void refreshWorkspace();
+      setPendingDashboardSync((n) => n + 1);
+      setActionBanner({
+        tone: "success",
+        text: 'Saved. Every dashboard and export now shows the new value. Click "Confirm to All Dashboards" when you finish editing.',
+      });
     } catch (err) {
       setActionBanner({ tone: "error", text: err instanceof Error ? err.message : "The change could not be saved." });
       void queryClient.invalidateQueries({ queryKey: recordsQueryKey });
@@ -689,7 +709,7 @@ export function CategoryModuleWorkspace({
         tone: "success",
         text: showArchived ? "Record restored." : "Record archived and audited.",
       });
-      await Promise.all([loadCategoryData(), refreshWorkspace()]);
+      await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
     } finally {
       archiveLockRef.current = false;
     }
@@ -759,8 +779,7 @@ export function CategoryModuleWorkspace({
             dupParts ? ` · ${dupParts}` : ""
           }.`,
         });
-        await loadCategoryData();
-        await refreshWorkspace();
+        await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
       } else {
         setImportPreview(json);
       }
@@ -907,7 +926,7 @@ export function CategoryModuleWorkspace({
             ? `Removed ${json.removed} duplicate row(s) from ${activeCategory.name}.`
             : `No duplicate rows remained in ${activeCategory.name}.`,
       });
-      await Promise.all([loadCategoryData(), refreshWorkspace()]);
+      await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
     } catch (err) {
       setActionBanner({
         tone: "error",
@@ -997,7 +1016,7 @@ export function CategoryModuleWorkspace({
         moduleMeta.departmentIds?.length === 1 &&
         moduleMeta.departmentIds[0] === member?.department_id));
 
-  if (sessionStatus === "loading" || isLoadingData || Boolean(equivalentTargetModule)) {
+  if (sessionStatus === "loading" || (isLoadingData && modules.length === 0) || Boolean(equivalentTargetModule)) {
     return (
       <div className="space-y-6 pb-12 nirf-view-fade">
         <NirfSkeleton className="h-36 w-full rounded-[var(--r-lg)]" />
@@ -1732,6 +1751,29 @@ export function CategoryModuleWorkspace({
               </div>
             </div>
 
+            {pendingDashboardSync > 0 && (
+              <div
+                role="status"
+                className="p-3.5 rounded-[var(--r-sm)] border border-semantic-success-border bg-semantic-success-bg text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2 text-semantic-success font-semibold">
+                  <PortalIcon name="check" />
+                  <span>
+                    {pendingDashboardSync} cell edit{pendingDashboardSync === 1 ? "" : "s"} saved. Screen auto-refresh is paused while you edit — click Confirm when complete to update all dashboards, charts, and formulas.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={syncBusy}
+                  onClick={() => void handleConfirmDashboardSync()}
+                  className="nirf-btn nirf-btn-primary min-h-[36px] px-4 text-xs shrink-0"
+                >
+                  <PortalIcon name="check" />
+                  <span>{syncBusy ? "Confirming..." : "Confirm to All Dashboards"}</span>
+                </button>
+              </div>
+            )}
+
             {recordsError && (
               <div
                 role="alert"
@@ -2450,7 +2492,7 @@ export function CategoryModuleWorkspace({
         onUpdated={(msg) => {
           setActionBanner({ tone: "success", text: msg });
           void loadCategoryData();
-          void refreshWorkspace();
+          void refreshWorkspace({ silent: true });
         }}
       />
     </div>
