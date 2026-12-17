@@ -180,10 +180,10 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName: invName.trim(),
+          name: invName.trim(),
           email: invEmail.trim(),
           role: "faculty",
-          departmentId: member?.department_id,
+          department: member?.department_id || "",
           password: invPassword.trim() || undefined,
         }),
       });
@@ -199,7 +199,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
         fullName: invName.trim(),
         email: data.email || invEmail.trim().toLowerCase(),
         password: invPassword.trim() || undefined,
-        activationLink: data.actionLink || undefined,
+        activationLink: data.activationLink || data.actionLink || undefined,
         loginPath: `${origin}${loginPath}`,
         message:
           data.message ||
@@ -325,7 +325,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       setResetResult({
         password: resetPassword.trim() || undefined,
-        actionLink: data.actionLink || undefined,
+        actionLink: data.activationLink || data.actionLink || undefined,
         loginUrl: `${origin}/faculty/login`,
         message: data.message || "Faculty credentials updated.",
       });

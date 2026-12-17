@@ -186,6 +186,17 @@ describe("Sixth Role (Faculty) — RBAC, Provisioning, Sheet Unlocking & SQL Mig
     expect(lockedAll.modules).toEqual([]);
   });
 
+  it("sends valid inviteSchema keys (name, department) from FacultyManagementPanel", () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/staff/faculty-management-panel.tsx"),
+      "utf8"
+    );
+    expect(src).toContain("name: invName.trim()");
+    expect(src).toContain("department: member?.department_id");
+    expect(src).toContain("data.activationLink");
+    expect(src).not.toContain("departmentId: member?.department_id");
+  });
+
   it("includes additive non-destructive SQL migration 20261217000010_faculty_role.sql", () => {
     const migPath = path.resolve(
       process.cwd(),
