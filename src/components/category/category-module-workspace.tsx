@@ -38,10 +38,23 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { formatDate, formatDateTime, formatDateValue } from "@/lib/format-date";
+import {
+  canRaiseQueryRole,
+  queryStatusMeta,
+  reviewerRoleLabel,
+  type PortalQuery,
+} from "@/features/queries/types";
+import { usePortalQueries } from "@/features/queries/use-portal-queries";
+import type { RaiseQueryTarget } from "@/components/queries/raise-query-modal";
 
 const EMPTY_RECORDS: RecordData[] = [];
 const EMPTY_DISTRIBUTION: Array<{ label: string; records: number }> = [];
 const EMPTY_FORMULAS: Array<{ cell: string; normalizedExpression: string; status: string }> = [];
+
+const RaiseQueryModal = dynamic(
+  () => import("@/components/queries/raise-query-modal").then((m) => m.RaiseQueryModal),
+  { ssr: false }
+);
 
 const LiveFormulaPanel = dynamic(
   () => import("@/components/ui/live-formula-panel").then((m) => m.LiveFormulaPanel),
@@ -70,6 +83,9 @@ export function CategoryModuleWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryCat = searchParams.get("category");
+  const deepRecordId = searchParams.get("record") || "";
+  const deepFieldKey = searchParams.get("field") || "";
+  const deepQueryId = searchParams.get("query") || "";
   const chartTokens = useChartTokens();
 
   const {
@@ -235,6 +251,13 @@ export function CategoryModuleWorkspace({
   const [pendingDashboardSync, setPendingDashboardSync] = useState(0);
   const [syncBusy, setSyncBusy] = useState(false);
   const [renderLimit, setRenderLimit] = useState(80);
+  const [raiseQueryTarget, setRaiseQueryTarget] = useState<RaiseQueryTarget | null>(null);
+  const [locateRecordId, setLocateRecordId] = useState<string>("");
+  const [highlightedRecordId, setHighlightedRecordId] = useState<string>("");
+  const [highlightedFieldKey, setHighlightedFieldKey] = useState<string>("");
+  const [activeQueryReply, setActiveQueryReply] = useState("");
+  const [queryActionBusy, setQueryActionBusy] = useState<string | null>(null);
+  const lastScrolledRecordRef = React.useRef<string>("");
   const saveLockRef = React.useRef(false);
   const archiveLockRef = React.useRef(false);
   const importLockRef = React.useRef(false);
@@ -256,6 +279,7 @@ export function CategoryModuleWorkspace({
   // Developer has every Super Admin power (owner decision, 2026-12-06).
   const role = member?.role === "developer" ? "super_admin" : member?.role;
   const isDean = role === "dean";
+  const canRaiseQueries = canRaiseQueryRole(member?.role);
   const assignedIds = assignments
     .filter((a) => a.user_id === member?.user_id)
     .map((a) => a.category_id);
@@ -406,6 +430,55 @@ export function CategoryModuleWorkspace({
       ? distributionQuery.data || EMPTY_DISTRIBUTION
       : EMPTY_DISTRIBUTION;
 
+  const {
+    queries: categoryQueries,
+    resolveQuery,
+    closeQuery,
+    reopenQuery,
+  } = usePortalQueries({
+    categoryId: resolvedCategoryId,
+    enabled: Boolean(resolvedCategoryId) && sessionStatus === "authenticated",
+  });
+
+  const queriesByRecordId = useMemo(() => {
+    const map = new Map<string, PortalQuery[]>();
+    for (const q of categoryQueries) {
+      if (!q.record_id) continue;
+      const list = map.get(q.record_id) || [];
+      list.push(q);
+      map.set(q.record_id, list);
+    }
+    return map;
+  }, [categoryQueries]);
+
+  const focusedQuery = useMemo(() => {
+    if (deepQueryId) {
+      const hit = categoryQueries.find((q) => q.id === deepQueryId);
+      if (hit) return hit;
+    }
+    if (highlightedRecordId) {
+      const openForRec = categoryQueries.find(
+        (q) => q.record_id === highlightedRecordId && q.status !== "closed"
+      );
+      if (openForRec) return openForRec;
+    }
+    return categoryQueries.find((q) => q.status === "open") || null;
+  }, [categoryQueries, deepQueryId, highlightedRecordId]);
+
+  useEffect(() => {
+    if (deepRecordId) {
+      setLocateRecordId(deepRecordId);
+      setHighlightedRecordId(deepRecordId);
+      setHighlightedFieldKey(deepFieldKey);
+      lastScrolledRecordRef.current = "";
+    } else if (focusedQuery?.record_id) {
+      setHighlightedRecordId((prev) => prev || focusedQuery.record_id || "");
+      setHighlightedFieldKey((prev) => prev || focusedQuery.field_key || "");
+    }
+  }, [deepRecordId, deepFieldKey, focusedQuery?.record_id, focusedQuery?.field_key]);
+
+  const activeLocateParam = locateRecordId && !debouncedSearch ? locateRecordId : "";
+
   const recordsQueryKey = useMemo(
     () =>
       [
@@ -419,6 +492,7 @@ export function CategoryModuleWorkspace({
           archived: showArchived,
           cycle: activeCycleId || "",
           department: effectiveQueryDept,
+          locate: activeLocateParam,
         },
       ] as const,
     [
@@ -429,6 +503,7 @@ export function CategoryModuleWorkspace({
       showArchived,
       activeCycleId,
       effectiveQueryDept,
+      activeLocateParam,
     ]
   );
 
@@ -447,10 +522,12 @@ export function CategoryModuleWorkspace({
       });
       if (activeCycleId) qs.set("cycle", activeCycleId);
       if (activeDepartmentId) qs.set("department", activeDepartmentId);
-      return fetchPortalJson<{ data: RecordData[]; total: number }>(
-        `/api/portal?${qs.toString()}`,
-        signal
-      );
+      if (activeLocateParam) qs.set("locateRecord", activeLocateParam);
+      return fetchPortalJson<{
+        data: RecordData[];
+        total: number;
+        resolvedPage?: number;
+      }>(`/api/portal?${qs.toString()}`, signal);
     },
   });
 
@@ -465,6 +542,67 @@ export function CategoryModuleWorkspace({
     canFetchCategoryAnalytics && recordsQuery.error instanceof Error
       ? recordsQuery.error.message
       : null;
+
+  const resolvedLocatePage = recordsQuery.data?.resolvedPage;
+  useEffect(() => {
+    if (!locateRecordId || typeof resolvedLocatePage !== "number") return;
+    if (resolvedLocatePage !== page) {
+      setPage(resolvedLocatePage);
+      return;
+    }
+    const idx = records.findIndex((r) => r.id === locateRecordId);
+    if (idx >= 0) {
+      if (idx >= renderLimit) {
+        setRenderLimit(idx + 25);
+        return;
+      }
+      if (lastScrolledRecordRef.current !== locateRecordId) {
+        lastScrolledRecordRef.current = locateRecordId;
+        window.requestAnimationFrame(() => {
+          const el = document.querySelector(`[data-record-id="${locateRecordId}"]`);
+          el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
+      setLocateRecordId("");
+    }
+  }, [locateRecordId, resolvedLocatePage, page, records, renderLimit]);
+
+  const handleBannerQueryAction = async (
+    q: PortalQuery,
+    action: "resolve" | "close" | "reopen"
+  ) => {
+    if (queryActionBusy) return;
+    setQueryActionBusy(q.id);
+    try {
+      if (action === "resolve") {
+        await resolveQuery(q.id, activeQueryReply.trim() || undefined);
+        setActiveQueryReply("");
+        setActionBanner({
+          tone: "success",
+          text: `Marked query on "${q.category_name}" as fixed for reviewer verification.`,
+        });
+      } else if (action === "close") {
+        await closeQuery(q.id);
+        setActionBanner({
+          tone: "success",
+          text: `Verified and closed query on "${q.category_name}".`,
+        });
+      } else {
+        await reopenQuery(q.id);
+        setActionBanner({
+          tone: "success",
+          text: `Reopened query on "${q.category_name}" for Coordinator correction.`,
+        });
+      }
+    } catch (err) {
+      setActionBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Unable to update query.",
+      });
+    } finally {
+      setQueryActionBusy(null);
+    }
+  };
 
   const loadCategoryData = useCallback(async () => {
     await Promise.all([
@@ -1212,6 +1350,22 @@ export function CategoryModuleWorkspace({
               </button>
             </>
           )}
+
+          {canRaiseQueries && activeCategory && isWritableWorksheetCategory(activeCategory) && (
+            <button
+              type="button"
+              onClick={() =>
+                setRaiseQueryTarget({
+                  category: activeCategory,
+                  record: null,
+                })
+              }
+              className="nirf-btn nirf-btn-secondary text-xs"
+            >
+              <PortalIcon name="shield" />
+              <span>Raise Sheet Query</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1751,6 +1905,97 @@ export function CategoryModuleWorkspace({
               </div>
             </div>
 
+            {focusedQuery && focusedQuery.status !== "closed" && (
+              <div
+                role="status"
+                className="p-4 rounded-[var(--r-md)] border border-semantic-warning-border bg-semantic-warning-bg space-y-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-semantic-warning">
+                      Query from {focusedQuery.created_by_name} ({reviewerRoleLabel(focusedQuery.created_by_role)})
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${queryStatusMeta(focusedQuery.status).badgeClass}`}
+                    >
+                      {queryStatusMeta(focusedQuery.status).label}
+                    </span>
+                    {focusedQuery.field_label && (
+                      <span className="px-2 py-0.5 rounded border border-semantic-warning-border bg-panel text-text-primary font-semibold">
+                        Column: {focusedQuery.field_label}
+                      </span>
+                    )}
+                  </div>
+                  {focusedQuery.record_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocateRecordId(focusedQuery.record_id || "");
+                        setHighlightedRecordId(focusedQuery.record_id || "");
+                        setHighlightedFieldKey(focusedQuery.field_key || "");
+                        lastScrolledRecordRef.current = "";
+                        const el = document.querySelector(`[data-record-id="${focusedQuery.record_id}"]`);
+                        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }}
+                      className="nirf-btn nirf-btn-secondary min-h-[30px] px-2.5 text-xs"
+                    >
+                      Jump to Highlighted Row
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-text-primary font-semibold">{focusedQuery.message}</p>
+                {focusedQuery.row_summary && (
+                  <p className="text-[11px] text-text-muted">Target Row: {focusedQuery.row_summary}</p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {focusedQuery.status === "open" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={activeQueryReply}
+                        onChange={(e) => setActiveQueryReply(e.target.value)}
+                        placeholder="Optional reply (e.g., Corrected spelling)..."
+                        className="nirf-input min-h-[32px] w-64 text-xs bg-panel"
+                      />
+                      <button
+                        type="button"
+                        disabled={queryActionBusy === focusedQuery.id}
+                        onClick={() => void handleBannerQueryAction(focusedQuery, "resolve")}
+                        className="nirf-btn nirf-btn-primary min-h-[34px] px-3 text-xs"
+                      >
+                        {queryActionBusy === focusedQuery.id ? "Saving..." : "Mark Query Fixed"}
+                      </button>
+                    </div>
+                  )}
+
+                  {canRaiseQueries && (
+                    <div className="flex flex-wrap items-center gap-2 ml-auto">
+                      <button
+                        type="button"
+                        disabled={queryActionBusy === focusedQuery.id}
+                        onClick={() => void handleBannerQueryAction(focusedQuery, "close")}
+                        className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs text-semantic-success border-semantic-success-border"
+                      >
+                        Verify &amp; Close
+                      </button>
+                      {focusedQuery.status === "resolved" && (
+                        <button
+                          type="button"
+                          disabled={queryActionBusy === focusedQuery.id}
+                          onClick={() => void handleBannerQueryAction(focusedQuery, "reopen")}
+                          className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs"
+                        >
+                          Reopen
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {pendingDashboardSync > 0 && (
               <div
                 role="status"
@@ -1844,8 +2089,23 @@ export function CategoryModuleWorkspace({
                       </tr>
                     </thead>
                     <tbody>
-                      {visibleRecords.map((rec, rowIdx) => (
-                        <tr key={rec.id}>
+                      {visibleRecords.map((rec, rowIdx) => {
+                        const rowQueries = queriesByRecordId.get(rec.id) || [];
+                        const openRowQueries = rowQueries.filter((q) => q.status === "open");
+                        const resolvedRowQueries = rowQueries.filter((q) => q.status === "resolved");
+                        const isHighlightedRow = highlightedRecordId === rec.id;
+                        return (
+                        <tr
+                          key={rec.id}
+                          data-record-id={rec.id}
+                          className={
+                            isHighlightedRow
+                              ? "bg-semantic-warning-bg ring-2 ring-inset ring-amber-500"
+                              : openRowQueries.length > 0
+                              ? "bg-semantic-warning-bg/35"
+                              : undefined
+                          }
+                        >
                           {!hasExplicitSerialCol && (
                             <td className="font-mono font-bold text-text-muted tabular-nums whitespace-nowrap">
                               {page * pageSize + rowIdx + 1}
@@ -1856,6 +2116,9 @@ export function CategoryModuleWorkspace({
                             const editable = canEditCells && !f.computed;
                             const isEditing = cellEdit?.recId === rec.id && cellEdit.key === f.key;
                             const isSaving = cellBusy === `${rec.id}:${f.key}`;
+                            const isFlaggedField =
+                              (isHighlightedRow && highlightedFieldKey === f.key) ||
+                              openRowQueries.some((q) => q.field_key === f.key);
                             if (isEditing) {
                               const inputType =
                                 f.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(cellEdit.value || "2000-01-01")
@@ -1906,7 +2169,13 @@ export function CategoryModuleWorkspace({
                             return (
                               <td
                                 key={f.key}
-                                title={editable ? `${cellText || "(empty)"} — click to edit` : cellText}
+                                title={
+                                  isFlaggedField
+                                    ? `Flagged in query${editable ? " — click to fix" : ""}`
+                                    : editable
+                                    ? `${cellText || "(empty)"} — click to edit`
+                                    : cellText
+                                }
                                 onClick={editable ? () => startCellEdit(rec, f) : undefined}
                                 onKeyDown={
                                   editable
@@ -1919,6 +2188,10 @@ export function CategoryModuleWorkspace({
                                 data-editable={editable ? "true" : undefined}
                                 className={`font-medium max-w-[260px] truncate ${
                                   f.computed ? "font-mono text-accent-text" : "text-text-primary"
+                                } ${
+                                  isFlaggedField
+                                    ? "bg-amber-500/20 outline outline-2 outline-amber-500 font-bold"
+                                    : ""
                                 } ${editable ? "cursor-text hover:bg-panel-2 hover:outline hover:outline-1 hover:outline-border" : ""}`}
                               >
                                 {cellText}
@@ -1929,17 +2202,55 @@ export function CategoryModuleWorkspace({
                             {formatDate(rec.updated_at)}
                           </td>
                           <td className="text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setDetailRecord(rec)}
-                              className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
-                            >
-                              <PortalIcon name="eye" />
-                              <span>Details</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {openRowQueries.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailRecord(rec)}
+                                  className="px-2 py-0.5 rounded-full text-[11px] font-bold border bg-semantic-warning-bg border-semantic-warning-border text-semantic-warning"
+                                  title={openRowQueries[0].message}
+                                >
+                                  {openRowQueries.length} Query
+                                </button>
+                              )}
+                              {openRowQueries.length === 0 && resolvedRowQueries.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailRecord(rec)}
+                                  className="px-2 py-0.5 rounded-full text-[11px] font-bold border bg-semantic-info-bg border-semantic-info-border text-semantic-info"
+                                  title={resolvedRowQueries[0].coordinator_reply || "Fixed by coordinator"}
+                                >
+                                  Fixed
+                                </button>
+                              )}
+                              {canRaiseQueries && !showArchived && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRaiseQueryTarget({
+                                      category: activeCategory,
+                                      record: rec,
+                                    })
+                                  }
+                                  className="nirf-btn nirf-btn-secondary min-h-[32px] px-2.5 text-xs"
+                                  title="Send mistake / correction query to Coordinator"
+                                >
+                                  <span>Query</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDetailRecord(rec)}
+                                className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-accent-text"
+                              >
+                                <PortalIcon name="eye" />
+                                <span>Details</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1967,18 +2278,34 @@ export function CategoryModuleWorkspace({
                           </span>
                         </div>
                       ))}
-                      <div className="pt-2 border-t border-border flex items-center justify-between">
+                      <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
                         <span className="text-text-muted tabular-nums">
                           {formatDate(rec.updated_at)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setDetailRecord(rec)}
-                          className="text-accent-text font-bold inline-flex items-center gap-1"
-                        >
-                          <PortalIcon name="eye" />
-                          <span>Details</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          {canRaiseQueries && !showArchived && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRaiseQueryTarget({
+                                  category: activeCategory,
+                                  record: rec,
+                                })
+                              }
+                              className="nirf-btn nirf-btn-secondary min-h-[30px] px-2.5 text-xs"
+                            >
+                              Query
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailRecord(rec)}
+                            className="text-accent-text font-bold inline-flex items-center gap-1"
+                          >
+                            <PortalIcon name="eye" />
+                            <span>Details</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -2122,7 +2449,89 @@ export function CategoryModuleWorkspace({
               ))}
             </div>
 
+            {(queriesByRecordId.get(detailRecord.id) || []).length > 0 && (
+              <div className="space-y-2 pt-3 border-t border-border text-xs">
+                <p className="font-bold text-text-primary">
+                  Row Queries &amp; Correction History
+                </p>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {(queriesByRecordId.get(detailRecord.id) || []).map((q) => (
+                    <div
+                      key={q.id}
+                      className="p-3 rounded-[var(--r-sm)] border border-border bg-panel-2 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-text-primary">
+                          {q.created_by_name} ({reviewerRoleLabel(q.created_by_role)})
+                          {q.field_label ? ` · ${q.field_label}` : ""}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${queryStatusMeta(q.status).badgeClass}`}
+                        >
+                          {queryStatusMeta(q.status).label}
+                        </span>
+                      </div>
+                      <p className="text-text-primary">{q.message}</p>
+                      {q.coordinator_reply && (
+                        <p className="text-[11px] text-semantic-info">
+                          Reply: {q.coordinator_reply}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {q.status === "open" && (
+                          <button
+                            type="button"
+                            disabled={queryActionBusy === q.id}
+                            onClick={() => void handleBannerQueryAction(q, "resolve")}
+                            className="nirf-btn nirf-btn-secondary min-h-[30px] px-2.5 text-xs"
+                          >
+                            Mark Fixed
+                          </button>
+                        )}
+                        {canRaiseQueries && q.status !== "closed" && (
+                          <button
+                            type="button"
+                            disabled={queryActionBusy === q.id}
+                            onClick={() => void handleBannerQueryAction(q, "close")}
+                            className="nirf-btn nirf-btn-secondary min-h-[30px] px-2.5 text-xs text-semantic-success"
+                          >
+                            Verify &amp; Close
+                          </button>
+                        )}
+                        {canRaiseQueries && q.status !== "open" && (
+                          <button
+                            type="button"
+                            disabled={queryActionBusy === q.id}
+                            onClick={() => void handleBannerQueryAction(q, "reopen")}
+                            className="nirf-btn nirf-btn-secondary min-h-[30px] px-2.5 text-xs"
+                          >
+                            Reopen
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="pt-4 border-t border-border flex flex-wrap items-center justify-end gap-3">
+              {canRaiseQueries && !showArchived && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetRec = detailRecord;
+                    setDetailRecord(null);
+                    setRaiseQueryTarget({
+                      category: activeCategory,
+                      record: targetRec,
+                    });
+                  }}
+                  className="nirf-btn nirf-btn-secondary text-xs"
+                >
+                  <span>Raise Query on This Row</span>
+                </button>
+              )}
               {userCanWriteCategory && (
                 <>
                   <button
@@ -2494,6 +2903,12 @@ export function CategoryModuleWorkspace({
           void loadCategoryData();
           void refreshWorkspace({ silent: true });
         }}
+      />
+
+      <RaiseQueryModal
+        target={raiseQueryTarget}
+        onClose={() => setRaiseQueryTarget(null)}
+        onCreated={(msg) => setActionBanner({ tone: "success", text: msg })}
       />
     </div>
   );

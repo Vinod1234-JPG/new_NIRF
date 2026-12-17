@@ -11,6 +11,7 @@ import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
+import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 
 const TemplateUpdateModal = dynamic(
   () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
@@ -583,6 +584,15 @@ export function DepartmentAdminHub() {
           </div>
         )}
       </div>
+
+      {/* Coordinator Correction Queries Tracker */}
+      {isAuthorizedHod && (
+        <QueriesTrackerPanel
+          mode="reviewer"
+          title={`Department Coordinator Queries (${dept?.code || "HOD"})`}
+          subtitle="Track mistakes raised by HOD, Dean, or Super Admin for your department and verify Coordinator fixes."
+        />
+      )}
 
       {/* Department Excel Modules & Scoped Template Updates */}
       {isAuthorizedHod && (

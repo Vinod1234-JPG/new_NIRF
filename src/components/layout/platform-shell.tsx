@@ -24,6 +24,7 @@ import {
 } from "@/features/portal/update-status";
 import { updatePillClass } from "@/components/ui/update-status-badge";
 import { PortalLoadingScreen } from "@/components/ui/portal-loading-screen";
+import { usePortalQueries } from "@/features/queries/use-portal-queries";
 import {
   usePortalTheme,
   PortalIcon,
@@ -72,6 +73,18 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   );
 
   const { theme, toggleTheme } = usePortalTheme();
+  const { openCount: openQueriesCount, resolvedCount: resolvedQueriesCount } =
+    usePortalQueries({
+      enabled:
+        sessionStatus === "authenticated" &&
+        !isStandalonePortalPage &&
+        !isAuthPage &&
+        pathname !== "/unauthorized",
+    });
+  const attentionQueriesCount =
+    member?.role === "coordinator"
+      ? openQueriesCount
+      : openQueriesCount + resolvedQueriesCount;
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -263,36 +276,42 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         name: "Super Admin Hub",
         href: "/super-admin",
         icon: "shield",
+        badgeCount: adminRole === "super_admin" ? attentionQueriesCount : 0,
         visible: !role || adminRole === "super_admin",
       },
       {
         name: "Dean Monitoring",
         href: "/dean",
         icon: "cap",
+        badgeCount: role === "dean" ? attentionQueriesCount : 0,
         visible: !role || role === "dean",
       },
       {
         name: "Department Admin",
         href: "/department-admin",
         icon: "inst",
+        badgeCount: role === "department_admin" ? attentionQueriesCount : 0,
         visible: !role || role === "department_admin",
       },
       {
         name: "Coordinator Space",
         href: "/coordinator",
         icon: "users",
+        badgeCount: role === "coordinator" ? openQueriesCount : 0,
         visible: !role || role === "coordinator" || role === "department_admin",
       },
       {
         name: "Developer Console",
         href: "/developer",
         icon: "code",
+        badgeCount: 0,
         visible: role === "developer",
       },
     ] satisfies Array<{
       name: string;
       href: string;
       icon: PortalIconName;
+      badgeCount: number;
       visible: boolean;
     }>
   ).filter((p) => p.visible);
@@ -378,6 +397,14 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                     </span>
                     <span className="truncate">{item.name}</span>
                   </div>
+                  {item.badgeCount > 0 && (
+                    <span
+                      className="text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums border bg-semantic-warning-bg border-semantic-warning-border text-semantic-warning shrink-0"
+                      title={`${item.badgeCount} active query notification(s)`}
+                    >
+                      {item.badgeCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}

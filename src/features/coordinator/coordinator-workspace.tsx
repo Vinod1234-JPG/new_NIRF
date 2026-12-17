@@ -5,6 +5,9 @@ import Link from "next/link";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
+import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
+import { usePortalQueries } from "@/features/queries/use-portal-queries";
+import { buildQueryRedirectHref } from "@/features/queries/types";
 import {
   buildRecordCountByCategoryMap,
   getCategoryUpdateStatus,
@@ -114,6 +117,20 @@ export function CoordinatorWorkspace() {
       ),
     [visibleCategories, categoryMap, countsByCategory]
   );
+
+  const { queries: coordQueries } = usePortalQueries({
+    enabled: isAuthorizedCoord,
+  });
+  const openQueriesByCat = useMemo(() => {
+    const map = new Map<string, typeof coordQueries>();
+    for (const q of coordQueries) {
+      if (q.status !== "open") continue;
+      const list = map.get(q.category_id) || [];
+      list.push(q);
+      map.set(q.category_id, list);
+    }
+    return map;
+  }, [coordQueries]);
   const scopedAssignedRecordCount = useMemo(
     () =>
       isHodPreview && inspectCoordinatorId !== "__ALL__"
@@ -264,6 +281,15 @@ export function CoordinatorWorkspace() {
         </div>
       </div>
 
+      {/* Reviewer Mistake Queries Inbox */}
+      {isAuthorizedCoord && (
+        <QueriesTrackerPanel
+          mode="coordinator"
+          title="Queries & Mistakes Flagged for You"
+          subtitle="Sent by Dean, Super Admin, or HOD. Click Fix Mistake in Sheet to jump directly to that exact wrong section and row."
+        />
+      )}
+
       {/* Assigned Categories Grid */}
       <div className="nirf-card p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -361,11 +387,18 @@ export function CoordinatorWorkspace() {
               .map((cat) => {
               const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
               const isWritable = isWritableWorksheetCategory(cat);
+              const catOpenQueries = openQueriesByCat.get(cat.id) || [];
+              const firstQueryHref =
+                catOpenQueries.length > 0
+                  ? buildQueryRedirectHref(catOpenQueries[0])
+                  : `/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`;
               return (
                 <div
                   key={cat.id}
                   className={`nirf-card nirf-card-interactive p-5 flex flex-col justify-between ${
-                    isWritable
+                    catOpenQueries.length > 0
+                      ? "border-semantic-warning-border bg-semantic-warning-bg/20"
+                      : isWritable
                       ? updateSurfaceClass(catStatus.state)
                       : "bg-panel-2"
                   }`}
@@ -375,7 +408,12 @@ export function CoordinatorWorkspace() {
                       <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
                         {cat.module}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {catOpenQueries.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold border bg-semantic-warning-bg border-semantic-warning-border text-semantic-warning tabular-nums">
+                            {catOpenQueries.length} Query{catOpenQueries.length === 1 ? "" : "s"}
+                          </span>
+                        )}
                         {isWritable && <UpdateStatusBadge status={catStatus} />}
                         <span className="text-xs font-bold text-text-muted tabular-nums">
                           {catStatus.recordCount} rec
@@ -386,16 +424,22 @@ export function CoordinatorWorkspace() {
                       {cat.name}
                     </h3>
                     <p className="text-xs text-text-muted mt-1 line-clamp-2">
-                      {cat.description}
+                      {catOpenQueries.length > 0
+                        ? `Query: ${catOpenQueries[0].message}`
+                        : cat.description}
                     </p>
                   </div>
                   <div className="pt-4 mt-4 border-t border-border">
                     <Link
-                      href={`/workbooks/${cat.module}?category=${encodeURIComponent(cat.id)}`}
+                      href={firstQueryHref}
                       className="nirf-btn nirf-btn-primary w-full text-xs"
                     >
-                      <span>Open Forms &amp; Records</span>
-                      <PortalIcon name="arrow" />
+                      <span>
+                        {catOpenQueries.length > 0
+                          ? "Fix Flagged Mistake →"
+                          : "Open Forms & Records"}
+                      </span>
+                      {catOpenQueries.length === 0 && <PortalIcon name="arrow" />}
                     </Link>
                   </div>
                 </div>

@@ -46,6 +46,7 @@ import {
 } from "@/lib/excel/upload-helper";
 import { buildZip } from "@/lib/zip-store";
 import { ConsolidatedExportButton } from "./consolidated-export";
+import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 import { formatDateTime } from "@/lib/format-date";
 
 /** Department progress bar colours: complete, 50-99%, below 50%. */
@@ -1965,6 +1966,15 @@ export function InstitutionalDashboardHub({
           loading={evalLoading}
           compact
           title={`Live Formula & Aggregate Calculations${selectedScopeDept ? ` (${selectedScopeDept.code})` : ""}`}
+        />
+      )}
+
+      {/* Institutional Queries Tracker (Super Admin & Dean) */}
+      {isAuthorizedForView && (
+        <QueriesTrackerPanel
+          mode="reviewer"
+          title={`Coordinator Queries & Corrections${selectedScopeDept ? ` (${selectedScopeDept.code})` : ""}`}
+          subtitle="Mistake queries raised by Super Admin, Dean, or HOD — track Coordinator fixes and verify them directly in the sheet."
         />
       )}
 

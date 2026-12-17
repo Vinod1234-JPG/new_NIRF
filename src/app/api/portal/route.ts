@@ -816,6 +816,8 @@ export async function GET(request: Request) {
       const pageSize = Math.max(20, Math.min(2000, rawPageSize));
       const search = (url.searchParams.get("search") || "").trim().slice(0, 120).toLowerCase();
       const isArchived = url.searchParams.get("archived") === "true";
+      const locateRecordRaw = (url.searchParams.get("locateRecord") || "").trim();
+      const locateRecordId = uuid.safeParse(locateRecordRaw).success ? locateRecordRaw : "";
 
       const queryClient = getAdminSupabaseClient() || client;
       const result = await fetchAllRecordsPaginated(
@@ -860,12 +862,23 @@ export async function GET(request: Request) {
         );
       }
       const sortedRows = sortRecordsSequentially(rawRows, resolvedCategory.fields);
-      const pageRows = sortedRows.slice(page * pageSize, page * pageSize + pageSize);
+      let resolvedPage = page;
+      if (locateRecordId && !search) {
+        const hitIdx = sortedRows.findIndex((r) => r.id === locateRecordId);
+        if (hitIdx >= 0) {
+          resolvedPage = Math.floor(hitIdx / pageSize);
+        }
+      }
+      const pageRows = sortedRows.slice(
+        resolvedPage * pageSize,
+        resolvedPage * pageSize + pageSize
+      );
       return NextResponse.json(
         {
           data: pageRows,
           total: sortedRows.length,
           pageSize,
+          resolvedPage,
         },
         { headers: { "Cache-Control": "no-store" } }
       );
