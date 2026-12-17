@@ -138,8 +138,6 @@ export function RoleLoginCard({
         return Building2;
       case "coordinator":
         return Users;
-      case "faculty":
-        return GraduationCap;
       default:
         return ShieldCheck;
     }
@@ -218,12 +216,7 @@ export function RoleLoginCard({
       // Check MFA requirements for privileged roles (Developer, Super Admin, Dean, HOD)
       const { data: aal } =
         await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (
-        role !== "coordinator" &&
-        role !== "faculty" &&
-        aal?.nextLevel === "aal2" &&
-        aal?.currentLevel !== "aal2"
-      ) {
+      if (role !== "coordinator" && aal?.nextLevel === "aal2" && aal?.currentLevel !== "aal2") {
         const { data: factors } = await supabase.auth.mfa.listFactors();
         const totp = factors?.totp?.[0];
         if (!totp) {

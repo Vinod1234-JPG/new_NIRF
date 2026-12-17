@@ -65,7 +65,7 @@ export async function identity() {
   }
 
   if (
-    !["coordinator", "faculty"].includes(membership.role) &&
+    membership.role !== "coordinator" &&
     assurance?.nextLevel === "aal2" &&
     (assuranceError || assurance?.currentLevel !== "aal2")
   ) {

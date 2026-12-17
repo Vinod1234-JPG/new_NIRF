@@ -244,7 +244,7 @@ export function InstitutionalDashboardHub({
 
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
-  const [invRole, setInvRole] = useState<"super_admin" | "dean" | "department_admin" | "coordinator" | "faculty">("department_admin");
+  const [invRole, setInvRole] = useState<"super_admin" | "dean" | "department_admin" | "coordinator">("department_admin");
   const [invDept, setInvDept] = useState("");
   const [invPassword, setInvPassword] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -2022,7 +2022,7 @@ export function InstitutionalDashboardHub({
                       ? countsByDeptMap.get(m.department_id) || emptyCountMap
                       : countsByCategory;
                     const memberUpdateStatus =
-                      m.role === "coordinator" || m.role === "faculty"
+                      m.role === "coordinator"
                         ? getCoordinatorUpdateStatus(
                             assignments
                               .filter((a) => a.user_id === m.user_id)
@@ -2055,9 +2055,7 @@ export function InstitutionalDashboardHub({
                             showCounts
                             noun="sheets"
                             unassignedLabel={
-                              m.role === "coordinator" || m.role === "faculty"
-                                ? "Not Updated"
-                                : undefined
+                              m.role === "coordinator" ? "Not Updated" : undefined
                             }
                           />
                         ) : (
@@ -2080,7 +2078,7 @@ export function InstitutionalDashboardHub({
                       </td>
                       <td className="text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {["dean", "department_admin", "coordinator", "faculty"].includes(m.role) && (
+                          {["dean", "department_admin", "coordinator"].includes(m.role) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2099,7 +2097,7 @@ export function InstitutionalDashboardHub({
                             </button>
                           )}
                           {m.user_id !== member?.user_id &&
-                            ["dean", "department_admin", "coordinator", "faculty"].includes(m.role) && (
+                            ["dean", "department_admin", "coordinator"].includes(m.role) && (
                             <button
                               type="button"
                               disabled={toggleMemberBusyId === m.user_id}
@@ -2699,14 +2697,13 @@ export function InstitutionalDashboardHub({
                 value={invRole}
                 onChange={(e) =>
                   setInvRole(
-                    e.target.value as "super_admin" | "dean" | "department_admin" | "coordinator" | "faculty"
+                    e.target.value as "super_admin" | "dean" | "department_admin" | "coordinator"
                   )
                 }
                 className="nirf-input"
               >
                 <option value="department_admin">Department Admin (HOD)</option>
                 <option value="coordinator">NIRF Coordinator</option>
-                <option value="faculty">Department Faculty</option>
                 <option value="dean">Dean Quality (One Unified All-Departments Portal)</option>
                 {member?.role === "developer" && (
                   <option value="super_admin">Super Admin (Full Institutional Administration)</option>

@@ -24,11 +24,10 @@ const ROLE_LABEL: Record<string, string> = {
   dean: "Dean",
   department_admin: "Department Admin (HOD)",
   coordinator: "NIRF Coordinator",
-  faculty: "Department Faculty",
   no_role: "No portal role",
 };
 
-const ROLE_ORDER = ["developer", "super_admin", "dean", "department_admin", "coordinator", "faculty", "no_role"];
+const ROLE_ORDER = ["developer", "super_admin", "dean", "department_admin", "coordinator", "no_role"];
 
 const LOGIN_PATH: Record<string, string> = {
   developer: "/developer/login",
@@ -36,11 +35,10 @@ const LOGIN_PATH: Record<string, string> = {
   dean: "/dean/login",
   department_admin: "/department-admin/login",
   coordinator: "/coordinator/login",
-  faculty: "/faculty/login",
 };
 
 /** Roles whose credentials the Developer may reset (see invite route). */
-const MANAGEABLE = new Set(["super_admin", "dean", "department_admin", "coordinator", "faculty"]);
+const MANAGEABLE = new Set(["super_admin", "dean", "department_admin", "coordinator"]);
 
 function fmt(ts: string | null) {
   return ts ? formatDateTime(ts) : "Never";

@@ -308,7 +308,7 @@ export async function saveCustomModulesSnapshot(
   return { error: null };
 }
 
-/** Filters custom modules & worksheets for department-scoped users (HOD / Coordinator / Faculty). */
+/** Filters custom modules & worksheets for department-scoped users (HOD / Coordinator). */
 export function filterSnapshotForMembership(
   snapshot: { modules: PortalModule[]; categories: Category[] },
   membership: { role: string; department_id: string | null },
@@ -316,7 +316,7 @@ export function filterSnapshotForMembership(
 ): { modules: PortalModule[]; categories: Category[] } {
   const orderedMods = sortModulesOrderWise(snapshot.modules);
   const orderedCats = sortCategoriesOrderWise(snapshot.categories, orderedMods);
-  if ((membership.role === "coordinator" || membership.role === "faculty") && membership.department_id) {
+  if (membership.role === "coordinator" && membership.department_id) {
     return filterModulesAndCategoriesForCoordinator(
       orderedMods,
       orderedCats,
@@ -334,17 +334,13 @@ export function filterSnapshotForMembership(
   return { modules: orderedMods, categories: orderedCats };
 }
 
-/** Checks whether the membership is allowed to access a category's parent module (and assignment for coordinator/faculty). */
+/** Checks whether the membership is allowed to access a category's parent module (and assignment for coordinator). */
 export async function isCategoryAllocatedToMembership(
   client: SupabaseClient,
   category: Category,
   membership: { user_id?: string; role: string; department_id: string | null }
 ): Promise<boolean> {
-  if (
-    membership.role === "department_admin" ||
-    membership.role === "coordinator" ||
-    membership.role === "faculty"
-  ) {
+  if (membership.role === "department_admin" || membership.role === "coordinator") {
     if (!membership.department_id) {
       return false;
     }
@@ -353,7 +349,7 @@ export async function isCategoryAllocatedToMembership(
     if (mod && !isModuleVisibleToDepartment(mod, membership.department_id)) {
       return false;
     }
-    if (membership.role === "coordinator" || membership.role === "faculty") {
+    if (membership.role === "coordinator") {
       if (category.scope !== "verified-department-and-category-assignment") {
         return false;
       }

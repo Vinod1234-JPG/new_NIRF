@@ -173,7 +173,7 @@ export async function GET() {
     const client = readClientFor(rawMembership, userClient, getAdminSupabaseClient());
     const snapshot = await loadCustomModulesSnapshot(client);
     let assignedIds: string[] | undefined;
-    if (membership.role === "coordinator" || membership.role === "faculty") {
+    if (membership.role === "coordinator") {
       const assignRes = await client
         .from("nirf_assignments")
         .select("category_id")

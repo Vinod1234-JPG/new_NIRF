@@ -107,9 +107,7 @@ export function CategoryModuleWorkspace({
 
   const countsByCategory = useMemo(() => {
     const scopeDept =
-      member?.role === "department_admin" ||
-      member?.role === "coordinator" ||
-      member?.role === "faculty"
+      member?.role === "department_admin" || member?.role === "coordinator"
         ? member.department_id
         : activeDepartmentId || null;
     return buildRecordCountByCategoryMap(overview, scopeDept);
@@ -333,9 +331,7 @@ export function CategoryModuleWorkspace({
   const activeCategoryView = activeCategory?.view || "";
   const groupFieldKey = groupField?.key || "";
   const effectiveQueryDept =
-    member?.role === "department_admin" ||
-    member?.role === "coordinator" ||
-    member?.role === "faculty"
+    member?.role === "department_admin" || member?.role === "coordinator"
       ? member.department_id || ""
       : activeDepartmentId || "";
 
@@ -946,7 +942,7 @@ export function CategoryModuleWorkspace({
     }
     setExportBusy(true);
     try {
-      const isCoord = member.role === "coordinator" || member.role === "faculty";
+      const isCoord = member.role === "coordinator";
       const body = new FormData();
       body.set("operation", "export");
       body.set("module", effectiveModuleCode);
@@ -1187,9 +1183,7 @@ export function CategoryModuleWorkspace({
           </h1>
           <p className="text-sm text-text-muted max-w-lg mx-auto">
             {sessionStatus === "authenticated"
-              ? member?.role === "department_admin" ||
-                member?.role === "coordinator" ||
-                member?.role === "faculty"
+              ? member?.role === "department_admin" || member?.role === "coordinator"
                 ? "This Excel module has not been allocated to your department by Super Admin."
                 : selectedDeptMeta && modules.length === 0
                 ? `${selectedDeptMeta.code} (${selectedDeptMeta.name}) does not have any Excel modules allocated yet. Switch departments or upload/allocate an Excel module from the ${role === "dean" ? "Dean" : "Super Admin"} Dashboard.`
@@ -1204,8 +1198,6 @@ export function CategoryModuleWorkspace({
                     ? "/department-admin"
                     : member?.role === "coordinator"
                     ? "/coordinator"
-                    : member?.role === "faculty"
-                    ? "/faculty"
                     : member?.role === "dean"
                     ? "/dean"
                     : "/super-admin"
@@ -1216,8 +1208,6 @@ export function CategoryModuleWorkspace({
                 <span>
                   {member?.role === "coordinator"
                     ? "Back to Coordinator Space"
-                    : member?.role === "faculty"
-                    ? "Back to Faculty Space"
                     : member?.role === "department_admin"
                     ? "Back to Department Dashboard"
                     : "Go to Admin Dashboard"}
@@ -1234,9 +1224,7 @@ export function CategoryModuleWorkspace({
             </Link>
           </div>
           {sessionStatus === "authenticated" &&
-            (member?.role === "coordinator" ||
-              member?.role === "faculty" ||
-              member?.role === "department_admin") &&
+            (member?.role === "coordinator" || member?.role === "department_admin") &&
             modules.length > 0 && (
               <div className="pt-4 border-t border-border max-w-xl mx-auto space-y-2">
                 <p className="text-xs font-semibold text-text-muted">
@@ -1271,7 +1259,7 @@ export function CategoryModuleWorkspace({
             </span>
             <span className="text-xs font-semibold text-accent-text tabular-nums">
               {moduleMeta.weight > 0 ? `Weightage: ${moduleMeta.weight}% · ` : ""}
-              {role === "coordinator" || role === "faculty"
+              {role === "coordinator"
                 ? `${moduleCategories.length} Assigned Worksheet${moduleCategories.length === 1 ? "" : "s"}`
                 : `${moduleCategories.length} Worksheet${moduleCategories.length === 1 ? "" : "s"}`}
             </span>
@@ -1294,7 +1282,7 @@ export function CategoryModuleWorkspace({
             <span>
               {exportBusy
                 ? "Generating..."
-                : member?.role === "coordinator" || member?.role === "faculty"
+                : member?.role === "coordinator"
                 ? "Download Sheet Template"
                 : "Export Original Template"}
             </span>

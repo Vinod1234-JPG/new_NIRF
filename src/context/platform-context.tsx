@@ -659,10 +659,7 @@ export function PlatformProvider({
   }, []);
 
   const scopedModuleDeptId =
-    member &&
-    (member.role === "department_admin" ||
-      member.role === "coordinator" ||
-      member.role === "faculty")
+    member && (member.role === "department_admin" || member.role === "coordinator")
       ? member.department_id
       : member &&
         (member.role === "super_admin" || member.role === "developer" || member.role === "dean") &&
@@ -679,25 +676,26 @@ export function PlatformProvider({
     coveredCategoriesCount,
     totalInputCategoriesCount,
   } = useMemo(() => {
-    const isAssignedStaff = member?.role === "coordinator" || member?.role === "faculty";
-    const myAssignedIds = isAssignedStaff
-      ? assignments
-          .filter((a) => a.user_id === member.user_id)
-          .map((a) => a.category_id)
-      : [];
+    const myAssignedIds =
+      member?.role === "coordinator"
+        ? assignments
+            .filter((a) => a.user_id === member.user_id)
+            .map((a) => a.category_id)
+        : [];
 
-    const { modules: filteredModules, categories: filteredCategories } = isAssignedStaff
-      ? filterModulesAndCategoriesForCoordinator(
-          dynamicModules,
-          dynamicCategories,
-          scopedModuleDeptId,
-          myAssignedIds
-        )
-      : filterModulesAndCategoriesForDepartment(
-          dynamicModules,
-          dynamicCategories,
-          scopedModuleDeptId
-        );
+    const { modules: filteredModules, categories: filteredCategories } =
+      member?.role === "coordinator"
+        ? filterModulesAndCategoriesForCoordinator(
+            dynamicModules,
+            dynamicCategories,
+            scopedModuleDeptId,
+            myAssignedIds
+          )
+        : filterModulesAndCategoriesForDepartment(
+            dynamicModules,
+            dynamicCategories,
+            scopedModuleDeptId
+          );
 
     const vModules = sortModulesOrderWise(filteredModules);
     const vCategories = sortCategoriesOrderWise(filteredCategories, vModules);

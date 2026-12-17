@@ -6,7 +6,6 @@ import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
-import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
 import { usePortalQueries } from "@/features/queries/use-portal-queries";
 import { buildQueryRedirectHref } from "@/features/queries/types";
 import {
@@ -289,11 +288,6 @@ export function CoordinatorWorkspace() {
           title="Queries & Mistakes Flagged for You"
           subtitle="Sent by Dean, Super Admin, or HOD. Click Fix Mistake in Sheet to jump directly to that exact wrong section and row."
         />
-      )}
-
-      {/* Department Faculty Provisioning & Sheet Unlocking */}
-      {isAuthorizedCoord && (
-        <FacultyManagementPanel actorRole="coordinator" />
       )}
 
       {/* Assigned Categories Grid */}

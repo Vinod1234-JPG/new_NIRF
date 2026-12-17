@@ -53,12 +53,6 @@ const ROLES: RoleOption[] = [
     icon: "cal",
     dashboardPath: "/coordinator",
   },
-  {
-    role: "faculty",
-    label: "Faculty",
-    icon: "doc",
-    dashboardPath: "/faculty",
-  },
 ];
 
 export default function InstitutionalAccessPage() {
@@ -433,7 +427,6 @@ export default function InstitutionalAccessPage() {
         await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (
         chosenRole.role !== "coordinator" &&
-        chosenRole.role !== "faculty" &&
         aal?.nextLevel === "aal2" &&
         aal?.currentLevel !== "aal2"
       ) {

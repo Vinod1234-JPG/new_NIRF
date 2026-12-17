@@ -12,7 +12,6 @@ import { NirfModal, NirfPasswordInput } from "@/components/ui/nirf-ui";
 import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal";
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
-import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
 
 const TemplateUpdateModal = dynamic(
   () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
@@ -65,7 +64,6 @@ export function DepartmentAdminHub() {
       !["guidance", "analytics"].includes(c.view)
   );
   const deptCoordinators = members.filter((m) => m.role === "coordinator");
-  const deptFaculty = members.filter((m) => m.role === "faculty");
 
   const countsByCategory = useMemo(
     () => buildRecordCountByCategoryMap(overview, member?.department_id),
@@ -413,20 +411,16 @@ export function DepartmentAdminHub() {
         <div className="nirf-card p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-text-muted">
-              Coordinators &amp; Faculty
+              Department Coordinators
             </span>
             <span className="text-accent-display text-lg">
               <PortalIcon name="users" />
             </span>
           </div>
           <div className="my-2 font-display text-4xl font-bold text-text-primary tabular-nums">
-            {isAuthorizedHod ? `${deptCoordinators.length} / ${deptFaculty.length}` : "—"}
+            {isAuthorizedHod ? deptCoordinators.length : "—"}
           </div>
-          <p className="text-xs text-text-muted">
-            {isAuthorizedHod
-              ? `${deptCoordinators.length} Coordinator(s) · ${deptFaculty.length} Faculty`
-              : "No fixed account cap"}
-          </p>
+          <p className="text-xs text-text-muted">No fixed account cap</p>
         </div>
 
         <div className="nirf-card p-5 flex flex-col justify-between">
@@ -590,9 +584,6 @@ export function DepartmentAdminHub() {
           </div>
         )}
       </div>
-
-      {/* Department Faculty Accounts & Sheet Unlocking */}
-      <FacultyManagementPanel actorRole="department_admin" />
 
       {/* Coordinator Correction Queries Tracker */}
       {isAuthorizedHod && (

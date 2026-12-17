@@ -20,14 +20,13 @@ describe("Foundation Unit Tests", () => {
     expect(PALETTE_PRESETS.navy.accentColor).toBe("#087F82");
   });
 
-  it("six primary user roles are defined including Dean and Faculty", () => {
-    expect(roles).toHaveLength(6);
+  it("five primary user roles are defined including Dean", () => {
+    expect(roles).toHaveLength(5);
     expect(roles).toContain("developer");
     expect(roles).toContain("super_admin");
     expect(roles).toContain("dean");
     expect(roles).toContain("department_admin");
     expect(roles).toContain("coordinator");
-    expect(roles).toContain("faculty");
   });
 
   it("NIRF module reference weightages sum to 100%", () => {

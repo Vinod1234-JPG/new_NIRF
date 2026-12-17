@@ -2,10 +2,6 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { z } from "zod";
 import { identity, sameOrigin, withAdminPowers } from "@/features/portal/server";
-import {
-  filterSnapshotForMembership,
-  loadCustomModulesSnapshot,
-} from "@/features/portal/custom-modules-server";
 import { ProvisioningService } from "@/features/authentication/provisioning-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -16,7 +12,7 @@ const inviteSchema = z.object({
   action: z.literal("invite").optional(),
   name: z.string().trim().min(2).max(160),
   email: z.string().trim().email(),
-  role: z.enum(["super_admin", "dean", "department_admin", "coordinator", "faculty"]),
+  role: z.enum(["super_admin", "dean", "department_admin", "coordinator"]),
   department: z.string().uuid().optional().or(z.literal("")),
   password: z
     .string()
@@ -46,7 +42,6 @@ function loginPathForRole(role: string): string {
   if (role === "dean") return "/dean/login";
   if (role === "department_admin") return "/department-admin/login";
   if (role === "coordinator") return "/coordinator/login";
-  if (role === "faculty") return "/faculty/login";
   if (role === "super_admin") return "/super-admin/login";
   return "/auth/login";
 }
@@ -128,14 +123,11 @@ export async function POST(request: Request) {
     const canManage =
       // Developer may also manage Super Admin credentials.
       (membership.actualRole === "developer" &&
-        ["super_admin", "dean", "department_admin", "coordinator", "faculty"].includes(targetMember.role)) ||
+        ["super_admin", "dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
       (membership.role === "super_admin" &&
-        ["dean", "department_admin", "coordinator", "faculty"].includes(targetMember.role)) ||
+        ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
       (membership.role === "department_admin" &&
-        ["coordinator", "faculty"].includes(targetMember.role) &&
-        targetMember.department_id === membership.department_id) ||
-      (membership.role === "coordinator" &&
-        targetMember.role === "faculty" &&
+        targetMember.role === "coordinator" &&
         targetMember.department_id === membership.department_id);
 
     if (!canManage) {
@@ -487,74 +479,12 @@ export async function POST(request: Request) {
       after_values: { role: check.user.role, email: targetEmail },
     });
 
-    // When a Coordinator creates a Faculty account, auto-unlock all writable sheets assigned to that Coordinator
-    let autoUnlockedCount = 0;
-    if (
-      membership.role === "coordinator" &&
-      check.user.role === "faculty" &&
-      targetUserId &&
-      check.user.departmentId
-    ) {
-      const [{ data: coordAssigns }, snapshot] = await Promise.all([
-        admin
-          .from("nirf_assignments")
-          .select("category_id")
-          .eq("user_id", membership.user_id),
-        loadCustomModulesSnapshot(admin),
-      ]);
-      const deptVisible = filterSnapshotForMembership(snapshot, {
-        role: "department_admin",
-        department_id: check.user.departmentId,
-      });
-      const validDeptWritableIds = new Set(
-        deptVisible.categories
-          .filter(
-            (c) =>
-              c.scope === "verified-department-and-category-assignment" &&
-              !["guidance", "analytics"].includes(c.view)
-          )
-          .map((c) => c.id)
-      );
-      const uniqueCoordCatIds = Array.from(
-        new Set(
-          (coordAssigns || [])
-            .map((a) => String(a.category_id || "").trim())
-            .filter((catId) => validDeptWritableIds.has(catId))
-        )
-      );
-      if (uniqueCoordCatIds.length > 0) {
-        const { error: assignErr } = await admin.from("nirf_assignments").insert(
-          uniqueCoordCatIds.map((catId) => ({
-            user_id: targetUserId,
-            category_id: catId,
-          }))
-        );
-        if (!assignErr) {
-          autoUnlockedCount = uniqueCoordCatIds.length;
-          await admin.from("nirf_audit").insert({
-            actor_id: membership.user_id,
-            actor_role: membership.actualRole,
-            department_id: check.user.departmentId,
-            action: "assignment.set",
-            after_values: {
-              user_id: targetUserId,
-              category_ids: uniqueCoordCatIds,
-              source: "coordinator_faculty_auto_unlock",
-            },
-          });
-        }
-      }
-    }
-
     return NextResponse.json({
       ok: true,
       userId: targetUserId,
-      email: targetEmail,
-      loginPath: loginPathForRole(check.user.role || parsed.data.role),
       emailDispatched,
       directPasswordSet,
       activationLink,
-      autoUnlockedCount,
     });
   } catch {
     return NextResponse.json(

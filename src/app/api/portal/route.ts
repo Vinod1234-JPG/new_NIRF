@@ -53,16 +53,11 @@ async function fetchOverviewRows(params: {
   if (membership.role === "developer") return { data: [], error: false };
 
   const isDeptScopedRole =
-    membership.role === "department_admin" ||
-    membership.role === "coordinator" ||
-    membership.role === "faculty";
+    membership.role === "department_admin" || membership.role === "coordinator";
   if (isDeptScopedRole && !membership.department_id) {
     return { data: [], error: false };
   }
-  if (
-    (membership.role === "coordinator" || membership.role === "faculty") &&
-    (!assignedIds || assignedIds.length === 0)
-  ) {
+  if (membership.role === "coordinator" && (!assignedIds || assignedIds.length === 0)) {
     return { data: [], error: false };
   }
 
@@ -216,7 +211,7 @@ async function fetchAuditRows(params: {
     } else if (membership.role === "department_admin") {
       if (!membership.department_id) return { data: [], total: 0, error: false };
       query = query.eq("department_id", membership.department_id);
-    } else if (membership.role === "coordinator" || membership.role === "faculty") {
+    } else if (membership.role === "coordinator") {
       if (!membership.department_id) return { data: [], total: 0, error: false };
       query = query
         .eq("actor_id", membership.user_id)
@@ -304,7 +299,7 @@ async function fetchEvidenceRows(params: {
 }
 
 async function fetchMembersRows(client: SupabaseClient, membership: Membership) {
-  if (!["super_admin", "dean", "department_admin", "coordinator"].includes(membership.role)) {
+  if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
     return { data: [], error: false };
   }
   const adminClient = getAdminSupabaseClient();
@@ -317,11 +312,6 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
     if (membership.role === "department_admin") {
       if (!membership.department_id) return { data: [], error: false };
       query = query.eq("department_id", membership.department_id);
-    } else if (membership.role === "coordinator") {
-      if (!membership.department_id) return { data: [], error: false };
-      query = query
-        .eq("department_id", membership.department_id)
-        .eq("role", "faculty");
     }
     const result = await query;
     return result.error
@@ -331,21 +321,11 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
           error: false,
         };
   }
-  let fallbackQuery = client
+  const result = await client
     .from("nirf_memberships")
     .select("user_id,full_name,role,department_id,is_active")
     .neq("role", "developer")
     .order("full_name");
-  if (membership.role === "department_admin") {
-    if (!membership.department_id) return { data: [], error: false };
-    fallbackQuery = fallbackQuery.eq("department_id", membership.department_id);
-  } else if (membership.role === "coordinator") {
-    if (!membership.department_id) return { data: [], error: false };
-    fallbackQuery = fallbackQuery
-      .eq("department_id", membership.department_id)
-      .eq("role", "faculty");
-  }
-  const result = await fallbackQuery;
   return result.error
     ? { data: [], error: true }
     : {
@@ -416,7 +396,7 @@ export async function GET(request: Request) {
           timed("assignments", client.from("nirf_assignments").select("user_id,category_id")),
           timed(
             "members",
-            isPrivilegedAdmin || membership.role === "coordinator"
+            isPrivilegedAdmin
               ? fetchMembersRows(client, membership)
               : Promise.resolve({ data: [], error: false })
           ),
@@ -433,7 +413,7 @@ export async function GET(request: Request) {
       const loadedCycles = (cycles.data || []) as Array<{ id: string; name: string; year: number }>;
 
       const assignedIds =
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? ((assignments.data || []) as Array<{ user_id: string; category_id: string }>)
               .filter((a) => a.user_id === membership.user_id)
               .map((a) => a.category_id)
@@ -530,7 +510,7 @@ export async function GET(request: Request) {
       const t0 = performance.now();
       const [customSnapshot, assignRes] = await Promise.all([
         loadCustomModulesSnapshot(client),
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? client
               .from("nirf_assignments")
               .select("category_id")
@@ -538,7 +518,7 @@ export async function GET(request: Request) {
           : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
       ]);
       const assignedIds =
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? (assignRes.data || []).map((a) => a.category_id)
           : undefined;
       const effectiveDept =
@@ -604,7 +584,7 @@ export async function GET(request: Request) {
       }
 
       const assignedIds =
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? ((assignments.data || []) as Array<{ user_id: string; category_id: string }>)
               .filter((a) => a.user_id === membership.user_id)
               .map((a) => a.category_id)
@@ -647,7 +627,7 @@ export async function GET(request: Request) {
       }
       const [customSnapshot, assignRes] = await Promise.all([
         loadCustomModulesSnapshot(client),
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? client
               .from("nirf_assignments")
               .select("category_id")
@@ -655,7 +635,7 @@ export async function GET(request: Request) {
           : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
       ]);
       const assignedIds =
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? (assignRes.data || []).map((a) => a.category_id)
           : undefined;
       const ovRes = await fetchOverviewRows({
@@ -677,16 +657,14 @@ export async function GET(request: Request) {
         return NextResponse.json({ reports: [] });
       }
       const isDeptScopedRole =
-        membership.role === "department_admin" ||
-        membership.role === "coordinator" ||
-        membership.role === "faculty";
+        membership.role === "department_admin" || membership.role === "coordinator";
       if (isDeptScopedRole && !membership.department_id) {
         return NextResponse.json(action === "module_eval" ? { report: null } : { reports: [] });
       }
       const targetModuleCode = (url.searchParams.get("module") || "").trim().toUpperCase();
       const [customSnapshot, assignRes] = await Promise.all([
         loadCustomModulesSnapshot(client),
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? client
               .from("nirf_assignments")
               .select("category_id")
@@ -694,13 +672,10 @@ export async function GET(request: Request) {
           : Promise.resolve({ data: [] as Array<{ category_id: string }> }),
       ]);
       const assignedIds =
-        membership.role === "coordinator" || membership.role === "faculty"
+        membership.role === "coordinator"
           ? (assignRes.data || []).map((a) => a.category_id)
           : undefined;
-      if (
-        (membership.role === "coordinator" || membership.role === "faculty") &&
-        (!assignedIds || assignedIds.length === 0)
-      ) {
+      if (membership.role === "coordinator" && (!assignedIds || assignedIds.length === 0)) {
         return NextResponse.json(action === "module_eval" ? { report: null } : { reports: [] });
       }
       const scopedSnapshot = filterSnapshotForMembership(
@@ -816,9 +791,7 @@ export async function GET(request: Request) {
         return fail("Developer has no default access to institutional records.", 403);
       }
       const isDeptScopedRole =
-        membership.role === "department_admin" ||
-        membership.role === "coordinator" ||
-        membership.role === "faculty";
+        membership.role === "department_admin" || membership.role === "coordinator";
       if (isDeptScopedRole && !membership.department_id) {
         return fail("Your account is missing an owning department assignment.", 403);
       }
@@ -944,7 +917,7 @@ export async function GET(request: Request) {
     }
 
     if (action === "members") {
-      if (!["super_admin", "dean", "department_admin", "coordinator"].includes(membership.role)) {
+      if (!["super_admin", "dean", "department_admin"].includes(membership.role)) {
         return fail("User administration is not permitted.", 403);
       }
       const memRes = await fetchMembersRows(client, membership);
@@ -966,9 +939,7 @@ export async function GET(request: Request) {
         return fail("Developer cannot query record distributions.", 403);
       }
       const isDeptScopedRole =
-        membership.role === "department_admin" ||
-        membership.role === "coordinator" ||
-        membership.role === "faculty";
+        membership.role === "department_admin" || membership.role === "coordinator";
       if (isDeptScopedRole && !membership.department_id) {
         return fail("Your account is missing an owning department assignment.", 403);
       }
@@ -1085,9 +1056,7 @@ export async function POST(request: Request) {
         return fail("Choose a valid department.");
 
       const isDeptScopedRole =
-        membership.role === "department_admin" ||
-        membership.role === "coordinator" ||
-        membership.role === "faculty";
+        membership.role === "department_admin" || membership.role === "coordinator";
       if (isDeptScopedRole) {
         if (!membership.department_id) {
           return fail("Your account is missing an owning department assignment.", 403);
@@ -1095,7 +1064,7 @@ export async function POST(request: Request) {
         if (category.scope !== "verified-department-and-category-assignment") {
           return fail("Institutional categories are editable by Super Admin only.", 403);
         }
-        if (membership.role === "coordinator" || membership.role === "faculty") {
+        if (membership.role === "coordinator") {
           const { data: assignHit } = await client
             .from("nirf_assignments")
             .select("category_id")
@@ -1103,12 +1072,7 @@ export async function POST(request: Request) {
             .eq("category_id", category.id)
             .maybeSingle();
           if (!assignHit) {
-            return fail(
-              membership.role === "faculty"
-                ? "This worksheet template has not been unlocked for your Faculty account."
-                : "This worksheet template is not assigned to your coordinator account.",
-              403
-            );
+            return fail("This worksheet template is not assigned to your coordinator account.", 403);
           }
         }
       }
@@ -1170,8 +1134,8 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "assignment.sync") {
-      if (!["super_admin", "department_admin", "coordinator"].includes(membership.role)) {
-        return fail("You are not permitted to manage worksheet assignments.", 403);
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
+        return fail("You are not permitted to manage coordinator assignments.", 403);
       }
       const adminClient = getAdminSupabaseClient();
       if (!adminClient) {
@@ -1182,7 +1146,7 @@ export async function POST(request: Request) {
         ? body.data.category_ids
         : [];
       if (!uuid.safeParse(targetUserId).success) {
-        return fail("Select a valid team member.");
+        return fail("Select a valid coordinator.");
       }
 
       const { data: targetMember } = await adminClient
@@ -1191,16 +1155,8 @@ export async function POST(request: Request) {
         .eq("user_id", targetUserId)
         .maybeSingle();
 
-      if (!targetMember || !["coordinator", "faculty"].includes(targetMember.role)) {
-        return fail("Target account must be a coordinator or department faculty member.", 404);
-      }
-      if (membership.role === "coordinator") {
-        if (targetMember.role !== "faculty") {
-          return fail("Coordinators can only unlock worksheets for Department Faculty.", 403);
-        }
-        if (!membership.department_id || targetMember.department_id !== membership.department_id) {
-          return fail("Cross-department assignment denied.", 403);
-        }
+      if (!targetMember || targetMember.role !== "coordinator") {
+        return fail("Target account is not a coordinator.", 404);
       }
       if (
         membership.role === "department_admin" &&
@@ -1214,27 +1170,11 @@ export async function POST(request: Request) {
         role: "department_admin",
         department_id: targetMember.department_id,
       });
-      let allowedDeptCatIds = new Set(
+      const allowedDeptCatIds = new Set(
         deptVisible.categories
           .filter((c) => c.scope === "verified-department-and-category-assignment")
           .map((c) => c.id)
       );
-
-      if (membership.role === "coordinator") {
-        const { data: coordAssigns, error: coordAssignErr } = await adminClient
-          .from("nirf_assignments")
-          .select("category_id")
-          .eq("user_id", membership.user_id);
-        if (coordAssignErr) {
-          return fail(`Failed to verify coordinator sheet access: ${coordAssignErr.message}`, 500);
-        }
-        const coordCatSet = new Set(
-          (coordAssigns || []).map((row) => String(row.category_id))
-        );
-        allowedDeptCatIds = new Set(
-          Array.from(allowedDeptCatIds).filter((id) => coordCatSet.has(id))
-        );
-      }
 
       const cleanCatIds = Array.from(
         new Set(
@@ -1278,7 +1218,7 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "member.disable" || body.action === "member.enable") {
-      if (!["super_admin", "department_admin", "coordinator"].includes(membership.role)) {
+      if (!["super_admin", "department_admin"].includes(membership.role)) {
         return fail("You are not authorized to change member activation state.", 403);
       }
       const nextActive = body.action === "member.enable";
@@ -1316,12 +1256,9 @@ export async function POST(request: Request) {
 
       const canManage =
         (membership.role === "super_admin" &&
-          ["dean", "department_admin", "coordinator", "faculty"].includes(targetMember.role)) ||
+          ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
         (membership.role === "department_admin" &&
-          ["coordinator", "faculty"].includes(targetMember.role) &&
-          targetMember.department_id === membership.department_id) ||
-        (membership.role === "coordinator" &&
-          targetMember.role === "faculty" &&
+          targetMember.role === "coordinator" &&
           targetMember.department_id === membership.department_id);
 
       if (!canManage) {

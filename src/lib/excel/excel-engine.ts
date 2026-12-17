@@ -1485,8 +1485,7 @@ export class ExcelEngine {
         role === "super_admin" ||
         (cat.scope === "verified-department-and-category-assignment" &&
           (role === "department_admin" ||
-            ((role === "coordinator" || role === "faculty") &&
-              assignedCategoryIds.includes(cat.id))));
+            (role === "coordinator" && assignedCategoryIds.includes(cat.id))));
 
       if (!isAuthorizedSheet) {
         sheetResults.push({
