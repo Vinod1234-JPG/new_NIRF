@@ -13,6 +13,7 @@ import type { TemplateUpdateTarget } from "@/components/ui/template-update-modal
 import { LiveFormulaPanel } from "@/components/ui/live-formula-panel";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
+import { ApprovalQueuePanel } from "@/components/pipeline/approval-queue-panel";
 
 const TemplateUpdateModal = dynamic(
   () => import("@/components/ui/template-update-modal").then((m) => m.TemplateUpdateModal),
@@ -593,6 +594,9 @@ export function DepartmentAdminHub() {
 
       {/* Department Faculty Accounts & Sheet Unlocking */}
       <FacultyManagementPanel actorRole="department_admin" />
+
+      {/* HOD Verification Queue */}
+      {isAuthorizedHod && <ApprovalQueuePanel reviewerRole="department_admin" />}
 
       {/* Coordinator Correction Queries Tracker */}
       {isAuthorizedHod && (

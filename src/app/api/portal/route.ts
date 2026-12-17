@@ -18,10 +18,15 @@ import {
   isCategoryAllocatedToMembership,
   loadBrandingConfigRows,
   loadCustomModulesSnapshot,
+  loadPipelineSettings,
   resolveCategoryMetadata,
   savePortalRecordServer,
   stripServerOnlyFormulaSpecs,
 } from "@/features/portal/custom-modules-server";
+import {
+  getVisibleApprovalStagesForRole,
+  resolveInitialApprovalStage,
+} from "@/features/portal/pipeline";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Membership, PortalModule, Category } from "@/features/portal/model";
@@ -85,9 +90,7 @@ async function fetchOverviewRows(params: {
     return { data: [], error: false };
   }
 
-  // After verifying membership, department lock, and assigned categories server-side,
-  // use service-role reader (when available) so nirf_overview avoids redundant per-row RLS
-  // nirf_access() checks that hit Postgres 8s statement_timeout for HODs/Coordinators.
+  const visibleStages = getVisibleApprovalStagesForRole(membership.role);
   const queryClient = getAdminSupabaseClient() || client;
 
   type OverviewRow = {
@@ -98,19 +101,20 @@ async function fetchOverviewRows(params: {
   };
 
   let overviewRows: OverviewRow[] = [];
-  const rpcPaginated = await fetchAllRecordsPaginated<OverviewRow>(
+  const rpcByStage = await fetchAllRecordsPaginated<OverviewRow>(
     (from, to) =>
       queryClient
-        .rpc("nirf_overview", {
+        .rpc("nirf_overview_by_stage", {
           p_cycle: cycle,
           p_department: effectiveDept,
+          p_stages: visibleStages,
         })
         .range(from, to),
     10000
   );
 
-  if (!rpcPaginated.error) {
-    overviewRows = rpcPaginated.data;
+  if (!rpcByStage.error) {
+    overviewRows = rpcByStage.data;
   } else {
     const allowedCatIds = Array.from(
       new Set(adminDeptScoped.categories.map((c) => c.id))
@@ -120,6 +124,7 @@ async function fetchOverviewRows(params: {
       catChunks.push(allowedCatIds.slice(i, i + 60));
     }
 
+    let stageFilterSupported = true;
     const chunkResults = await Promise.all(
       catChunks.map((catChunk) =>
         fetchAllRecordsPaginated<{
@@ -131,6 +136,7 @@ async function fetchOverviewRows(params: {
             .from("nirf_records")
             .select("category_id,department_id,updated_at")
             .in("category_id", catChunk)
+            .in("approval_stage", visibleStages)
             .is("deleted_at", null)
             .order("id", { ascending: true })
             .range(from, to);
@@ -141,30 +147,48 @@ async function fetchOverviewRows(params: {
       )
     );
 
-    if (chunkResults.some((r) => r.error)) {
-      return { data: [], error: true };
+    if (chunkResults.some((r) => r.error && /approval_stage/i.test(r.error))) {
+      stageFilterSupported = false;
     }
-    const groupedMap = new Map<string, OverviewRow>();
-    for (const chunkRes of chunkResults) {
-      for (const r of chunkRes.data || []) {
-        const key = `${r.category_id}::${r.department_id || "INST"}`;
-        const cur = groupedMap.get(key);
-        if (cur) {
-          cur.records += 1;
-          if (r.updated_at && r.updated_at > cur.last_updated) {
-            cur.last_updated = r.updated_at;
+
+    if (!stageFilterSupported) {
+      const legacyRpc = await fetchAllRecordsPaginated<OverviewRow>(
+        (from, to) =>
+          queryClient
+            .rpc("nirf_overview", {
+              p_cycle: cycle,
+              p_department: effectiveDept,
+            })
+            .range(from, to),
+        10000
+      );
+      if (legacyRpc.error) return { data: [], error: true };
+      overviewRows = legacyRpc.data;
+    } else if (chunkResults.some((r) => r.error)) {
+      return { data: [], error: true };
+    } else {
+      const groupedMap = new Map<string, OverviewRow>();
+      for (const chunkRes of chunkResults) {
+        for (const r of chunkRes.data || []) {
+          const key = `${r.category_id}::${r.department_id || "INST"}`;
+          const cur = groupedMap.get(key);
+          if (cur) {
+            cur.records += 1;
+            if (r.updated_at && r.updated_at > cur.last_updated) {
+              cur.last_updated = r.updated_at;
+            }
+          } else {
+            groupedMap.set(key, {
+              category_id: r.category_id,
+              department_id: r.department_id || null,
+              records: 1,
+              last_updated: r.updated_at || "",
+            });
           }
-        } else {
-          groupedMap.set(key, {
-            category_id: r.category_id,
-            department_id: r.department_id || null,
-            records: 1,
-            last_updated: r.updated_at || "",
-          });
         }
       }
+      overviewRows = Array.from(groupedMap.values());
     }
-    overviewRows = Array.from(groupedMap.values());
   }
 
   return {
@@ -404,7 +428,7 @@ export async function GET(request: Request) {
         membership.role
       );
 
-      const [departments, cycles, brandingRows, rawSnapshot, assignments, membersRes] =
+      const [departments, cycles, brandingRows, rawSnapshot, assignments, membersRes, pipelineSettings] =
         await Promise.all([
           timed("departments", client.from("nirf_departments").select("id,code,name").order("name")),
           timed(
@@ -420,6 +444,7 @@ export async function GET(request: Request) {
               ? fetchMembersRows(client, membership)
               : Promise.resolve({ data: [], error: false })
           ),
+          timed("pipeline", loadPipelineSettings(client)),
         ]);
 
       if (departments.error || cycles.error || assignments.error) {
@@ -513,6 +538,7 @@ export async function GET(request: Request) {
           auditLogs: auditRes.data,
           members: membersRes.data,
           evidence: evRes.data,
+          pipelineSettings,
         },
         {
           headers: {
@@ -732,6 +758,7 @@ export async function GET(request: Request) {
         )
         .map((c) => c.id);
 
+      const visibleEvalStages = getVisibleApprovalStagesForRole(membership.role);
       const queryClient = getAdminSupabaseClient() || client;
       const recordsByCat: Record<string, Array<Record<string, string | number>>> = {};
       if (targetCatIds.length > 0) {
@@ -740,7 +767,7 @@ export async function GET(request: Request) {
           chunks.push(targetCatIds.slice(i, i + 40));
         }
 
-        const chunkResults = await Promise.all(
+        let chunkResults = await Promise.all(
           chunks.map((catChunk) =>
             fetchAllRecordsPaginated(
               (from, to) => {
@@ -748,6 +775,7 @@ export async function GET(request: Request) {
                   .from("nirf_records")
                   .select("id,category_id,values,source_row,created_at")
                   .in("category_id", catChunk)
+                  .in("approval_stage", visibleEvalStages)
                   .is("deleted_at", null)
                   .order("created_at", { ascending: true })
                   .order("id", { ascending: true })
@@ -760,6 +788,28 @@ export async function GET(request: Request) {
             )
           )
         );
+        if (chunkResults.some((r) => r.error && /approval_stage/i.test(r.error))) {
+          chunkResults = await Promise.all(
+            chunks.map((catChunk) =>
+              fetchAllRecordsPaginated(
+                (from, to) => {
+                  let recQuery = queryClient
+                    .from("nirf_records")
+                    .select("id,category_id,values,source_row,created_at")
+                    .in("category_id", catChunk)
+                    .is("deleted_at", null)
+                    .order("created_at", { ascending: true })
+                    .order("id", { ascending: true })
+                    .range(from, to);
+                  if (cycle) recQuery = recQuery.eq("cycle_id", cycle);
+                  if (effectiveDept) recQuery = recQuery.eq("department_id", effectiveDept);
+                  return recQuery;
+                },
+                50000
+              )
+            )
+          );
+        }
 
         const allRecs: Array<{
           id: string;
@@ -846,15 +896,34 @@ export async function GET(request: Request) {
       const locateRecordRaw = (url.searchParams.get("locateRecord") || "").trim();
       const locateRecordId = uuid.safeParse(locateRecordRaw).success ? locateRecordRaw : "";
 
+      type RecordQueryRow = {
+        id: string;
+        category_id: string;
+        cycle_id: string;
+        department_id: string | null;
+        values: Record<string, string | number>;
+        revision: number;
+        updated_at: string;
+        source_row: number | null;
+        created_at?: string;
+        approval_stage?: string;
+        submitted_role?: string | null;
+        rejection_reason?: string | null;
+        approval_updated_at?: string | null;
+      };
+      const visibleRecordStages = getVisibleApprovalStagesForRole(membership.role, {
+        includeRejectedInSheet: true,
+      });
       const queryClient = getAdminSupabaseClient() || client;
-      const result = await fetchAllRecordsPaginated(
+      let result = await fetchAllRecordsPaginated<RecordQueryRow>(
         (from, to) => {
           let query = queryClient
             .from("nirf_records")
             .select(
-              "id,category_id,cycle_id,department_id,values,revision,updated_at,source_row,created_at"
+              "id,category_id,cycle_id,department_id,values,revision,updated_at,source_row,created_at,approval_stage,submitted_role,rejection_reason,approval_updated_at"
             )
-            .eq("category_id", category);
+            .eq("category_id", category)
+            .in("approval_stage", visibleRecordStages);
           query = isArchived
             ? query.not("deleted_at", "is", null)
             : query.is("deleted_at", null);
@@ -867,20 +936,32 @@ export async function GET(request: Request) {
         },
         50000
       );
+      if (result.error && /approval_stage|submitted_role|rejection_reason/i.test(result.error)) {
+        result = await fetchAllRecordsPaginated<RecordQueryRow>(
+          (from, to) => {
+            let query = queryClient
+              .from("nirf_records")
+              .select(
+                "id,category_id,cycle_id,department_id,values,revision,updated_at,source_row,created_at"
+              )
+              .eq("category_id", category);
+            query = isArchived
+              ? query.not("deleted_at", "is", null)
+              : query.is("deleted_at", null);
+            if (cycle) query = query.eq("cycle_id", cycle);
+            if (effectiveDept) query = query.eq("department_id", effectiveDept);
+            return query
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to);
+          },
+          50000
+        );
+      }
       if (result.error) {
         return fail("Records could not be loaded.", 503);
       }
-      let rawRows = (result.data || []) as Array<{
-        id: string;
-        category_id: string;
-        cycle_id: string;
-        department_id: string | null;
-        values: Record<string, string | number>;
-        revision: number;
-        updated_at: string;
-        source_row: number | null;
-        created_at?: string;
-      }>;
+      let rawRows = (result.data || []) as RecordQueryRow[];
       if (search) {
         rawRows = rawRows.filter((row) =>
           Object.values(row.values || {}).some((val) =>
@@ -1120,6 +1201,13 @@ export async function POST(request: Request) {
         : body.department || null;
 
       const adminClient = getAdminSupabaseClient();
+      const pipelineSettings = await loadPipelineSettings(adminClient || client, {
+        forceFresh: true,
+      });
+      const initialStage = resolveInitialApprovalStage(
+        membership.actualRole,
+        pipelineSettings
+      );
       if (adminClient && category.isCustom) {
         const saved = await savePortalRecordServer({
           adminClient,
@@ -1132,6 +1220,7 @@ export async function POST(request: Request) {
           id: body.id || null,
           revision: body.revision || null,
           deleted: body.deleted === true,
+          approvalStage: initialStage,
         });
         if (saved.error) {
           return fail(
@@ -1141,7 +1230,7 @@ export async function POST(request: Request) {
             409
           );
         }
-        return NextResponse.json({ data: saved.data });
+        return NextResponse.json({ data: saved.data, approvalStage: initialStage });
       }
 
       if (membership.role === "dean") {
@@ -1166,7 +1255,21 @@ export async function POST(request: Request) {
           409
         );
       }
-      return NextResponse.json({ data: result.data });
+      const savedRpcRow = result.data as Record<string, unknown> | null;
+      if (adminClient && savedRpcRow?.id && body.deleted !== true) {
+        await adminClient
+          .from("nirf_records")
+          .update({
+            approval_stage: initialStage,
+            submitted_by: membership.user_id,
+            submitted_role: membership.actualRole,
+            rejection_reason: null,
+            approval_updated_at: new Date().toISOString(),
+            approval_updated_by: membership.user_id,
+          })
+          .eq("id", String(savedRpcRow.id));
+      }
+      return NextResponse.json({ data: savedRpcRow, approvalStage: initialStage });
     }
 
     if (body.action === "assignment.sync") {

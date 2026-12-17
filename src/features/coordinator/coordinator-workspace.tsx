@@ -7,6 +7,7 @@ import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
+import { ApprovalQueuePanel } from "@/components/pipeline/approval-queue-panel";
 import { usePortalQueries } from "@/features/queries/use-portal-queries";
 import { buildQueryRedirectHref } from "@/features/queries/types";
 import {
@@ -281,6 +282,11 @@ export function CoordinatorWorkspace() {
           </p>
         </div>
       </div>
+
+      {/* Coordinator Approval Queue */}
+      {isAuthorizedCoord && member?.role === "coordinator" && (
+        <ApprovalQueuePanel reviewerRole="coordinator" />
+      )}
 
       {/* Reviewer Mistake Queries Inbox */}
       {isAuthorizedCoord && (

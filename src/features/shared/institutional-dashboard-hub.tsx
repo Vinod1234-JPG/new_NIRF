@@ -47,6 +47,8 @@ import {
 import { buildZip } from "@/lib/zip-store";
 import { ConsolidatedExportButton } from "./consolidated-export";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
+import { SuperAdminPipelinePanel } from "@/components/pipeline/super-admin-pipeline-panel";
+import { ApprovalQueuePanel } from "@/components/pipeline/approval-queue-panel";
 import { formatDateTime } from "@/lib/format-date";
 
 /** Department progress bar colours: complete, 50-99%, below 50%. */
@@ -1968,6 +1970,14 @@ export function InstitutionalDashboardHub({
           title={`Live Formula & Aggregate Calculations${selectedScopeDept ? ` (${selectedScopeDept.code})` : ""}`}
         />
       )}
+
+      {/* Upload & Approval Pipeline Controls (Super Admin toggles / Dean approval queue) */}
+      {isAuthorizedForView &&
+        (isSuperAdmin ? (
+          <SuperAdminPipelinePanel />
+        ) : (
+          <ApprovalQueuePanel reviewerRole="dean" />
+        ))}
 
       {/* Institutional Queries Tracker (Super Admin & Dean) */}
       {isAuthorizedForView && (

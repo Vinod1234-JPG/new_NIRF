@@ -11,6 +11,12 @@ import {
   sortModulesOrderWise,
   countDatesInText,
 } from "./model";
+import {
+  type ApprovalStage,
+  type PipelineSettings,
+  DEFAULT_PIPELINE_SETTINGS,
+  normalizePipelineSettings,
+} from "./pipeline";
 
 export interface CustomModulesSnapshot {
   kind: "custom_modules";
@@ -35,6 +41,11 @@ let cachedBrandingConfigRows: {
   fetchedAt: number;
   limit: number;
   rows: Array<{ id: number; value: Record<string, unknown>; created_at: string }>;
+} | null = null;
+
+let cachedPipelineSettings: {
+  fetchedAt: number;
+  settings: PipelineSettings;
 } | null = null;
 
 let cachedAdminClient: { key: string; client: SupabaseClient } | null = null;
@@ -236,7 +247,7 @@ export async function loadBrandingConfigRows(
   const { data, error } = await client
     .from("nirf_config")
     .select("id,value,created_at")
-    .or("value->>kind.is.null,value->>kind.neq.custom_modules")
+    .or("value->>kind.is.null,and(value->>kind.neq.custom_modules,value->>kind.neq.pipeline_settings)")
     .order("id", { ascending: false })
     .limit(limit);
 
@@ -244,7 +255,7 @@ export async function loadBrandingConfigRows(
   const rows = data
     .filter((row) => {
       const v = row?.value as Record<string, unknown> | undefined;
-      return !v || v.kind !== "custom_modules";
+      return !v || (v.kind !== "custom_modules" && v.kind !== "pipeline_settings");
     })
     .map((row) => ({
       id: Number(row.id),
@@ -256,10 +267,77 @@ export async function loadBrandingConfigRows(
   return rows;
 }
 
+export async function loadPipelineSettings(
+  client: SupabaseClient,
+  opts?: { forceFresh?: boolean }
+): Promise<PipelineSettings> {
+  const now = Date.now();
+  if (!opts?.forceFresh && cachedPipelineSettings && now - cachedPipelineSettings.fetchedAt < 5_000) {
+    return cachedPipelineSettings.settings;
+  }
+  const reader = getAdminSupabaseClient() || client;
+  const { data, error } = await reader
+    .from("nirf_config")
+    .select("value")
+    .contains("value", { kind: "pipeline_settings" })
+    .order("id", { ascending: false })
+    .limit(1);
+
+  if (error || !data || data.length === 0) {
+    const fallback = { ...DEFAULT_PIPELINE_SETTINGS };
+    if (!error) {
+      cachedPipelineSettings = { fetchedAt: now, settings: fallback };
+    }
+    return fallback;
+  }
+
+  const normalized = normalizePipelineSettings(data[0].value);
+  cachedPipelineSettings = { fetchedAt: now, settings: normalized };
+  return normalized;
+}
+
+export async function savePipelineSettings(
+  adminClient: SupabaseClient,
+  userId: string,
+  settings: PipelineSettings
+): Promise<{ settings: PipelineSettings; error: string | null }> {
+  const nowIso = new Date().toISOString();
+  const payload = {
+    kind: "pipeline_settings",
+    coordinatorApproval: Boolean(settings.coordinatorApproval),
+    hodApproval: Boolean(settings.hodApproval),
+    deanApproval: Boolean(settings.deanApproval),
+    updatedAt: nowIso,
+    updatedBy: userId,
+  };
+  const { data: inserted, error } = await adminClient
+    .from("nirf_config")
+    .insert({ value: payload, created_by: userId })
+    .select("id")
+    .single();
+
+  if (error) {
+    return { settings: normalizePipelineSettings(payload), error: error.message };
+  }
+
+  if (inserted?.id) {
+    await adminClient
+      .from("nirf_config")
+      .delete()
+      .contains("value", { kind: "pipeline_settings" })
+      .lt("id", inserted.id);
+  }
+
+  const normalized = normalizePipelineSettings(payload);
+  cachedPipelineSettings = { fetchedAt: Date.now(), settings: normalized };
+  return { settings: normalized, error: null };
+}
+
 export function invalidateCustomModulesSnapshotCache(): void {
   cachedCustomModulesSnapshot = null;
   inFlightCustomModulesSnapshot = null;
   cachedBrandingConfigRows = null;
+  cachedPipelineSettings = null;
 }
 
 /**
@@ -489,6 +567,7 @@ export async function savePortalRecordServer(params: {
   id?: string | null;
   revision?: number | null;
   deleted?: boolean;
+  approvalStage?: ApprovalStage;
 }): Promise<{ data?: Record<string, unknown>; error?: string }> {
   const {
     adminClient,
@@ -501,6 +580,7 @@ export async function savePortalRecordServer(params: {
     id,
     revision,
     deleted,
+    approvalStage = "approved",
   } = params;
 
   if (["guidance", "analytics"].includes(category.view)) {
@@ -581,7 +661,8 @@ export async function savePortalRecordServer(params: {
       return { data: duplicateHit as Record<string, unknown> };
     }
 
-    const { data, error } = await adminClient
+    const nowIso = new Date().toISOString();
+    let { data, error } = await adminClient
       .from("nirf_records")
       .insert({
         category_id: category.id,
@@ -590,9 +671,31 @@ export async function savePortalRecordServer(params: {
         values,
         created_by: userId,
         updated_by: userId,
+        approval_stage: approvalStage,
+        submitted_by: userId,
+        submitted_role: actorRole,
+        rejection_reason: null,
+        approval_updated_at: nowIso,
+        approval_updated_by: userId,
       })
       .select("*")
       .single();
+    if (error && /approval_stage|submitted_by/i.test(error.message || "")) {
+      const legacy = await adminClient
+        .from("nirf_records")
+        .insert({
+          category_id: category.id,
+          cycle_id: cycleId,
+          department_id: departmentId,
+          values,
+          created_by: userId,
+          updated_by: userId,
+        })
+        .select("*")
+        .single();
+      data = legacy.data;
+      error = legacy.error;
+    }
     if (error || !data) {
       return { error: error?.message || "Failed to insert record" };
     }
@@ -618,20 +721,47 @@ export async function savePortalRecordServer(params: {
     }
     oldRow = existing;
 
-    const { data, error } = await adminClient
+    const nowIso = new Date().toISOString();
+    const nextPatch: Record<string, unknown> = {
+      values,
+      revision: Number(existing.revision || 0) + 1,
+      updated_by: userId,
+      updated_at: nowIso,
+      deleted_at: deleted ? nowIso : null,
+    };
+    if (!deleted) {
+      nextPatch.approval_stage = approvalStage;
+      nextPatch.submitted_by = userId;
+      nextPatch.submitted_role = actorRole;
+      nextPatch.rejection_reason = null;
+      nextPatch.approval_updated_at = nowIso;
+      nextPatch.approval_updated_by = userId;
+    }
+    let { data, error } = await adminClient
       .from("nirf_records")
-      .update({
-        values,
-        revision: Number(existing.revision || 0) + 1,
-        updated_by: userId,
-        updated_at: new Date().toISOString(),
-        deleted_at: deleted ? new Date().toISOString() : null,
-      })
+      .update(nextPatch)
       .eq("id", id)
       // Compare-and-swap: only update if nobody saved since this revision was read.
       .eq("revision", existing.revision)
       .select("*")
       .maybeSingle();
+    if (error && /approval_stage|submitted_by/i.test(error.message || "")) {
+      const legacy = await adminClient
+        .from("nirf_records")
+        .update({
+          values,
+          revision: Number(existing.revision || 0) + 1,
+          updated_by: userId,
+          updated_at: nowIso,
+          deleted_at: deleted ? nowIso : null,
+        })
+        .eq("id", id)
+        .eq("revision", existing.revision)
+        .select("*")
+        .maybeSingle();
+      data = legacy.data;
+      error = legacy.error;
+    }
     if (error) {
       return { error: error.message || "Failed to update record" };
     }
@@ -1106,13 +1236,22 @@ export async function bulkInsertPortalRecordsOrdered(params: {
   category: Category;
   cycleId: string;
   items: Array<{ departmentId: string | null; values: Record<string, unknown>; sourceRow?: number | null }>;
+  approvalStage?: ApprovalStage;
 }): Promise<{
   inserted: number;
   skippedDuplicates: number;
   cleanedExcess: number;
   error: string | null;
 }> {
-  const { adminClient, userId, actorRole, category, cycleId, items } = params;
+  const {
+    adminClient,
+    userId,
+    actorRole,
+    category,
+    cycleId,
+    items,
+    approvalStage = "approved",
+  } = params;
   if (items.length === 0) {
     return { inserted: 0, skippedDuplicates: 0, cleanedExcess: 0, error: null };
   }
@@ -1252,10 +1391,31 @@ export async function bulkInsertPortalRecordsOrdered(params: {
         updated_by: userId,
         created_at: ts,
         updated_at: ts,
+        approval_stage: approvalStage,
+        submitted_by: userId,
+        submitted_role: actorRole,
+        rejection_reason: null,
+        approval_updated_at: ts,
+        approval_updated_by: userId,
       };
     });
 
-    const { error } = await adminClient.from("nirf_records").insert(rows);
+    let { error } = await adminClient.from("nirf_records").insert(rows);
+    if (error && /approval_stage|submitted_by/i.test(error.message || "")) {
+      const legacyRows = rows.map((r) => ({
+        category_id: r.category_id,
+        cycle_id: r.cycle_id,
+        department_id: r.department_id,
+        values: r.values,
+        ...("source_row" in r && r.source_row !== undefined ? { source_row: r.source_row } : {}),
+        created_by: r.created_by,
+        updated_by: r.updated_by,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+      const legacy = await adminClient.from("nirf_records").insert(legacyRows);
+      error = legacy.error;
+    }
     if (error) {
       if (inserted === 0) await restoreSuperseded();
       return { inserted, skippedDuplicates, cleanedExcess, error: error.message };

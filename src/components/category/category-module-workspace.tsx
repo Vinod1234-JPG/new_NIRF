@@ -38,6 +38,7 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { formatDate, formatDateTime, formatDateValue } from "@/lib/format-date";
+import { approvalStageBadgeMeta } from "@/features/portal/pipeline";
 import {
   canRaiseQueryRole,
   queryStatusMeta,
@@ -695,12 +696,22 @@ export function CategoryModuleWorkspace({
       if (!res.ok) {
         throw new Error(json.error || "Database rejected record save.");
       }
+      const stageMeta = json.approvalStage
+        ? approvalStageBadgeMeta(json.approvalStage)
+        : null;
       setFormMode(null);
       setActionBanner({
         tone: "success",
-        text: "Record validated and committed to Supabase. Dashboards updated.",
+        text:
+          stageMeta && json.approvalStage !== "approved"
+            ? `Record saved and queued for: ${stageMeta.label}.`
+            : "Record validated and committed to Supabase. Dashboards updated.",
       });
-      await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
+      await Promise.all([
+        loadCategoryData(),
+        refreshWorkspace({ silent: true }),
+        queryClient.invalidateQueries({ queryKey: ["portal", "pipeline"] }),
+      ]);
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Failed to save record."
@@ -915,13 +926,20 @@ export function CategoryModuleWorkspace({
         ]
           .filter(Boolean)
           .join(", ");
+        const stageMeta = json.approvalStage
+          ? approvalStageBadgeMeta(json.approvalStage)
+          : null;
         setActionBanner({
           tone: "success",
           text: `Imported ${json.committed} verified record(s)${sheetSummary}${
             dupParts ? ` · ${dupParts}` : ""
-          }.`,
+          }.${stageMeta && json.approvalStage !== "approved" ? ` Routed to: ${stageMeta.label}.` : ""}`,
         });
-        await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
+        await Promise.all([
+          loadCategoryData(),
+          refreshWorkspace({ silent: true }),
+          queryClient.invalidateQueries({ queryKey: ["portal", "pipeline"] }),
+        ]);
       } else {
         setImportPreview(json);
       }
@@ -2215,6 +2233,21 @@ export function CategoryModuleWorkspace({
                           </td>
                           <td className="text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5">
+                              {rec.approval_stage && rec.approval_stage !== "approved" && (() => {
+                                const stageBadge = approvalStageBadgeMeta(rec.approval_stage);
+                                return (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${stageBadge.toneClass}`}
+                                    title={
+                                      rec.approval_stage === "rejected" && rec.rejection_reason
+                                        ? `${stageBadge.label}: ${rec.rejection_reason}`
+                                        : stageBadge.label
+                                    }
+                                  >
+                                    {stageBadge.shortLabel}
+                                  </span>
+                                );
+                              })()}
                               {openRowQueries.length > 0 && (
                                 <button
                                   type="button"

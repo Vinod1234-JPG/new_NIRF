@@ -33,6 +33,11 @@ import {
   CalculationEngine,
   WeightedScoreResult,
 } from "@/formula-engine/calculation-engine";
+import {
+  DEFAULT_PIPELINE_SETTINGS,
+  normalizePipelineSettings,
+  type PipelineSettings,
+} from "@/features/portal/pipeline";
 
 export type SessionStatus =
   | "loading"
@@ -115,6 +120,8 @@ interface PlatformContextType {
   allModules: PortalModule[];
   allCategories: Category[];
   categoryById: (id: string) => Category | undefined;
+  pipelineSettings: PipelineSettings;
+  setPipelineSettings: (next: PipelineSettings) => void;
   branding: PlatformBranding;
   setPreviewPalette: (palette: ThemePalette) => void;
   refreshWorkspace: (opts?: { silent?: boolean }) => Promise<void>;
@@ -203,6 +210,9 @@ export function PlatformProvider({
   const [dynamicModules, setDynamicModules] = useState<PortalModule[]>([]);
   const [dynamicCategories, setDynamicCategories] = useState<Category[]>([]);
   const [branding, setBranding] = useState<PlatformBranding>(initialBranding);
+  const [pipelineSettings, setPipelineSettings] = useState<PipelineSettings>(
+    DEFAULT_PIPELINE_SETTINGS
+  );
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
@@ -425,6 +435,9 @@ export function PlatformProvider({
         }
       }
 
+      if (data.pipelineSettings) {
+        setPipelineSettings(normalizePipelineSettings(data.pipelineSettings));
+      }
       if (data.config?.value) {
         const serverPalette: ThemePalette =
           data.config.value.palette === "navy" ? "navy" : "forest";
@@ -764,6 +777,8 @@ export function PlatformProvider({
       allModules: dynamicModules,
       allCategories: dynamicCategories,
       categoryById: findCategoryById,
+      pipelineSettings,
+      setPipelineSettings,
       branding,
       setPreviewPalette,
       refreshWorkspace,
@@ -800,6 +815,7 @@ export function PlatformProvider({
       dynamicModules,
       dynamicCategories,
       findCategoryById,
+      pipelineSettings,
       branding,
       setPreviewPalette,
       refreshWorkspace,

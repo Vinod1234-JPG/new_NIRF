@@ -14,10 +14,15 @@ import {
   fetchAllRecordsPaginated,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  loadPipelineSettings,
   planDeduplicatedBulkInsert,
   resolveDepartmentTargetsForRow,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
+import {
+  getVisibleApprovalStagesForRole,
+  resolveInitialApprovalStage,
+} from "@/features/portal/pipeline";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
 import { buildTemplateGroups, consolidateGroupRecords } from "@/features/portal/template-groups";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -139,6 +144,7 @@ export async function POST(request: Request) {
         .filter((c) => c.view !== "guidance" && c.view !== "analytics")
         .map((c) => c.id);
 
+      const visibleExportStages = getVisibleApprovalStagesForRole(membership.role);
       const [deptRes, recordsRes, templateBuffer] = await Promise.all([
         client.from("nirf_departments").select("id,code,name").order("code", { ascending: true }),
         groupCatIds.length
@@ -148,6 +154,7 @@ export async function POST(request: Request) {
                   .from("nirf_records")
                   .select("id,category_id,department_id,values,source_row,created_at")
                   .in("category_id", groupCatIds)
+                  .in("approval_stage", visibleExportStages)
                   .is("deleted_at", null)
                   .order("created_at", { ascending: true })
                   .order("id", { ascending: true })
@@ -262,6 +269,7 @@ export async function POST(request: Request) {
           ).then((r) => (r.data as { code?: string } | null)?.code || null)
         : Promise.resolve(null);
 
+      const visibleExportStages = getVisibleApprovalStagesForRole(membership.role);
       const recordsPromise =
         !isCoordinatorTemplateOnly && moduleCategoryIds.length > 0
           ? fetchAllRecordsPaginated(
@@ -270,6 +278,7 @@ export async function POST(request: Request) {
                   .from("nirf_records")
                   .select("id,category_id,values,source_row,created_at,updated_at")
                   .in("category_id", moduleCategoryIds)
+                  .in("approval_stage", visibleExportStages)
                   .is("deleted_at", null)
                   .order("created_at", { ascending: true })
                   .order("id", { ascending: true })
@@ -505,6 +514,14 @@ export async function POST(request: Request) {
           cleanedDuplicates: number;
         }> = [];
         let allDepartmentsCache: SimpleDepartmentRef[] | null = null;
+        const pipelineSettings = await loadPipelineSettings(
+          getAdminSupabaseClient() || client,
+          { forceFresh: true }
+        );
+        const initialApprovalStage = resolveInitialApprovalStage(
+          membership.actualRole,
+          pipelineSettings
+        );
 
         for (const sheetRes of wbValidation.sheetResults) {
           if (sheetRes.status !== "valid" || sheetRes.addedCount === 0) continue;
@@ -567,6 +584,7 @@ export async function POST(request: Request) {
               actorRole: membership.actualRole,
               category: sheetCat,
               cycleId,
+              approvalStage: initialApprovalStage,
               items:
                 resolvedBulkItems ||
                 payloads.map((p) => ({
@@ -652,6 +670,7 @@ export async function POST(request: Request) {
           skippedDuplicates,
           cleanedDuplicates,
           sheetBreakdown,
+          approvalStage: initialApprovalStage,
         });
       }
 
@@ -729,6 +748,14 @@ export async function POST(request: Request) {
       let cleanedDuplicates = 0;
       const targetDept = category.scope === "institutional" ? null : effectiveDeptId;
       const bulkAdminSingle = getAdminSupabaseClient();
+      const pipelineSettingsSingle = await loadPipelineSettings(
+        bulkAdminSingle || client,
+        { forceFresh: true }
+      );
+      const initialStageSingle = resolveInitialApprovalStage(
+        membership.actualRole,
+        pipelineSettingsSingle
+      );
 
       if (bulkAdminSingle) {
         const bulk = await bulkInsertPortalRecordsOrdered({
@@ -737,6 +764,7 @@ export async function POST(request: Request) {
           actorRole: membership.actualRole,
           category,
           cycleId,
+          approvalStage: initialStageSingle,
           items: validPayloads.map((p) => ({
             departmentId: targetDept || null,
             values: p.data,
@@ -800,7 +828,13 @@ export async function POST(request: Request) {
         );
       }
 
-      return NextResponse.json({ ok: true, committed, skippedDuplicates, cleanedDuplicates });
+      return NextResponse.json({
+        ok: true,
+        committed,
+        skippedDuplicates,
+        cleanedDuplicates,
+        approvalStage: initialStageSingle,
+      });
     }
 
     return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
