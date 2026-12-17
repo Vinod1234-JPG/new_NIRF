@@ -39,7 +39,16 @@ AS $$
   FROM public.nirf_memberships
   WHERE user_id = (SELECT auth.uid())
     AND is_active
-    AND (role IN ('coordinator', 'faculty') OR (SELECT auth.jwt())->>'aal' = 'aal2')
+    AND (
+      role IN ('coordinator', 'faculty')
+      OR (SELECT auth.jwt())->>'aal' = 'aal2'
+      OR NOT EXISTS (
+        SELECT 1
+        FROM auth.mfa_factors mf
+        WHERE mf.user_id = (SELECT auth.uid())
+          AND mf.status::text = 'verified'
+      )
+    )
 $$;
 
 CREATE OR REPLACE FUNCTION public.nirf_access(cat text, dept uuid, writing boolean DEFAULT false)

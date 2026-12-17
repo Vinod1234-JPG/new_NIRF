@@ -205,15 +205,23 @@ describe("Sixth Role (Faculty) — RBAC, Provisioning, Sheet Unlocking & SQL Mig
     expect(inviteRouteSrc).toContain("autoUnlockedCount");
   });
 
-  it("includes additive non-destructive SQL migration 20261217000010_faculty_role.sql", () => {
+  it("includes additive non-destructive SQL migration 20261217000010_faculty_role.sql and AAL1 fallback for non-MFA admins", () => {
     const migPath = path.resolve(
       process.cwd(),
       "supabase/migrations/20261217000010_faculty_role.sql"
     );
+    const fixPath = path.resolve(
+      process.cwd(),
+      "supabase/migrations/20261217000011_fix_nirf_role_aal_fallback.sql"
+    );
     expect(fs.existsSync(migPath)).toBe(true);
+    expect(fs.existsSync(fixPath)).toBe(true);
     const sql = fs.readFileSync(migPath, "utf8");
+    const fixSql = fs.readFileSync(fixPath, "utf8");
     expect(sql).toContain("'faculty'");
     expect(sql).toContain("GRANT ALL ON public.nirf_queries TO service_role");
+    expect(sql).toContain("auth.mfa_factors");
+    expect(fixSql).toContain("auth.mfa_factors");
     expect(sql.toUpperCase()).not.toContain("TRUNCATE");
   });
 });
