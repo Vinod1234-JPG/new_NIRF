@@ -45,6 +45,7 @@ CREATE INDEX IF NOT EXISTS idx_nirf_queries_status_created
 ALTER TABLE public.nirf_queries ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.nirf_queries FROM anon, authenticated;
 GRANT SELECT ON public.nirf_queries TO authenticated;
+GRANT ALL ON public.nirf_queries TO service_role;
 
 DROP POLICY IF EXISTS queries_read ON public.nirf_queries;
 CREATE POLICY queries_read ON public.nirf_queries
