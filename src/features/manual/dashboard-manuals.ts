@@ -3,6 +3,7 @@ export type DashboardManualKey =
   | "dean"
   | "department_admin"
   | "coordinator"
+  | "faculty"
   | "workbook"
   | "analytics"
   | "evidence"
@@ -735,6 +736,45 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
             label: "System Audit & Config History — Refresh History",
             description:
               "Inspect saved branding configuration snapshots and system audit logs.",
+          },
+        ],
+      },
+    ],
+  },
+  faculty: {
+    key: "faculty",
+    title: "Faculty Workspace — User Manual",
+    audience: "Department Faculty",
+    overview:
+      "Access department Excel worksheets specifically unlocked for your Faculty account, enter/edit structured rows, upload filled .xlsx sheets, and resolve flagged reviewer queries.",
+    sections: [
+      {
+        title: "Section 1: Header & Unlocked Overview",
+        items: [
+          {
+            label: "Sync Unlocked Sheets",
+            description:
+              "Refreshes your department's unlocked worksheet assignments, record counts, and any reviewer queries assigned to your sheets.",
+          },
+          {
+            label: "View Analytics",
+            description:
+              "Opens Analytics & Reports scoped strictly to your unlocked department sheets.",
+          },
+        ],
+      },
+      {
+        title: "Section 2: Unlocked Worksheets & Excel Uploads",
+        items: [
+          {
+            label: "Your Unlocked Excel Worksheets Cards",
+            description:
+              "Displays only the sheets unlocked by your Coordinator or HOD with Blue/Red status pills. Click Open / Upload Excel to add rows manually, download the single-sheet template, or import your filled .xlsx workbook.",
+          },
+          {
+            label: "Queries & Mistakes Flagged on Your Sheets",
+            description:
+              "Shows correction queries sent by Dean, Super Admin, or HOD. Click Fix Mistake in Sheet to jump straight to that row and Resolve After Fix.",
           },
         ],
       },

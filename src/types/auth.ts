@@ -3,7 +3,8 @@ export type UserRole =
   | "super_admin"
   | "dean"
   | "department_admin"
-  | "coordinator";
+  | "coordinator"
+  | "faculty";
 
 export interface UserProfile {
   id: string;

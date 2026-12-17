@@ -10,9 +10,9 @@ export interface AuthSession {
 
 export class AuthService {
   /**
-   * Enforce strict five-role portal access boundaries.
+   * Enforce strict six-role portal access boundaries.
    * Developer has every Super Admin power, including the Super Admin portal (owner decision, 2026-12-06).
-   * Dean has access to Dean monitoring and read-only institutional analytics.
+   * Dean has access to Dean monitoring and institutional analytics.
    */
   static isRoutePermitted(role: UserRole, pathname: string): boolean {
     if (pathname.startsWith("/developer")) {
@@ -29,6 +29,9 @@ export class AuthService {
     }
     if (pathname.startsWith("/coordinator")) {
       return role === "coordinator" || role === "department_admin";
+    }
+    if (pathname.startsWith("/faculty")) {
+      return role === "faculty" || role === "coordinator" || role === "department_admin";
     }
     if (
       pathname.startsWith("/analytics") ||
@@ -57,6 +60,8 @@ export class AuthService {
         return "/department-admin/login";
       case "coordinator":
         return "/coordinator/login";
+      case "faculty":
+        return "/faculty/login";
       default:
         return "/auth/login";
     }
@@ -77,6 +82,8 @@ export class AuthService {
         return "/department-admin";
       case "coordinator":
         return "/coordinator";
+      case "faculty":
+        return "/faculty";
       default:
         return "/auth/login";
     }
@@ -91,7 +98,8 @@ export class AuthService {
       role === "developer" ||
       role === "dean" ||
       role === "department_admin" ||
-      role === "coordinator"
+      role === "coordinator" ||
+      role === "faculty"
     );
   }
 

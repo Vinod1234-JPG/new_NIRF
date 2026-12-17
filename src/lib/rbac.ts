@@ -34,29 +34,34 @@ export const ROLE_ROUTE_RULES: readonly RoleRouteRule[] = [
     allowedRoles: ["department_admin", "coordinator"],
   },
   {
+    prefix: "/faculty",
+    login: "/faculty/login",
+    allowedRoles: ["department_admin", "coordinator", "faculty"],
+  },
+  {
     prefix: "/analytics",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
   {
     prefix: "/evidence",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
   {
     prefix: "/audit-logs",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
   {
     prefix: "/workbooks",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
   {
     prefix: "/portal",
     login: "/auth/login",
-    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator"],
+    allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
 ];
 
@@ -66,6 +71,7 @@ const VALID_ROLES = new Set<UserRole>([
   "dean",
   "department_admin",
   "coordinator",
+  "faculty",
 ]);
 
 const ROLE_DEFAULT_DASHBOARD: Record<UserRole, string> = {
@@ -74,6 +80,7 @@ const ROLE_DEFAULT_DASHBOARD: Record<UserRole, string> = {
   dean: "/dean",
   department_admin: "/department-admin",
   coordinator: "/coordinator",
+  faculty: "/faculty",
 };
 
 export function normalizeUserRole(raw: unknown): UserRole | null {

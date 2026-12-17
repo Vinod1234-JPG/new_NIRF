@@ -12,6 +12,7 @@ describe("Per-Dashboard User Manuals Isolation & Completeness", () => {
     "dean",
     "department_admin",
     "coordinator",
+    "faculty",
     "workbook",
     "analytics",
     "evidence",
@@ -49,6 +50,10 @@ describe("Per-Dashboard User Manuals Isolation & Completeness", () => {
       {
         relPath: "src/features/coordinator/coordinator-workspace.tsx",
         expectedSnippet: 'manualKey="coordinator"',
+      },
+      {
+        relPath: "src/features/faculty/faculty-workspace.tsx",
+        expectedSnippet: 'manualKey="faculty"',
       },
       {
         relPath: "src/components/category/category-module-workspace.tsx",

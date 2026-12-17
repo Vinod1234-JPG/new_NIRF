@@ -20,7 +20,9 @@ export function usePortalQueries(filters?: {
   const enabled = (filters?.enabled ?? true) && isAuthenticated;
 
   const scopeDept =
-    member?.role === "department_admin" || member?.role === "coordinator"
+    member?.role === "department_admin" ||
+    member?.role === "coordinator" ||
+    member?.role === "faculty"
       ? member.department_id || ""
       : activeDepartmentId || "";
 
