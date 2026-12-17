@@ -194,7 +194,15 @@ describe("Sixth Role (Faculty) — RBAC, Provisioning, Sheet Unlocking & SQL Mig
     expect(src).toContain("name: invName.trim()");
     expect(src).toContain("department: member?.department_id");
     expect(src).toContain("data.activationLink");
+    expect(src).toContain("data.autoUnlockedCount");
     expect(src).not.toContain("departmentId: member?.department_id");
+
+    const inviteRouteSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/api/portal/invite/route.ts"),
+      "utf8"
+    );
+    expect(inviteRouteSrc).toContain("coordinator_faculty_auto_unlock");
+    expect(inviteRouteSrc).toContain("autoUnlockedCount");
   });
 
   it("includes additive non-destructive SQL migration 20261217000010_faculty_role.sql", () => {

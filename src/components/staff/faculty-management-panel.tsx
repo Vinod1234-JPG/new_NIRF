@@ -169,8 +169,8 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
       setInviteError("Full Name and Email are required.");
       return;
     }
-    if (invPassword.trim() && invPassword.trim().length < 10) {
-      setInviteError("Initial password must be at least 10 characters.");
+    if (invPassword.trim() && invPassword.trim().length < 8) {
+      setInviteError("Initial password must be at least 8 characters.");
       return;
     }
 
@@ -195,6 +195,14 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
 
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       const loginPath = data.loginPath || "/faculty/login";
+      const unlockedCount = Number(data.autoUnlockedCount || 0);
+      const unlockSummary =
+        unlockedCount > 0
+          ? ` All ${unlockedCount} assigned Excel sheet(s) were automatically unlocked for this Faculty account.`
+          : actorRole === "coordinator"
+          ? " Note: Your Coordinator account currently has 0 assigned Excel sheets, so ask your HOD/Super Admin to assign categories first, then click Unlock Sheets."
+          : " Click \"Unlock Sheets\" in the table below to grant Excel worksheet access.";
+
       setCreatedResult({
         fullName: invName.trim(),
         email: data.email || invEmail.trim().toLowerCase(),
@@ -203,11 +211,11 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
         loginPath: `${origin}${loginPath}`,
         message:
           data.message ||
-          "Faculty account created. Share the login credentials and unlock their assigned Excel sheets below.",
+          `Faculty account created.${unlockSummary}`,
       });
       setBanner({
         tone: "success",
-        text: `Faculty account created for ${invName.trim()}. Use "Unlock / Assign Sheets" to grant worksheet access.`,
+        text: `Faculty account created for ${invName.trim()}.${unlockSummary}`,
       });
       await refreshWorkspace();
     } catch {
@@ -643,16 +651,29 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
               </div>
               <input
                 type="text"
-                minLength={10}
+                minLength={8}
                 value={invPassword}
                 onChange={(e) => setInvPassword(e.target.value)}
-                placeholder="Min 10 characters (or leave empty for email activation link)"
+                placeholder="Min 8 characters (or leave empty for email activation link)"
                 className="nirf-input font-mono"
               />
               <p className="text-[11px] text-text-muted">
                 Leave blank to generate a one-time Supabase activation link instead of setting an immediate password.
               </p>
             </div>
+            {actorRole === "coordinator" && (
+              <div
+                className={`p-3 rounded-[var(--r-md)] border text-[11px] font-medium ${
+                  assignableCategories.length > 0
+                    ? "border-semantic-success-border bg-semantic-success-bg text-semantic-success"
+                    : "border-semantic-warning-border bg-semantic-warning-bg text-semantic-warning"
+                }`}
+              >
+                {assignableCategories.length > 0
+                  ? `Auto-Unlock: All ${assignableCategories.length} Excel worksheet(s) assigned to you will be automatically unlocked for this Faculty account (you can adjust them anytime via Unlock Sheets).`
+                  : "Notice: Your Coordinator account currently has 0 Excel sheets assigned by your HOD/Super Admin. Assign sheets to your Coordinator account from HOD Dashboard first, or unlock sheets later."}
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
               <button
                 type="button"

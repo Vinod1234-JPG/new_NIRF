@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { z } from "zod";
 import { identity, sameOrigin, withAdminPowers } from "@/features/portal/server";
+import {
+  filterSnapshotForMembership,
+  loadCustomModulesSnapshot,
+} from "@/features/portal/custom-modules-server";
 import { ProvisioningService } from "@/features/authentication/provisioning-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -483,12 +487,74 @@ export async function POST(request: Request) {
       after_values: { role: check.user.role, email: targetEmail },
     });
 
+    // When a Coordinator creates a Faculty account, auto-unlock all writable sheets assigned to that Coordinator
+    let autoUnlockedCount = 0;
+    if (
+      membership.role === "coordinator" &&
+      check.user.role === "faculty" &&
+      targetUserId &&
+      check.user.departmentId
+    ) {
+      const [{ data: coordAssigns }, snapshot] = await Promise.all([
+        admin
+          .from("nirf_assignments")
+          .select("category_id")
+          .eq("user_id", membership.user_id),
+        loadCustomModulesSnapshot(admin),
+      ]);
+      const deptVisible = filterSnapshotForMembership(snapshot, {
+        role: "department_admin",
+        department_id: check.user.departmentId,
+      });
+      const validDeptWritableIds = new Set(
+        deptVisible.categories
+          .filter(
+            (c) =>
+              c.scope === "verified-department-and-category-assignment" &&
+              !["guidance", "analytics"].includes(c.view)
+          )
+          .map((c) => c.id)
+      );
+      const uniqueCoordCatIds = Array.from(
+        new Set(
+          (coordAssigns || [])
+            .map((a) => String(a.category_id || "").trim())
+            .filter((catId) => validDeptWritableIds.has(catId))
+        )
+      );
+      if (uniqueCoordCatIds.length > 0) {
+        const { error: assignErr } = await admin.from("nirf_assignments").insert(
+          uniqueCoordCatIds.map((catId) => ({
+            user_id: targetUserId,
+            category_id: catId,
+          }))
+        );
+        if (!assignErr) {
+          autoUnlockedCount = uniqueCoordCatIds.length;
+          await admin.from("nirf_audit").insert({
+            actor_id: membership.user_id,
+            actor_role: membership.actualRole,
+            department_id: check.user.departmentId,
+            action: "assignment.set",
+            after_values: {
+              user_id: targetUserId,
+              category_ids: uniqueCoordCatIds,
+              source: "coordinator_faculty_auto_unlock",
+            },
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       userId: targetUserId,
+      email: targetEmail,
+      loginPath: loginPathForRole(check.user.role || parsed.data.role),
       emailDispatched,
       directPasswordSet,
       activationLink,
+      autoUnlockedCount,
     });
   } catch {
     return NextResponse.json(
