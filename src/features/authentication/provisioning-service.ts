@@ -18,10 +18,11 @@ export interface ProvisionUserResult {
 
 export class ProvisioningService {
   /**
-   * Enforce strict five-role provisioning hierarchy and department boundary invariants.
-   * Super Admin manages Deans, HODs, and Coordinators.
-   * HOD manages Coordinators inside their own department only.
-   * Dean and Coordinator have zero user provisioning privileges.
+   * Enforce strict six-role provisioning hierarchy and department boundary invariants.
+   * Super Admin manages Deans, HODs, Coordinators, and Faculty.
+   * HOD manages Coordinators and Faculty inside their own department only.
+   * Coordinator manages Faculty inside their own department only.
+   * Dean and Faculty have zero user provisioning privileges.
    * Developer has Super Admin's rights and can also create Super Admin accounts.
    */
   static validateProvisioningRights(req: ProvisionUserRequest): { allowed: boolean; reason?: string } {
@@ -31,15 +32,33 @@ export class ProvisioningService {
       return { allowed: false, reason: "Inactive accounts cannot provision users." };
     }
 
+    if (actor.role === "faculty") {
+      return { allowed: false, reason: "Faculty accounts have zero user provisioning privileges." };
+    }
+
     if (actor.role === "coordinator") {
-      return { allowed: false, reason: "Coordinators have zero user provisioning privileges." };
+      if (targetRole !== "faculty") {
+        return {
+          allowed: false,
+          reason: "Coordinators can only create Faculty accounts inside their own department.",
+        };
+      }
+      if (!actor.departmentId) {
+        return { allowed: false, reason: "Coordinator has no assigned department." };
+      }
+      if (targetDepartmentId && targetDepartmentId !== actor.departmentId) {
+        return {
+          allowed: false,
+          reason: "Cross-department violation: You cannot create faculty for another department.",
+        };
+      }
     }
 
     if (actor.role === "department_admin") {
-      if (targetRole !== "coordinator") {
+      if (targetRole !== "coordinator" && targetRole !== "faculty") {
         return {
           allowed: false,
-          reason: "Department Admins can only create Department NIRF Coordinators.",
+          reason: "Department Admins can only create Department NIRF Coordinators or Faculty.",
         };
       }
 
@@ -50,13 +69,13 @@ export class ProvisioningService {
       if (targetDepartmentId && targetDepartmentId !== actor.departmentId) {
         return {
           allowed: false,
-          reason: "Cross-department violation: You cannot create coordinators for another department.",
+          reason: "Cross-department violation: You cannot create departmental users for another department.",
         };
       }
     }
 
     if (actor.role === "dean") {
-      return { allowed: false, reason: "Dean has read-only access and cannot provision accounts." };
+      return { allowed: false, reason: "Dean has read-only user provisioning and cannot create accounts." };
     }
 
     // Developer has Super Admin's provisioning rights, and may also create
@@ -77,7 +96,9 @@ export class ProvisioningService {
       }
 
       if (
-        (targetRole === "department_admin" || targetRole === "coordinator") &&
+        (targetRole === "department_admin" ||
+          targetRole === "coordinator" ||
+          targetRole === "faculty") &&
         !targetDepartmentId
       ) {
         return {
@@ -100,7 +121,7 @@ export class ProvisioningService {
     }
 
     const resolvedDeptId =
-      req.actor.role === "department_admin"
+      req.actor.role === "department_admin" || req.actor.role === "coordinator"
         ? req.actor.departmentId
         : req.targetRole === "dean" || req.targetRole === "super_admin"
         ? undefined

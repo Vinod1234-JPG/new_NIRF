@@ -99,13 +99,15 @@ export async function GET(request: Request) {
     }
 
     const isDeptScoped =
-      membership.role === "department_admin" || membership.role === "coordinator";
+      membership.role === "department_admin" ||
+      membership.role === "coordinator" ||
+      membership.role === "faculty";
     if (isDeptScoped && !membership.department_id) {
       return NextResponse.json({ queries: [], migrationRequired: false });
     }
 
     let coordinatorAssignedCatIds: string[] = [];
-    if (membership.role === "coordinator") {
+    if (membership.role === "coordinator" || membership.role === "faculty") {
       const { data: assignRows } = await client
         .from("nirf_assignments")
         .select("category_id")
@@ -121,7 +123,7 @@ export async function GET(request: Request) {
 
     if (membership.role === "department_admin") {
       query = query.eq("department_id", membership.department_id);
-    } else if (membership.role === "coordinator") {
+    } else if (membership.role === "coordinator" || membership.role === "faculty") {
       query = query.eq("department_id", membership.department_id);
       if (coordinatorAssignedCatIds.length > 0) {
         query = query.or(
@@ -309,18 +311,18 @@ export async function POST(request: Request) {
         if (
           !coordMem ||
           !coordMem.is_active ||
-          coordMem.role !== "coordinator" ||
+          !["coordinator", "faculty"].includes(coordMem.role) ||
           (effectiveDeptId && coordMem.department_id !== effectiveDeptId)
         ) {
-          return fail("Selected coordinator is invalid for this department.", 400);
+          return fail("Selected assignee is invalid for this department.", 400);
         }
       } else if (effectiveDeptId) {
-        const [{ data: deptCoords }, { data: sheetAssigns }] = await Promise.all([
+        const [{ data: deptStaff }, { data: sheetAssigns }] = await Promise.all([
           adminClient
             .from("nirf_memberships")
-            .select("user_id")
+            .select("user_id,role")
             .eq("department_id", effectiveDeptId)
-            .eq("role", "coordinator")
+            .in("role", ["coordinator", "faculty"])
             .eq("is_active", true),
           adminClient
             .from("nirf_assignments")
@@ -328,9 +330,18 @@ export async function POST(request: Request) {
             .eq("category_id", resolvedCategory.id),
         ]);
         const assignedSet = new Set((sheetAssigns || []).map((a) => String(a.user_id)));
-        const activeCoordIds = (deptCoords || []).map((c) => String(c.user_id));
+        const activeCoordIds = (deptStaff || [])
+          .filter((s) => s.role === "coordinator")
+          .map((c) => String(c.user_id));
+        const activeFacultyIds = (deptStaff || [])
+          .filter((s) => s.role === "faculty")
+          .map((c) => String(c.user_id));
         const assignedCoord = activeCoordIds.find((uid) => assignedSet.has(uid));
-        targetCoordinatorId = assignedCoord || (activeCoordIds.length === 1 ? activeCoordIds[0] : null);
+        const assignedFaculty = activeFacultyIds.find((uid) => assignedSet.has(uid));
+        targetCoordinatorId =
+          assignedCoord ||
+          assignedFaculty ||
+          (activeCoordIds.length === 1 ? activeCoordIds[0] : null);
       }
 
       const nowIso = new Date().toISOString();
@@ -422,7 +433,7 @@ export async function POST(request: Request) {
     const nowIso = new Date().toISOString();
 
     if (action === "resolve") {
-      if (membership.role === "coordinator") {
+      if (membership.role === "coordinator" || membership.role === "faculty") {
         if (!membership.department_id || existingQuery.department_id !== membership.department_id) {
           return fail("Cross-department query resolution denied.", 403);
         }
@@ -434,7 +445,7 @@ export async function POST(request: Request) {
             .eq("category_id", existingQuery.category_id)
             .maybeSingle();
           if (!assignHit) {
-            return fail("This query is not assigned to your coordinator account.", 403);
+            return fail("This query is not assigned to your account.", 403);
           }
         }
       } else if (

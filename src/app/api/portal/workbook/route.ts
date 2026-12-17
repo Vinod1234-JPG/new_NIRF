@@ -74,7 +74,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unknown source module or category" }, { status: 404 });
     }
     if (
-      (membership.role === "department_admin" || membership.role === "coordinator") &&
+      (membership.role === "department_admin" ||
+        membership.role === "coordinator" ||
+        membership.role === "faculty") &&
       !isModuleVisibleToDepartment(mod, membership.department_id)
     ) {
       return NextResponse.json(
@@ -84,7 +86,7 @@ export async function POST(request: Request) {
     }
 
     let coordinatorAssignedIds: string[] = [];
-    if (membership.role === "coordinator") {
+    if (membership.role === "coordinator" || membership.role === "faculty") {
       const assignRes = await client
         .from("nirf_assignments")
         .select("category_id")
@@ -99,20 +101,20 @@ export async function POST(request: Request) {
       );
       if (!hasAssignedInModule) {
         return NextResponse.json(
-          { error: "No worksheets in this module are assigned to your coordinator account." },
+          { error: "No worksheets in this module are assigned to your account." },
           { status: 403 }
         );
       }
       if (category && !coordinatorAssignedIds.includes(category.id)) {
         return NextResponse.json(
-          { error: "This worksheet template is not assigned to your coordinator account." },
+          { error: "This worksheet template is not assigned to your account." },
           { status: 403 }
         );
       }
     }
 
     const scopedActiveCategories =
-      membership.role === "coordinator"
+      membership.role === "coordinator" || membership.role === "faculty"
         ? activeCategories.filter((c) => coordinatorAssignedIds.includes(c.id))
         : activeCategories;
 
@@ -240,7 +242,9 @@ export async function POST(request: Request) {
       }
 
       const effectiveDeptId =
-        membership.role === "department_admin" || membership.role === "coordinator"
+        membership.role === "department_admin" ||
+        membership.role === "coordinator" ||
+        membership.role === "faculty"
           ? membership.department_id
           : requestedDeptId || null;
 
@@ -248,7 +252,8 @@ export async function POST(request: Request) {
         ? [category]
         : scopedActiveCategories.filter((c) => c.module === mod.code);
       const moduleCategoryIds = exportCategories.map((c) => c.id);
-      const isCoordinatorTemplateOnly = membership.role === "coordinator";
+      const isCoordinatorTemplateOnly =
+        membership.role === "coordinator" || membership.role === "faculty";
 
       // The department name, the records and the template are independent: fetch them together.
       const deptCodePromise: Promise<string | null> = effectiveDeptId
@@ -409,7 +414,9 @@ export async function POST(request: Request) {
       }
 
       const isDeptScopedRole =
-        membership.role === "department_admin" || membership.role === "coordinator";
+        membership.role === "department_admin" ||
+        membership.role === "coordinator" ||
+        membership.role === "faculty";
       if (isDeptScopedRole && !membership.department_id) {
         return NextResponse.json(
           { error: "Your account is missing an owning department assignment." },
@@ -438,7 +445,7 @@ export async function POST(request: Request) {
       // Multi-sheet Full Workbook Import Path
       if (operation === "preview-workbook" || operation === "commit-workbook") {
         let assignedIds: string[] = [];
-        if (membership.role === "coordinator") {
+        if (membership.role === "coordinator" || membership.role === "faculty") {
           const assignRes = await client
             .from("nirf_assignments")
             .select("category_id")

@@ -1,16 +1,17 @@
 import source from './catalog.json';
 import { z } from 'zod';
 
-export const roles = ['developer','super_admin','dean','department_admin','coordinator'] as const;
+export const roles = ['developer','super_admin','dean','department_admin','coordinator','faculty'] as const;
 export type Role = typeof roles[number];
-export const roleNames: Record<Role,string> = {developer:'Developer',super_admin:'Super Admin',dean:'Dean',department_admin:'Department Admin',coordinator:'NIRF Coordinator'};
-export const rolePaths: Record<Role,string> = {developer:'/developer',super_admin:'/super-admin',dean:'/dean',department_admin:'/department-admin',coordinator:'/coordinator'};
+export const roleNames: Record<Role,string> = {developer:'Developer',super_admin:'Super Admin',dean:'Dean',department_admin:'Department Admin',coordinator:'NIRF Coordinator',faculty:'Faculty'};
+export const rolePaths: Record<Role,string> = {developer:'/developer',super_admin:'/super-admin',dean:'/dean',department_admin:'/department-admin',coordinator:'/coordinator',faculty:'/faculty'};
 export const roleDescriptions: Record<Role,string> = {
   developer:'Configure the platform, source definitions and system settings.',
   super_admin:'Manage the institution and explore every department’s contribution.',
   dean:'One unified Dean workspace connected to all departments with full view, edit, and upload access.',
   department_admin:'Manage your department’s records, people and data coverage.',
   coordinator:'Bring your assigned categories to life with accurate, current data.',
+  faculty:'Enter, edit, and upload department Excel data into sheets unlocked by your Coordinator or HOD.',
 };
 export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean;isPercent?:boolean};
 export type FormulaSpec = {
@@ -620,7 +621,7 @@ export function categoryById(id:string) {return categories.find(c=>c.id===id);}
 /** Accepted text in a number column of an uploaded module: blank, a number such as "1,200.5" or "45%", or an explicit not-applicable marker. */
 const CUSTOM_NUMERIC_TEXT = /^\s*(?:|[-+]?(?:\d{1,3}(?:,\d{2,3})+|\d+)?(?:\.\d+)?\s*%?|-|—|n\/?a|nil|none)\s*$/i;
 /** Dean may edit records too (owner decision, 2026-12-07); only Super Admin manages accounts and modules. */
-export function canWrite(role?:Role) {return role==='super_admin'||role==='developer'||role==='dean'||role==='department_admin'||role==='coordinator';}
+export function canWrite(role?:Role) {return role==='super_admin'||role==='developer'||role==='dean'||role==='department_admin'||role==='coordinator'||role==='faculty';}
 /** Developer has every Super Admin power (owner decision, 2026-12-06). */
 export function hasAdminPowers(role?:Role|null) {return role==='super_admin'||role==='developer';}
 /**

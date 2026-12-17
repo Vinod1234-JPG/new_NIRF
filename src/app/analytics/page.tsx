@@ -66,7 +66,9 @@ export default function AnalyticsPage() {
     .join("|");
 
   const effectiveEvalDept =
-    member?.role === "department_admin" || member?.role === "coordinator"
+    member?.role === "department_admin" ||
+    member?.role === "coordinator" ||
+    member?.role === "faculty"
       ? member.department_id || ""
       : activeDepartmentId || "";
 

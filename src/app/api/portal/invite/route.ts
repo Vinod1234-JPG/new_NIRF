@@ -12,7 +12,7 @@ const inviteSchema = z.object({
   action: z.literal("invite").optional(),
   name: z.string().trim().min(2).max(160),
   email: z.string().trim().email(),
-  role: z.enum(["super_admin", "dean", "department_admin", "coordinator"]),
+  role: z.enum(["super_admin", "dean", "department_admin", "coordinator", "faculty"]),
   department: z.string().uuid().optional().or(z.literal("")),
   password: z
     .string()
@@ -42,6 +42,7 @@ function loginPathForRole(role: string): string {
   if (role === "dean") return "/dean/login";
   if (role === "department_admin") return "/department-admin/login";
   if (role === "coordinator") return "/coordinator/login";
+  if (role === "faculty") return "/faculty/login";
   if (role === "super_admin") return "/super-admin/login";
   return "/auth/login";
 }
@@ -123,11 +124,14 @@ export async function POST(request: Request) {
     const canManage =
       // Developer may also manage Super Admin credentials.
       (membership.actualRole === "developer" &&
-        ["super_admin", "dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
+        ["super_admin", "dean", "department_admin", "coordinator", "faculty"].includes(targetMember.role)) ||
       (membership.role === "super_admin" &&
-        ["dean", "department_admin", "coordinator"].includes(targetMember.role)) ||
+        ["dean", "department_admin", "coordinator", "faculty"].includes(targetMember.role)) ||
       (membership.role === "department_admin" &&
-        targetMember.role === "coordinator" &&
+        ["coordinator", "faculty"].includes(targetMember.role) &&
+        targetMember.department_id === membership.department_id) ||
+      (membership.role === "coordinator" &&
+        targetMember.role === "faculty" &&
         targetMember.department_id === membership.department_id);
 
     if (!canManage) {

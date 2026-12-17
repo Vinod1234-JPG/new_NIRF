@@ -63,7 +63,9 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   } = usePlatform();
 
   const effectiveDeptScopeId =
-    member?.role === "department_admin" || member?.role === "coordinator"
+    member?.role === "department_admin" ||
+    member?.role === "coordinator" ||
+    member?.role === "faculty"
       ? member.department_id
       : activeDepartmentId || null;
 
@@ -82,7 +84,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         pathname !== "/unauthorized",
     });
   const attentionQueriesCount =
-    member?.role === "coordinator"
+    member?.role === "coordinator" || member?.role === "faculty"
       ? openQueriesCount
       : openQueriesCount + resolvedQueriesCount;
 
@@ -301,6 +303,17 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         visible: !role || role === "coordinator" || role === "department_admin",
       },
       {
+        name: "Faculty Space",
+        href: "/faculty",
+        icon: "doc",
+        badgeCount: role === "faculty" ? openQueriesCount : 0,
+        visible:
+          !role ||
+          role === "faculty" ||
+          role === "coordinator" ||
+          role === "department_admin",
+      },
+      {
         name: "Developer Console",
         href: "/developer",
         icon: "code",
@@ -353,6 +366,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     if (pathname.startsWith("/dean")) return "Dean Monitoring";
     if (pathname.startsWith("/department-admin")) return "Department Admin (HOD)";
     if (pathname.startsWith("/coordinator")) return "Coordinator Workspace";
+    if (pathname.startsWith("/faculty")) return "Faculty Workspace";
     if (pathname.startsWith("/workbooks/")) {
       const code = pathname.split("/")[2]?.toUpperCase();
       return `${code || "Module"} Categories`;
