@@ -10,114 +10,147 @@ import {
   normalizePipelineSettings,
   resolveInitialApprovalStage,
   resolveNextApprovalStage,
+  resolveResubmitStage,
+  resolveReturnStage,
+  returnedStageForRole,
 } from "@/features/portal/pipeline";
 
-describe("Configurable Approval & Upload Pipeline", () => {
-  it("routes full hierarchy cleanly when all approval toggles are ON", () => {
-    const s = DEFAULT_PIPELINE_SETTINGS;
-    // Faculty -> Coordinator -> HOD -> Dean -> Approved (Super Admin)
-    const facStart = resolveInitialApprovalStage("faculty", s);
-    expect(facStart).toBe("pending_coordinator");
-    expect(resolveNextApprovalStage(facStart, s)).toBe("pending_hod");
-    expect(resolveNextApprovalStage("pending_hod", s)).toBe("pending_dean");
-    expect(resolveNextApprovalStage("pending_dean", s)).toBe("approved");
-    expect(resolveNextApprovalStage("approved", s)).toBeNull();
+const ALL_ON = DEFAULT_PIPELINE_SETTINGS;
 
-    // Coordinator -> HOD -> Dean -> Approved
-    expect(resolveInitialApprovalStage("coordinator", s)).toBe("pending_hod");
-    // HOD -> Dean -> Approved
-    expect(resolveInitialApprovalStage("department_admin", s)).toBe("pending_dean");
-    // Dean / Super Admin -> Approved immediately (verified by none)
-    expect(resolveInitialApprovalStage("dean", s)).toBe("approved");
-    expect(resolveInitialApprovalStage("super_admin", s)).toBe("approved");
-    expect(resolveInitialApprovalStage("developer", s)).toBe("approved");
+describe("Step-by-step approval workflow", () => {
+  it("approves upward: Faculty -> Coordinator -> HOD -> Dean -> Super Admin -> Approved", () => {
+    const start = resolveInitialApprovalStage("faculty", ALL_ON);
+    expect(start).toBe("pending_coordinator");
+    expect(resolveNextApprovalStage(start, ALL_ON)).toBe("pending_hod");
+    expect(resolveNextApprovalStage("pending_hod", ALL_ON)).toBe("pending_dean");
+    expect(resolveNextApprovalStage("pending_dean", ALL_ON)).toBe("pending_super_admin");
+    expect(resolveNextApprovalStage("pending_super_admin", ALL_ON)).toBe("approved");
+    expect(resolveNextApprovalStage("approved", ALL_ON)).toBeNull();
+    expect(resolveNextApprovalStage("returned_hod", ALL_ON)).toBeNull();
   });
 
-  it("skips Coordinator approval directly to HOD when Super Admin toggles Coordinator OFF (Coordinator becomes View-Only)", () => {
-    const s = normalizePipelineSettings({
-      coordinatorApproval: false,
-      hodApproval: true,
-      deanApproval: true,
-    });
-
-    expect(resolveInitialApprovalStage("faculty", s)).toBe("pending_hod");
-    expect(getReviewerTargetStage("coordinator", s)).toBeNull();
-    expect(isReviewerGateDisabled("coordinator", s)).toBe(true);
-    expect(getReviewerTargetStage("department_admin", s)).toBe("pending_hod");
-    expect(isReviewerGateDisabled("department_admin", s)).toBe(false);
-    expect(describePipelineFlowForUploader("faculty", s)).toBe("HOD -> Dean -> Super Admin");
+  it("starts uploads from higher roles at the next step above them", () => {
+    expect(resolveInitialApprovalStage("coordinator", ALL_ON)).toBe("pending_hod");
+    expect(resolveInitialApprovalStage("department_admin", ALL_ON)).toBe("pending_dean");
+    expect(resolveInitialApprovalStage("dean", ALL_ON)).toBe("pending_super_admin");
+    expect(resolveInitialApprovalStage("super_admin", ALL_ON)).toBe("approved");
+    expect(resolveInitialApprovalStage("developer", ALL_ON)).toBe("approved");
   });
 
-  it("skips HOD or Dean gates cleanly and marks their dashboards View-Only when toggled OFF", () => {
-    const noHod = normalizePipelineSettings({
-      coordinatorApproval: true,
-      hodApproval: false,
-      deanApproval: true,
-    });
-    expect(resolveInitialApprovalStage("coordinator", noHod)).toBe("pending_dean");
-    expect(resolveNextApprovalStage("pending_coordinator", noHod)).toBe("pending_dean");
-    expect(isReviewerGateDisabled("department_admin", noHod)).toBe(true);
-    expect(getReviewerTargetStage("department_admin", noHod)).toBeNull();
+  it("returns a rejection ONE step down: Super Admin->Dean, Dean->HOD, HOD->Coordinator, Coordinator->Faculty", () => {
+    expect(resolveReturnStage("pending_super_admin", "faculty", ALL_ON)).toBe("returned_dean");
+    expect(resolveReturnStage("pending_dean", "faculty", ALL_ON)).toBe("returned_hod");
+    expect(resolveReturnStage("pending_hod", "faculty", ALL_ON)).toBe("returned_coordinator");
+    expect(resolveReturnStage("pending_coordinator", "faculty", ALL_ON)).toBe("returned_faculty");
+  });
 
-    const noDean = normalizePipelineSettings({
-      coordinatorApproval: true,
-      hodApproval: true,
-      deanApproval: false,
-    });
-    expect(resolveInitialApprovalStage("department_admin", noDean)).toBe("approved");
-    expect(resolveNextApprovalStage("pending_hod", noDean)).toBe("approved");
+  it("lets a holder pass a returned item further down, but never below the submitter", () => {
+    expect(resolveReturnStage("returned_dean", "faculty", ALL_ON)).toBe("returned_hod");
+    expect(resolveReturnStage("returned_hod", "faculty", ALL_ON)).toBe("returned_coordinator");
+    expect(resolveReturnStage("returned_coordinator", "faculty", ALL_ON)).toBe("returned_faculty");
+    expect(resolveReturnStage("returned_faculty", "faculty", ALL_ON)).toBeNull();
+
+    // Coordinator's own upload: HOD returns it to the Coordinator, who cannot pass it lower.
+    expect(resolveReturnStage("pending_hod", "coordinator", ALL_ON)).toBe("returned_coordinator");
+    expect(resolveReturnStage("returned_coordinator", "coordinator", ALL_ON)).toBeNull();
+    // Dean's own upload rejected by Super Admin goes back to the Dean.
+    expect(resolveReturnStage("pending_super_admin", "dean", ALL_ON)).toBe("returned_dean");
+  });
+
+  it("restarts the full chain when a returned item is fixed or resubmitted", () => {
+    expect(resolveResubmitStage("faculty", ALL_ON)).toBe("pending_coordinator");
+    expect(resolveResubmitStage("coordinator", ALL_ON)).toBe("pending_hod");
+    expect(resolveResubmitStage(null, ALL_ON)).toBe("pending_coordinator");
+  });
+
+  it("maps each role to the returned stage it is responsible for", () => {
+    expect(returnedStageForRole("faculty")).toBe("returned_faculty");
+    expect(returnedStageForRole("coordinator")).toBe("returned_coordinator");
+    expect(returnedStageForRole("department_admin")).toBe("returned_hod");
+    expect(returnedStageForRole("dean")).toBe("returned_dean");
+    expect(returnedStageForRole("super_admin")).toBeNull();
+  });
+
+  it("skips switched-OFF steps both upward and on the way back down", () => {
+    const noDean = normalizePipelineSettings({ ...ALL_ON, deanApproval: false });
+    expect(resolveNextApprovalStage("pending_hod", noDean)).toBe("pending_super_admin");
+    expect(resolveReturnStage("pending_super_admin", "faculty", noDean)).toBe("returned_hod");
     expect(isReviewerGateDisabled("dean", noDean)).toBe(true);
     expect(getReviewerTargetStage("dean", noDean)).toBeNull();
+
+    const noCoord = normalizePipelineSettings({ ...ALL_ON, coordinatorApproval: false });
+    expect(resolveInitialApprovalStage("faculty", noCoord)).toBe("pending_hod");
+    expect(resolveReturnStage("pending_hod", "faculty", noCoord)).toBe("returned_faculty");
+    expect(describePipelineFlowForUploader("faculty", noCoord)).toBe(
+      "HOD -> Dean -> Super Admin -> Approved"
+    );
+
+    const noSuperAdmin = normalizePipelineSettings({ ...ALL_ON, superAdminApproval: false });
+    expect(resolveNextApprovalStage("pending_dean", noSuperAdmin)).toBe("approved");
+    expect(getReviewerTargetStage("super_admin", noSuperAdmin)).toBeNull();
 
     const allOff = normalizePipelineSettings({
       coordinatorApproval: false,
       hodApproval: false,
       deanApproval: false,
+      superAdminApproval: false,
     });
     expect(resolveInitialApprovalStage("faculty", allOff)).toBe("approved");
-    expect(resolveInitialApprovalStage("coordinator", allOff)).toBe("approved");
-    expect(resolveInitialApprovalStage("department_admin", allOff)).toBe("approved");
   });
 
-  it("isolates visibility across dashboards so unapproved records do not leak upward", () => {
+  it("keeps the Super Admin gate ON for settings saved before it existed", () => {
+    const legacy = normalizePipelineSettings({
+      coordinatorApproval: true,
+      hodApproval: true,
+      deanApproval: true,
+    });
+    expect(legacy.superAdminApproval).toBe(true);
+  });
+
+  it("gives each reviewer the right queue", () => {
+    expect(getReviewerTargetStage("coordinator", ALL_ON)).toBe("pending_coordinator");
+    expect(getReviewerTargetStage("department_admin", ALL_ON)).toBe("pending_hod");
+    expect(getReviewerTargetStage("dean", ALL_ON)).toBe("pending_dean");
+    expect(getReviewerTargetStage("super_admin", ALL_ON)).toBe("pending_super_admin");
+    expect(getReviewerTargetStage("faculty", ALL_ON)).toBeNull();
+  });
+
+  it("never shows unapproved lower-level work to higher dashboards", () => {
     expect(getVisibleApprovalStagesForRole("super_admin")).toEqual(["approved"]);
     expect(getVisibleApprovalStagesForRole("developer")).toEqual(["approved"]);
-    expect(getVisibleApprovalStagesForRole("dean")).toEqual(["pending_dean", "approved"]);
+    expect(getVisibleApprovalStagesForRole("dean")).toEqual([
+      "pending_dean",
+      "pending_super_admin",
+      "approved",
+    ]);
     expect(getVisibleApprovalStagesForRole("department_admin")).toEqual([
       "pending_hod",
       "pending_dean",
+      "pending_super_admin",
       "approved",
     ]);
-    expect(getVisibleApprovalStagesForRole("coordinator")).toEqual([
-      "pending_coordinator",
-      "pending_hod",
-      "pending_dean",
-      "approved",
-    ]);
-    expect(getVisibleApprovalStagesForRole("faculty")).toEqual([
-      "pending_coordinator",
-      "pending_hod",
-      "pending_dean",
-      "approved",
-    ]);
+    expect(getVisibleApprovalStagesForRole("faculty")).not.toContain("returned_faculty");
+    expect(getVisibleApprovalStagesForRole("faculty", { includeReturned: true })).toContain(
+      "returned_faculty"
+    );
+    expect(getVisibleApprovalStagesForRole("department_admin", { includeReturned: true })).toEqual(
+      expect.arrayContaining(["returned_hod", "returned_dean"])
+    );
     expect(
-      getVisibleApprovalStagesForRole("super_admin", { includeRejectedInSheet: true })
-    ).toEqual(["approved"]);
-    expect(
-      getVisibleApprovalStagesForRole("faculty", { includeRejectedInSheet: true })
-    ).toContain("rejected");
+      getVisibleApprovalStagesForRole("department_admin", { includeReturned: true })
+    ).not.toContain("returned_coordinator");
   });
 
-  it("ships additive non-destructive SQL migration 20261217000012_approval_pipeline.sql", () => {
-    const migPath = path.resolve(
-      process.cwd(),
-      "supabase/migrations/20261217000012_approval_pipeline.sql"
+  it("ships the additive migration for the step-by-step workflow", () => {
+    const sql = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/20261223000013_stepwise_approval_workflow.sql"),
+      "utf8"
     );
-    expect(fs.existsSync(migPath)).toBe(true);
-    const sql = fs.readFileSync(migPath, "utf8");
-    expect(sql).toContain("approval_stage text NOT NULL DEFAULT 'approved'");
-    expect(sql).toContain("nirf_overview_by_stage");
+    expect(sql).toContain("pending_super_admin");
+    expect(sql).toContain("returned_faculty");
     expect(sql).toContain("records_read ON public.nirf_records");
+    expect(sql).toContain("evidence_read ON public.nirf_evidence");
     expect(sql.toUpperCase()).not.toContain("TRUNCATE");
+    expect(sql.toUpperCase()).not.toContain("DROP TABLE");
   });
 });

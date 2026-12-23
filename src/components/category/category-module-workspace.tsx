@@ -38,7 +38,7 @@ import {
   snapshotExcelFileAsBlob,
 } from "@/lib/excel/upload-helper";
 import { formatDate, formatDateTime, formatDateValue } from "@/lib/format-date";
-import { approvalStageBadgeMeta } from "@/features/portal/pipeline";
+import { approvalStageBadgeMeta, isReturnedStage } from "@/features/portal/pipeline";
 import {
   canRaiseQueryRole,
   queryStatusMeta,
@@ -2239,7 +2239,7 @@ export function CategoryModuleWorkspace({
                                   <span
                                     className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${stageBadge.toneClass}`}
                                     title={
-                                      rec.approval_stage === "rejected" && rec.rejection_reason
+                                      isReturnedStage(rec.approval_stage) && rec.rejection_reason
                                         ? `${stageBadge.label}: ${rec.rejection_reason}`
                                         : stageBadge.label
                                     }

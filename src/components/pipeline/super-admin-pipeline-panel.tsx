@@ -13,14 +13,11 @@ import {
 interface PipelineApiResponse {
   settings: PipelineSettings;
   migrationRequired?: boolean;
-  pipelineCounts?: {
-    pending_coordinator: number;
-    pending_hod: number;
-    pending_dean: number;
-    approved: number;
-    rejected: number;
-  };
+  pipelineCounts?: Record<string, number>;
+  documentCounts?: Record<string, number>;
 }
+
+type GateKey = "coordinatorApproval" | "hodApproval" | "deanApproval" | "superAdminApproval";
 
 export function SuperAdminPipelinePanel() {
   const {
@@ -67,11 +64,11 @@ export function SuperAdminPipelinePanel() {
 
   const settings = pipelineQuery.data?.settings || pipelineSettings;
   const counts = pipelineQuery.data?.pipelineCounts;
+  const docCounts = pipelineQuery.data?.documentCounts;
+  const sumStage = (stage: string) => (counts?.[stage] || 0) + (docCounts?.[stage] || 0);
   const migrationRequired = Boolean(pipelineQuery.data?.migrationRequired);
 
-  const handleToggle = async (
-    key: "coordinatorApproval" | "hodApproval" | "deanApproval"
-  ) => {
+  const handleToggle = async (key: GateKey) => {
     const next: PipelineSettings = {
       coordinatorApproval:
         key === "coordinatorApproval"
@@ -81,6 +78,10 @@ export function SuperAdminPipelinePanel() {
         key === "hodApproval" ? !settings.hodApproval : settings.hodApproval,
       deanApproval:
         key === "deanApproval" ? !settings.deanApproval : settings.deanApproval,
+      superAdminApproval:
+        key === "superAdminApproval"
+          ? !settings.superAdminApproval
+          : settings.superAdminApproval,
     };
 
     setBusyKey(key);
@@ -94,6 +95,7 @@ export function SuperAdminPipelinePanel() {
           coordinatorApproval: next.coordinatorApproval,
           hodApproval: next.hodApproval,
           deanApproval: next.deanApproval,
+          superAdminApproval: next.superAdminApproval,
         }),
       });
       const json = await res.json();
@@ -122,7 +124,7 @@ export function SuperAdminPipelinePanel() {
   };
 
   const gates: Array<{
-    key: "coordinatorApproval" | "hodApproval" | "deanApproval";
+    key: GateKey;
     title: string;
     enabled: boolean;
     onDesc: string;
@@ -146,8 +148,15 @@ export function SuperAdminPipelinePanel() {
       key: "deanApproval",
       title: "Dean Approval",
       enabled: settings.deanApproval,
-      onDesc: "HOD, Coordinator & Faculty data require Dean approval before Super Admin.",
-      offDesc: "OFF — Data reflects directly in Super Admin; Dean dashboard is View-Only.",
+      onDesc: "HOD-approved items need Dean approval before they reach Super Admin.",
+      offDesc: "OFF — Items skip straight to Super Admin; Dean dashboard is View-Only.",
+    },
+    {
+      key: "superAdminApproval",
+      title: "Super Admin Final Approval",
+      enabled: settings.superAdminApproval,
+      onDesc: "Dean-approved items wait for your final approval. You can reject them back to the Dean with a message.",
+      offDesc: "OFF — Dean approval is final; items are approved as soon as the Dean approves.",
     },
   ];
 
@@ -162,7 +171,7 @@ export function SuperAdminPipelinePanel() {
             </span>
             {counts && (
               <span className="text-[11px] font-semibold text-text-muted tabular-nums">
-                Upstream Pending: {counts.pending_coordinator} Coordinator · {counts.pending_hod} HOD · {counts.pending_dean} Dean
+                Waiting: {sumStage("pending_coordinator")} Coordinator · {sumStage("pending_hod")} HOD · {sumStage("pending_dean")} Dean · {sumStage("pending_super_admin")} Super Admin
               </span>
             )}
           </div>
@@ -170,14 +179,14 @@ export function SuperAdminPipelinePanel() {
             Super Admin Approval Pipeline Controls
           </h2>
           <p className="text-xs text-text-muted">
-            Toggle any verification gate ON or OFF. Super Admin metrics and official exports show only <strong>Approved</strong> data after Dean verification.
+            Workflow: Faculty → Coordinator → HOD → Dean → Super Admin. A rejection goes back one step at a time with a message. Switch any step ON or OFF. Super Admin metrics and official exports use <strong>Approved</strong> data only.
           </p>
         </div>
       </div>
 
       {migrationRequired && (
         <div className="p-3.5 rounded-[var(--r-md)] border border-semantic-warning-border bg-semantic-warning-bg text-xs text-semantic-warning font-medium">
-          Run <code className="font-mono font-bold">supabase/migrations/20261217000012_approval_pipeline.sql</code> in Supabase SQL Editor to enable staged approval columns and routing.
+          Run <code className="font-mono font-bold">supabase/migrations/20261223000013_stepwise_approval_workflow.sql</code> in the Supabase SQL Editor to turn on the approval workflow.
         </div>
       )}
 
@@ -200,7 +209,7 @@ export function SuperAdminPipelinePanel() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         {gates.map((gate) => (
           <div
             key={gate.key}

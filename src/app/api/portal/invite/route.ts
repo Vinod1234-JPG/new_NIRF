@@ -24,6 +24,8 @@ const inviteSchema = z.object({
     .max(128)
     .optional()
     .or(z.literal("")),
+  // Sheets the Coordinator picked for a new Faculty account. Only these are unlocked.
+  categoryIds: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
 });
 
 const resetAccessSchema = z.object({
@@ -487,13 +489,16 @@ export async function POST(request: Request) {
       after_values: { role: check.user.role, email: targetEmail },
     });
 
-    // When a Coordinator creates a Faculty account, auto-unlock all writable sheets assigned to that Coordinator
+    // When a Coordinator creates a Faculty account, unlock only the sheets the Coordinator picked
+    // (each must be one of the Coordinator's own assigned department sheets).
     let autoUnlockedCount = 0;
+    const pickedCategoryIds = new Set(parsed.data.categoryIds || []);
     if (
       membership.role === "coordinator" &&
       check.user.role === "faculty" &&
       targetUserId &&
-      check.user.departmentId
+      check.user.departmentId &&
+      pickedCategoryIds.size > 0
     ) {
       const [{ data: coordAssigns }, snapshot] = await Promise.all([
         admin
@@ -519,7 +524,7 @@ export async function POST(request: Request) {
         new Set(
           (coordAssigns || [])
             .map((a) => String(a.category_id || "").trim())
-            .filter((catId) => validDeptWritableIds.has(catId))
+            .filter((catId) => validDeptWritableIds.has(catId) && pickedCategoryIds.has(catId))
         )
       );
       if (uniqueCoordCatIds.length > 0) {
@@ -539,7 +544,7 @@ export async function POST(request: Request) {
             after_values: {
               user_id: targetUserId,
               category_ids: uniqueCoordCatIds,
-              source: "coordinator_faculty_auto_unlock",
+              source: "coordinator_faculty_create_selected",
             },
           });
         }

@@ -25,7 +25,9 @@ import {
 } from "@/features/portal/custom-modules-server";
 import {
   getVisibleApprovalStagesForRole,
+  isReturnedStage,
   resolveInitialApprovalStage,
+  resolveResubmitStage,
 } from "@/features/portal/pipeline";
 import { checkRateLimit } from "@/lib/rate-limit";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -296,6 +298,26 @@ async function fetchEvidenceRows(params: {
 }): Promise<{ data: Array<Record<string, unknown>>; error: boolean }> {
   const { client, membership, cycle, department } = params;
   if (membership.role === "developer") return { data: [], error: false };
+
+  // Documents now carry their own scope and approval stage (migration 20261223000013).
+  // Row-level security limits each role to documents that reached its approval level.
+  {
+    let query = client
+      .from("nirf_evidence")
+      .select(
+        "id,record_id,name,storage_path,created_by,created_at,category_id,department_id,cycle_id,note,mime_type,size_bytes,approval_stage,rejection_reason"
+      )
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (cycle) query = query.eq("cycle_id", cycle);
+    if (department) query = query.eq("department_id", department);
+    const result = await query;
+    if (!result.error) {
+      return { data: (result.data || []) as Array<Record<string, unknown>>, error: false };
+    }
+    // Columns missing: the migration has not run yet, so fall back to the legacy query.
+  }
 
   if (cycle || department) {
     let query = client
@@ -1204,10 +1226,23 @@ export async function POST(request: Request) {
       const pipelineSettings = await loadPipelineSettings(adminClient || client, {
         forceFresh: true,
       });
-      const initialStage = resolveInitialApprovalStage(
+      let initialStage = resolveInitialApprovalStage(
         membership.actualRole,
         pipelineSettings
       );
+      // Fixing a returned record restarts the full chain for its ORIGINAL submitter.
+      let returnedSubmitterRole: string | null = null;
+      if (adminClient && body.id && body.deleted !== true) {
+        const { data: existingStage } = await adminClient
+          .from("nirf_records")
+          .select("approval_stage,submitted_role")
+          .eq("id", String(body.id))
+          .maybeSingle();
+        if (existingStage && isReturnedStage(existingStage.approval_stage)) {
+          returnedSubmitterRole = existingStage.submitted_role || "faculty";
+          initialStage = resolveResubmitStage(returnedSubmitterRole, pipelineSettings);
+        }
+      }
       if (adminClient && category.isCustom) {
         const saved = await savePortalRecordServer({
           adminClient,
@@ -1221,6 +1256,7 @@ export async function POST(request: Request) {
           revision: body.revision || null,
           deleted: body.deleted === true,
           approvalStage: initialStage,
+          pipelineSettings,
         });
         if (saved.error) {
           return fail(
@@ -1261,8 +1297,10 @@ export async function POST(request: Request) {
           .from("nirf_records")
           .update({
             approval_stage: initialStage,
-            submitted_by: membership.user_id,
-            submitted_role: membership.actualRole,
+            // A fixed returned record keeps its original submitter.
+            ...(returnedSubmitterRole
+              ? {}
+              : { submitted_by: membership.user_id, submitted_role: membership.actualRole }),
             rejection_reason: null,
             approval_updated_at: new Date().toISOString(),
             approval_updated_by: membership.user_id,

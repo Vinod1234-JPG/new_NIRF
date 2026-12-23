@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePlatform } from "@/context/platform-context";
@@ -11,11 +11,17 @@ import { formatDateTime } from "@/lib/format-date";
 import {
   type ApprovalStage,
   type PipelineSettings,
+  approvalStageBadgeMeta,
   describePipelineFlowForUploader,
 } from "@/features/portal/pipeline";
 
-interface PendingGroup {
+type ItemKind = "record" | "document";
+
+interface QueueGroup {
   groupKey: string;
+  kind: ItemKind;
+  mode: "review" | "returned";
+  stage: ApprovalStage;
   categoryId: string;
   categoryName: string;
   moduleCode: string;
@@ -24,51 +30,90 @@ interface PendingGroup {
   departmentName: string;
   cycleId: string;
   cycleName: string;
-  stage: ApprovalStage;
   submittedByName: string;
   submittedRole: string;
   latestAt: string;
   count: number;
-  recordIds: string[];
+  ids: string[];
+  canReturnDown: boolean;
+  returnDownLabel: string | null;
+  message: string | null;
+  messageByName: string | null;
+  messageByRole: string | null;
   previewRows: Array<{
     id: string;
-    values: Record<string, string | number>;
+    label: string;
     submittedByName: string;
     submittedRole: string;
     updatedAt: string;
+    message: string | null;
   }>;
 }
 
-interface ReturnedRow {
-  id: string;
-  categoryId: string;
-  categoryName: string;
-  moduleCode: string;
-  departmentCode: string;
-  cycleId: string;
-  rejectionReason: string;
-  updatedAt: string;
-  values: Record<string, string | number>;
-}
+type StageCounts = Record<ApprovalStage, number>;
 
 interface PipelineGetResponse {
   settings: PipelineSettings;
   reviewerTargetStage: ApprovalStage | null;
+  returnedStage: ApprovalStage | null;
   viewOnly: boolean;
   migrationRequired?: boolean;
-  pendingGroups: PendingGroup[];
-  returnedRows: ReturnedRow[];
-  pipelineCounts: {
-    pending_coordinator: number;
-    pending_hod: number;
-    pending_dean: number;
-    approved: number;
-    rejected: number;
-  };
+  documentsMigrationRequired?: boolean;
+  reviewGroups: QueueGroup[];
+  returnedGroups: QueueGroup[];
+  pipelineCounts: StageCounts;
+  documentCounts: StageCounts;
 }
 
+export type QueueRole = "faculty" | "coordinator" | "department_admin" | "dean" | "super_admin";
+
 interface ApprovalQueuePanelProps {
-  reviewerRole: "faculty" | "coordinator" | "department_admin" | "dean";
+  reviewerRole: QueueRole;
+}
+
+type PostAction = "approve" | "reject" | "resubmit" | "return_down";
+
+const ROLE_TITLE: Record<QueueRole, string> = {
+  faculty: "My Submissions & Returned Items",
+  coordinator: "Coordinator Approval Queue",
+  department_admin: "HOD Approval Queue",
+  dean: "Dean Approval Queue",
+  super_admin: "Super Admin Final Approval Queue",
+};
+
+const ROLE_FROM: Record<QueueRole, string> = {
+  faculty: "",
+  coordinator: "Faculty",
+  department_admin: "Coordinator",
+  dean: "HOD",
+  super_admin: "Dean",
+};
+
+const ROLE_DOWN: Record<QueueRole, string> = {
+  faculty: "",
+  coordinator: "Faculty",
+  department_admin: "Coordinator",
+  dean: "HOD",
+  super_admin: "Dean",
+};
+
+const COUNT_CHIPS: Array<{ stage: ApprovalStage; label: string }> = [
+  { stage: "pending_coordinator", label: "At Coordinator" },
+  { stage: "pending_hod", label: "At HOD" },
+  { stage: "pending_dean", label: "At Dean" },
+  { stage: "pending_super_admin", label: "At Super Admin" },
+];
+
+const RETURNED_CHIPS: ApprovalStage[] = [
+  "returned_dean",
+  "returned_hod",
+  "returned_coordinator",
+  "returned_faculty",
+];
+
+function itemWord(kind: ItemKind, n: number) {
+  if (kind === "document") return n === 1 ? "document" : "documents";
+  return n === 1 ? "row" : "rows";
 }
 
 export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
@@ -78,18 +123,13 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
     activeCycleId,
     activeDepartmentId,
     pipelineSettings,
-    setPipelineSettings,
     refreshWorkspace,
   } = usePlatform();
   const queryClient = useQueryClient();
 
-  const isAuthorized =
-    sessionStatus === "authenticated" && Boolean(member);
-
+  const isAuthorized = sessionStatus === "authenticated" && Boolean(member);
   const effectiveDept =
-    member?.role === "department_admin" ||
-    member?.role === "coordinator" ||
-    member?.role === "faculty"
+    member?.role === "department_admin" || member?.role === "coordinator" || member?.role === "faculty"
       ? member.department_id || ""
       : activeDepartmentId || "";
 
@@ -97,12 +137,7 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
     queryKey: [
       "portal",
       "pipeline",
-      {
-        reviewerRole,
-        userId: member?.user_id || "",
-        cycle: activeCycleId || "",
-        dept: effectiveDept,
-      },
+      { reviewerRole, userId: member?.user_id || "", cycle: activeCycleId || "", dept: effectiveDept },
     ],
     enabled: isAuthorized,
     staleTime: 15_000,
@@ -110,177 +145,252 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
       const qs = new URLSearchParams();
       if (activeCycleId) qs.set("cycle", activeCycleId);
       if (effectiveDept) qs.set("department", effectiveDept);
-      return fetchPortalJson<PipelineGetResponse>(
-        `/api/portal/pipeline?${qs.toString()}`,
-        signal
-      );
+      return fetchPortalJson<PipelineGetResponse>(`/api/portal/pipeline?${qs.toString()}`, signal);
     },
   });
 
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const [busyGroupKey, setBusyGroupKey] = useState<string | null>(null);
-  const [rejectTarget, setRejectTarget] = useState<{
-    recordIds: string[];
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [messageTarget, setMessageTarget] = useState<{
+    action: "reject" | "return_down";
+    kind: ItemKind;
+    ids: string[];
     title: string;
+    toLabel: string;
   } | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
-  const [banner, setBanner] = useState<{
-    tone: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [message, setMessage] = useState("");
+  const [banner, setBanner] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const [replaceId, setReplaceId] = useState<string | null>(null);
 
   if (!isAuthorized) return null;
 
   const data = pipelineQuery.data;
   const settings = data?.settings || pipelineSettings;
   const viewOnly = data?.viewOnly ?? false;
-  const pendingGroups = data?.pendingGroups || [];
-  const returnedRows = data?.returnedRows || [];
+  const reviewGroups = data?.reviewGroups || [];
+  const returnedGroups = data?.returnedGroups || [];
   const counts = data?.pipelineCounts;
+  const docCounts = data?.documentCounts;
   const migrationRequired = Boolean(data?.migrationRequired);
+  const canReview = reviewerRole !== "faculty" && !viewOnly && Boolean(data?.reviewerTargetStage);
+  const pendingTotal = reviewGroups.reduce((s, g) => s + g.count, 0);
 
-  const canActAsReviewer =
-    !viewOnly &&
-    member?.role === reviewerRole &&
-    (reviewerRole === "coordinator" ||
-      reviewerRole === "department_admin" ||
-      reviewerRole === "dean");
-
-  const handleApprove = async (recordIds: string[], busyKey: string, label: string) => {
-    setBusyGroupKey(busyKey);
-    setBanner(null);
-    try {
-      const res = await fetch("/api/portal/pipeline", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "approve", recordIds }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Approval failed.");
-      }
-      if (data?.settings) setPipelineSettings(data.settings);
-      const nextLabel =
-        json.toStage === "pending_hod"
-          ? "HOD Verification"
-          : json.toStage === "pending_dean"
-          ? "Dean Approval"
-          : "Approved (Published to Super Admin)";
-      setBanner({
-        tone: "success",
-        text: `Approved ${json.processed} row(s) in ${label}. Moved to: ${nextLabel}.`,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["portal"] });
-      await refreshWorkspace({ silent: true });
-    } catch (err) {
-      setBanner({
-        tone: "error",
-        text: err instanceof Error ? err.message : "Failed to approve records.",
-      });
-    } finally {
-      setBusyGroupKey(null);
-    }
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["portal"] });
+    await refreshWorkspace({ silent: true });
   };
 
-  const handleRejectSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rejectTarget) return;
-    setBusyGroupKey("reject-modal");
+  const post = async (
+    action: PostAction,
+    kind: ItemKind,
+    ids: string[],
+    key: string,
+    reason?: string
+  ) => {
+    setBusyKey(key);
     setBanner(null);
     try {
       const res = await fetch("/api/portal/pipeline", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "reject",
-          recordIds: rejectTarget.recordIds,
-          reason: rejectReason.trim(),
+          action,
+          ...(kind === "record" ? { recordIds: ids } : { documentIds: ids }),
+          ...(reason ? { reason } : {}),
         }),
       });
       const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Return failed.");
-      }
-      setRejectTarget(null);
-      setRejectReason("");
-      setBanner({
-        tone: "success",
-        text: `Returned ${json.processed} row(s) to the submitter for correction.`,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["portal"] });
-      await refreshWorkspace({ silent: true });
+      if (!res.ok) throw new Error(json.error || "The update failed.");
+      const where = approvalStageBadgeMeta(json.toStage).shortLabel;
+      const n = Number(json.processed || 0);
+      const what = `${n} ${itemWord(kind, n)}`;
+      const text =
+        action === "approve"
+          ? `Approved ${what}. Now: ${where}.`
+          : action === "resubmit"
+          ? `Resubmitted ${what}. It restarts the approval chain: ${where}.`
+          : `Returned ${what} with your message. Now: ${where}.`;
+      setBanner({ tone: "success", text });
+      await refresh();
+      return true;
     } catch (err) {
-      setBanner({
-        tone: "error",
-        text: err instanceof Error ? err.message : "Failed to return records.",
-      });
+      setBanner({ tone: "error", text: err instanceof Error ? err.message : "The update failed." });
+      return false;
     } finally {
-      setBusyGroupKey(null);
+      setBusyKey(null);
     }
   };
 
-  const titleByRole: Record<ApprovalQueuePanelProps["reviewerRole"], string> = {
-    faculty: "Your Upload Approval Pipeline Status",
-    coordinator: "Coordinator Approval Queue (Faculty Submissions)",
-    department_admin: "HOD Verification Queue (Coordinator & Faculty Data)",
-    dean: "Dean Approval Queue (Department Verification -> Super Admin)",
+  const handleMessageSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!messageTarget) return;
+    const ok = await post(messageTarget.action, messageTarget.kind, messageTarget.ids, "message-modal", message.trim());
+    if (ok) {
+      setMessageTarget(null);
+      setMessage("");
+    }
   };
 
-  const activeRouteHint = describePipelineFlowForUploader(
-    reviewerRole === "department_admin" ? "department_admin" : reviewerRole,
-    settings
+  const handleReplaceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !replaceId) return;
+    setBusyKey(`replace-${replaceId}`);
+    setBanner(null);
+    try {
+      const fd = new FormData();
+      fd.set("file", file);
+      fd.set("replaceId", replaceId);
+      const res = await fetch("/api/portal/documents", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Upload failed.");
+      setBanner({
+        tone: "success",
+        text: `Uploaded the corrected document. It restarts the approval chain: ${approvalStageBadgeMeta(json.approvalStage).shortLabel}.`,
+      });
+      await refresh();
+    } catch (err) {
+      setBanner({ tone: "error", text: err instanceof Error ? err.message : "Upload failed." });
+    } finally {
+      setBusyKey(null);
+      setReplaceId(null);
+    }
+  };
+
+  const sheetHref = (g: QueueGroup) =>
+    `/workbooks/${encodeURIComponent(g.moduleCode)}?category=${encodeURIComponent(g.categoryId)}`;
+
+  const renderPreview = (g: QueueGroup) =>
+    expandedKey === g.groupKey && g.previewRows.length > 0 ? (
+      <div className="table-scroll rounded-[var(--r-sm)] border border-border bg-bg-2">
+        <table className="nirf-table text-xs">
+          <thead>
+            <tr>
+              <th>Submitted by</th>
+              <th>{g.kind === "document" ? "Document" : "Preview fields"}</th>
+              {g.mode === "returned" && <th>Message</th>}
+              {g.kind === "document" && <th className="text-right">File</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {g.previewRows.map((row) => (
+              <tr key={row.id}>
+                <td className="whitespace-nowrap text-text-muted">
+                  {row.submittedByName} ({row.submittedRole})
+                </td>
+                <td className="text-text-primary">{row.label}</td>
+                {g.mode === "returned" && <td className="text-semantic-error">{row.message || "—"}</td>}
+                {g.kind === "document" && (
+                  <td className="text-right whitespace-nowrap">
+                    <a
+                      href={`/api/portal/documents?download=${encodeURIComponent(row.id)}`}
+                      className="text-accent-text font-bold hover:underline"
+                    >
+                      Download
+                    </a>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null;
+
+  const groupHeader = (g: QueueGroup) => (
+    <div className="space-y-1 min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
+          {g.departmentCode} · {g.moduleCode}
+        </span>
+        <span className="font-bold text-sm text-text-primary">{g.categoryName}</span>
+        <span
+          className={`px-2 py-0.5 rounded-full border text-[11px] font-bold tabular-nums ${approvalStageBadgeMeta(g.stage).toneClass}`}
+        >
+          {g.count} {itemWord(g.kind, g.count)}
+        </span>
+        {g.kind === "document" && (
+          <span className="px-2 py-0.5 rounded-full border border-border bg-panel-2 text-[11px] font-bold text-text-secondary">
+            Documents
+          </span>
+        )}
+      </div>
+      <p className="text-[11px] text-text-muted">
+        Submitted by <strong>{g.submittedByName}</strong> ({g.submittedRole}) · {g.cycleName} · Updated{" "}
+        {formatDateTime(g.latestAt)}
+      </p>
+    </div>
   );
 
   return (
     <div className="nirf-card border-border-strong p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        className="hidden"
+        accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
+        onChange={handleReplaceFile}
+      />
+
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-lg font-semibold text-text-primary">
-              {titleByRole[reviewerRole]}
-            </h2>
+            <h2 className="font-display text-lg font-semibold text-text-primary">{ROLE_TITLE[reviewerRole]}</h2>
             {reviewerRole !== "faculty" && (
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                   viewOnly
                     ? "bg-panel-2 border-border text-text-muted"
-                    : pendingGroups.length > 0
+                    : pendingTotal > 0
                     ? "bg-semantic-warning-bg border-semantic-warning-border text-semantic-warning"
                     : "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
                 }`}
               >
-                {viewOnly
-                  ? "View-Only (Approval Toggled OFF)"
-                  : `${pendingGroups.reduce((s, g) => s + g.count, 0)} Pending Row(s)`}
+                {viewOnly ? "View-only (approval switched OFF)" : `${pendingTotal} waiting for you`}
+              </span>
+            )}
+            {returnedGroups.length > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-semantic-error-bg border-semantic-error-border text-semantic-error">
+                {returnedGroups.reduce((s, g) => s + g.count, 0)} returned to you
               </span>
             )}
           </div>
           <p className="text-xs text-text-muted">
             {reviewerRole === "faculty"
-              ? `Active submission path: ${activeRouteHint}`
+              ? `Your uploads go: ${describePipelineFlowForUploader("faculty", settings)}. If anyone returns them, they come back down one step at a time with a message.`
               : viewOnly
-              ? "Super Admin has toggled OFF approval at this dashboard level. Submissions automatically skip to the next active gate; this dashboard operates in View-Only mode."
-              : `Review pending sheet batches below. Approved batches forward immediately along the pipeline (${activeRouteHint}).`}
+              ? "Super Admin has switched OFF approval at your level. Submissions skip this step; you can still view them."
+              : `Approve to send items up, or return them to the ${ROLE_DOWN[reviewerRole]} with a message.`}
           </p>
         </div>
 
         {counts && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-            {reviewerRole === "faculty" || reviewerRole === "coordinator" ? (
-              <span className="px-2.5 py-1 rounded-full border border-border bg-panel-2 text-text-secondary tabular-nums">
-                At Coordinator: {counts.pending_coordinator}
-              </span>
-            ) : null}
-            {reviewerRole !== "dean" && (
-              <span className="px-2.5 py-1 rounded-full border border-border bg-panel-2 text-text-secondary tabular-nums">
-                At HOD: {counts.pending_hod}
-              </span>
-            )}
-            <span className="px-2.5 py-1 rounded-full border border-border bg-panel-2 text-text-secondary tabular-nums">
-              At Dean: {counts.pending_dean}
-            </span>
+            {COUNT_CHIPS.map((c) => {
+              const n = (counts[c.stage] || 0) + (docCounts?.[c.stage] || 0);
+              return (
+                <span
+                  key={c.stage}
+                  className="px-2.5 py-1 rounded-full border border-border bg-panel-2 text-text-secondary tabular-nums"
+                >
+                  {c.label}: {n}
+                </span>
+              );
+            })}
+            {(() => {
+              const n = RETURNED_CHIPS.reduce(
+                (s, st) => s + (counts[st] || 0) + (docCounts?.[st] || 0),
+                0
+              );
+              return n > 0 ? (
+                <span className="px-2.5 py-1 rounded-full border border-semantic-error-border bg-semantic-error-bg text-semantic-error tabular-nums">
+                  Returned: {n}
+                </span>
+              ) : null;
+            })()}
             <span className="px-2.5 py-1 rounded-full border border-semantic-success-border bg-semantic-success-bg text-semantic-success tabular-nums">
-              Approved: {counts.approved}
+              Approved: {(counts.approved || 0) + (docCounts?.approved || 0)}
             </span>
           </div>
         )}
@@ -288,12 +398,14 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
 
       {migrationRequired && (
         <div className="p-3 rounded-[var(--r-md)] border border-semantic-warning-border bg-semantic-warning-bg text-xs text-semantic-warning">
-          Run <code className="font-mono font-bold">supabase/migrations/20261217000012_approval_pipeline.sql</code> in Supabase SQL Editor to activate the multi-stage approval queue.
+          Run <code className="font-mono font-bold">supabase/migrations/20261223000013_stepwise_approval_workflow.sql</code>{" "}
+          in the Supabase SQL Editor to turn on the approval workflow.
         </div>
       )}
 
       {banner && (
         <div
+          role="status"
           className={`flex items-center justify-between gap-3 p-3 rounded-[var(--r-md)] border text-xs font-medium ${
             banner.tone === "success"
               ? "bg-semantic-success-bg border-semantic-success-border text-semantic-success"
@@ -301,261 +413,196 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
           }`}
         >
           <span>{banner.text}</span>
-          <button
-            type="button"
-            onClick={() => setBanner(null)}
-            className="font-bold opacity-70 hover:opacity-100"
-          >
+          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss" className="font-bold opacity-70 hover:opacity-100">
             ✕
           </button>
         </div>
       )}
 
-      {reviewerRole !== "faculty" && !viewOnly && pendingGroups.length === 0 && !migrationRequired && (
+      {/* ---------- Returned to me (with message) ---------- */}
+      {returnedGroups.length > 0 && (
+        <div className="rounded-[var(--r-md)] border border-semantic-error-border bg-semantic-error-bg/40 p-4 space-y-3">
+          <h3 className="font-bold text-xs text-semantic-error">Returned to you for correction</h3>
+          {returnedGroups.map((g) => {
+            const onlyFix = reviewerRole === "faculty";
+            return (
+              <div key={g.groupKey} className="rounded-[var(--r-md)] border border-border bg-panel-2 p-4 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  {groupHeader(g)}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedKey(expandedKey === g.groupKey ? null : g.groupKey)}
+                      className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs"
+                    >
+                      <PortalIcon name="eye" />
+                      <span>{expandedKey === g.groupKey ? "Hide" : "View"}</span>
+                    </button>
+                    {g.kind === "record" ? (
+                      <Link href={sheetHref(g)} className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs">
+                        Fix in sheet →
+                      </Link>
+                    ) : (
+                      g.ids.length === 1 && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => {
+                            setReplaceId(g.ids[0]);
+                            replaceInputRef.current?.click();
+                          }}
+                          className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs"
+                        >
+                          {busyKey === `replace-${g.ids[0]}` ? "Uploading..." : "Upload corrected file"}
+                        </button>
+                      )
+                    )}
+                    {!onlyFix && g.canReturnDown && (
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => {
+                          setMessageTarget({
+                            action: "return_down",
+                            kind: g.kind,
+                            ids: g.ids,
+                            title: `${g.departmentCode} — ${g.categoryName}`,
+                            toLabel: g.returnDownLabel || ROLE_DOWN[reviewerRole],
+                          });
+                          setMessage("");
+                        }}
+                        className="nirf-btn nirf-btn-ghost min-h-[34px] px-3 text-xs text-semantic-error"
+                      >
+                        Return to {g.returnDownLabel || ROLE_DOWN[reviewerRole]}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => void post("resubmit", g.kind, g.ids, g.groupKey)}
+                      className="nirf-btn nirf-btn-primary min-h-[34px] px-3 text-xs"
+                      title="Send it up again. It restarts the full approval chain."
+                    >
+                      {busyKey === g.groupKey ? "Resubmitting..." : `Resubmit (${g.count})`}
+                    </button>
+                  </div>
+                </div>
+                <div className="p-3 rounded-[var(--r-sm)] border border-semantic-error-border bg-bg-2 text-xs">
+                  <span className="font-bold text-semantic-error">
+                    Message{g.messageByName ? ` from ${g.messageByName}` : ""}
+                    {g.messageByRole ? ` (${g.messageByRole})` : ""}:
+                  </span>{" "}
+                  <span className="text-text-primary">{g.message || "Returned for correction"}</span>
+                </div>
+                {renderPreview(g)}
+              </div>
+            );
+          })}
+          <p className="text-[11px] text-text-muted">
+            {reviewerRole === "faculty"
+              ? "Correct the data in the sheet (saving a correction resubmits it automatically) or upload a corrected document. It then goes through Coordinator → HOD → Dean → Super Admin again."
+              : "Fix it and resubmit (it restarts the full chain), resubmit it as it is, or return it one more step down with your own message."}
+          </p>
+        </div>
+      )}
+
+      {/* ---------- Waiting for my approval ---------- */}
+      {reviewerRole !== "faculty" && !viewOnly && reviewGroups.length === 0 && !migrationRequired && (
         <div className="p-5 rounded-[var(--r-md)] border border-border bg-bg-2 text-xs text-text-muted text-center">
-          No pending submissions waiting for your approval right now.
+          Nothing is waiting for your approval right now.
+        </div>
+      )}
+
+      {canReview && reviewGroups.length > 0 && (
+        <div className="space-y-3">
+          {reviewGroups.map((g) => (
+            <div key={g.groupKey} className="rounded-[var(--r-md)] border border-border bg-panel-2 p-4 space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                {groupHeader(g)}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedKey(expandedKey === g.groupKey ? null : g.groupKey)}
+                    className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs"
+                  >
+                    <PortalIcon name="eye" />
+                    <span>{expandedKey === g.groupKey ? "Hide" : "Preview"}</span>
+                  </button>
+                  {g.kind === "record" && (
+                    <Link href={sheetHref(g)} className="nirf-btn nirf-btn-ghost min-h-[34px] px-3 text-xs text-accent-text">
+                      Open sheet →
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => {
+                      setMessageTarget({
+                        action: "reject",
+                        kind: g.kind,
+                        ids: g.ids,
+                        title: `${g.departmentCode} — ${g.categoryName}`,
+                        toLabel: ROLE_FROM[reviewerRole],
+                      });
+                      setMessage("");
+                    }}
+                    className="nirf-btn nirf-btn-ghost min-h-[34px] px-3 text-xs text-semantic-error"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={() => void post("approve", g.kind, g.ids, g.groupKey)}
+                    className="nirf-btn nirf-btn-primary min-h-[34px] px-3 text-xs"
+                  >
+                    <PortalIcon name="check" />
+                    <span>{busyKey === g.groupKey ? "Approving..." : `Approve (${g.count})`}</span>
+                  </button>
+                </div>
+              </div>
+              {renderPreview(g)}
+            </div>
+          ))}
         </div>
       )}
 
       {reviewerRole !== "faculty" && viewOnly && (
         <div className="p-4 rounded-[var(--r-md)] border border-border bg-panel-2 text-xs text-text-muted flex items-center gap-2">
           <PortalIcon name="eye" />
-          <span>
-            Approval buttons are hidden because Super Admin turned OFF this verification step in Pipeline Settings. You retain full view visibility for your scope.
-          </span>
-        </div>
-      )}
-
-      {!viewOnly && pendingGroups.length > 0 && (
-        <div className="space-y-3">
-          {pendingGroups.map((group) => {
-            const isExpanded = expandedKey === group.groupKey;
-            const sheetHref = `/workbooks/${encodeURIComponent(group.moduleCode)}?category=${encodeURIComponent(
-              group.categoryId
-            )}`;
-
-            return (
-              <div
-                key={group.groupKey}
-                className="rounded-[var(--r-md)] border border-border bg-panel-2 p-4 space-y-3"
-              >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg">
-                        {group.departmentCode} · {group.moduleCode}
-                      </span>
-                      <span className="font-bold text-sm text-text-primary">
-                        {group.categoryName}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-semantic-warning-bg border border-semantic-warning-border text-semantic-warning text-[11px] font-bold tabular-nums">
-                        {group.count} row{group.count === 1 ? "" : "s"} pending
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-text-muted">
-                      Submitted by <strong>{group.submittedByName}</strong> ({group.submittedRole}) · Cycle: {group.cycleName} · Updated {formatDateTime(group.latestAt)}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedKey(isExpanded ? null : group.groupKey)}
-                      className="nirf-btn nirf-btn-secondary min-h-[34px] px-3 text-xs"
-                    >
-                      <PortalIcon name="eye" />
-                      <span>{isExpanded ? "Hide Rows" : "Preview Rows"}</span>
-                    </button>
-                    <Link
-                      href={sheetHref}
-                      className="nirf-btn nirf-btn-ghost min-h-[34px] px-3 text-xs text-accent-text"
-                    >
-                      Open Sheet →
-                    </Link>
-                    {canActAsReviewer && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyGroupKey !== null}
-                          onClick={() => {
-                            setRejectTarget({
-                              recordIds: group.recordIds,
-                              title: `${group.departmentCode} — ${group.categoryName} (${group.count} rows)`,
-                            });
-                            setRejectReason("");
-                          }}
-                          className="nirf-btn nirf-btn-ghost min-h-[34px] px-3 text-xs text-semantic-error"
-                        >
-                          Return
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyGroupKey !== null}
-                          onClick={() =>
-                            void handleApprove(
-                              group.recordIds,
-                              group.groupKey,
-                              `${group.departmentCode} ${group.categoryName}`
-                            )
-                          }
-                          className="nirf-btn nirf-btn-primary min-h-[34px] px-3 text-xs"
-                        >
-                          <PortalIcon name="check" />
-                          <span>
-                            {busyGroupKey === group.groupKey
-                              ? "Approving..."
-                              : `Approve All (${group.count})`}
-                          </span>
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {isExpanded && group.previewRows.length > 0 && (
-                  <div className="table-scroll rounded-[var(--r-sm)] border border-border bg-bg-2">
-                    <table className="nirf-table text-xs">
-                      <thead>
-                        <tr>
-                          <th>Submitted</th>
-                          <th>Preview Fields</th>
-                          <th className="text-right">Row Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {group.previewRows.map((row) => {
-                          const entries = Object.entries(row.values || {})
-                            .filter(([, v]) => v !== "" && v !== null && v !== undefined)
-                            .slice(0, 4);
-                          return (
-                            <tr key={row.id}>
-                              <td className="whitespace-nowrap text-text-muted">
-                                {row.submittedByName} ({row.submittedRole})
-                              </td>
-                              <td className="text-text-primary">
-                                {entries.map(([k, v]) => `${k}: ${String(v)}`).join(" · ") || "Row record"}
-                              </td>
-                              <td className="text-right whitespace-nowrap space-x-2">
-                                {canActAsReviewer && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={busyGroupKey !== null}
-                                      onClick={() => {
-                                        setRejectTarget({
-                                          recordIds: [row.id],
-                                          title: `${group.categoryName} (1 row)`,
-                                        });
-                                        setRejectReason("");
-                                      }}
-                                      className="text-semantic-error font-bold hover:underline"
-                                    >
-                                      Return
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyGroupKey !== null}
-                                      onClick={() =>
-                                        void handleApprove(
-                                          [row.id],
-                                          row.id,
-                                          group.categoryName
-                                        )
-                                      }
-                                      className="text-accent-text font-bold hover:underline"
-                                    >
-                                      {busyGroupKey === row.id ? "..." : "Approve"}
-                                    </button>
-                                  </>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {returnedRows.length > 0 && (
-        <div className="rounded-[var(--r-md)] border border-semantic-error-border bg-semantic-error-bg/40 p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold text-xs text-semantic-error">
-              Returned for Correction ({returnedRows.length})
-            </h3>
-            <span className="text-[11px] text-text-muted">
-              Edit &amp; re-save returned rows in their sheet to re-enter the approval pipeline.
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            {returnedRows.slice(0, 6).map((ret) => (
-              <div
-                key={ret.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-[var(--r-sm)] border border-border bg-panel-2 text-xs"
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-semibold text-text-primary">
-                    {ret.moduleCode} · {ret.categoryName}
-                  </div>
-                  <div className="text-[11px] text-semantic-error">
-                    Reason: {ret.rejectionReason}
-                  </div>
-                </div>
-                <Link
-                  href={`/workbooks/${encodeURIComponent(ret.moduleCode)}?category=${encodeURIComponent(
-                    ret.categoryId
-                  )}`}
-                  className="nirf-btn nirf-btn-secondary min-h-[30px] px-3 text-xs shrink-0"
-                >
-                  Fix in Sheet →
-                </Link>
-              </div>
-            ))}
-          </div>
+          <span>Approve and Reject are hidden because Super Admin switched OFF this step.</span>
         </div>
       )}
 
       <NirfModal
-        open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
-        title={`Return Submission — ${rejectTarget?.title || ""}`}
-        subtitle="Specify what needs to be corrected before resubmission."
+        open={Boolean(messageTarget)}
+        onClose={() => setMessageTarget(null)}
+        title={`${messageTarget?.action === "reject" ? "Reject" : "Return"} — ${messageTarget?.title || ""}`}
+        subtitle={`It goes back to the ${messageTarget?.toLabel || "previous step"} with your message.`}
       >
-        <form onSubmit={handleRejectSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleMessageSubmit} className="space-y-4 text-xs">
           <div className="space-y-1.5">
-            <label className="font-bold text-text-secondary">
-              Reason for Returning
+            <label htmlFor="pipeline-return-message" className="font-bold text-text-secondary">
+              Message for the {messageTarget?.toLabel || "previous step"}
             </label>
             <textarea
+              id="pipeline-return-message"
               required
               minLength={3}
               maxLength={500}
               rows={3}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Faculty count mismatch on Sheet 2; verify against sanctioned list and re-upload."
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="e.g. Faculty count on Sheet 2 does not match the sanctioned list. Please correct and resubmit."
               className="nirf-input"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
-            <button
-              type="button"
-              onClick={() => setRejectTarget(null)}
-              className="nirf-btn nirf-btn-ghost text-xs"
-            >
+            <button type="button" onClick={() => setMessageTarget(null)} className="nirf-btn nirf-btn-ghost text-xs">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={busyGroupKey !== null}
-              className="nirf-btn nirf-btn-primary text-xs"
-            >
-              {busyGroupKey === "reject-modal" ? "Returning..." : "Return to Submitter"}
+            <button type="submit" disabled={busyKey !== null} className="nirf-btn nirf-btn-primary text-xs">
+              {busyKey === "message-modal" ? "Sending..." : `Send back to ${messageTarget?.toLabel || "previous step"}`}
             </button>
           </div>
         </form>

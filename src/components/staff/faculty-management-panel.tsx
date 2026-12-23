@@ -108,6 +108,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
   const [invName, setInvName] = useState("");
   const [invEmail, setInvEmail] = useState("");
   const [invPassword, setInvPassword] = useState("");
+  const [invCatIds, setInvCatIds] = useState<string[]>([]);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<{
     fullName: string;
@@ -159,6 +160,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
     setInvName("");
     setInvEmail("");
     setInvPassword("");
+    setInvCatIds([]);
     setInviteOpen(true);
   };
 
@@ -185,6 +187,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
           role: "faculty",
           department: member?.department_id || "",
           password: invPassword.trim() || undefined,
+          categoryIds: actorRole === "coordinator" ? invCatIds : undefined,
         }),
       });
       const data = await res.json();
@@ -198,10 +201,10 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
       const unlockedCount = Number(data.autoUnlockedCount || 0);
       const unlockSummary =
         unlockedCount > 0
-          ? ` All ${unlockedCount} assigned Excel sheet(s) were automatically unlocked for this Faculty account.`
-          : actorRole === "coordinator"
+          ? ` ${unlockedCount} selected Excel sheet(s) were unlocked for this Faculty account.`
+          : actorRole === "coordinator" && assignableCategories.length === 0
           ? " Note: Your Coordinator account currently has 0 assigned Excel sheets, so ask your HOD/Super Admin to assign categories first, then click Unlock Sheets."
-          : " Click \"Unlock Sheets\" in the table below to grant Excel worksheet access.";
+          : " No sheets were unlocked yet. Click \"Unlock Sheets\" in the table below to grant Excel worksheet access.";
 
       setCreatedResult({
         fullName: invName.trim(),
@@ -661,19 +664,81 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                 Leave blank to generate a one-time Supabase activation link instead of setting an immediate password.
               </p>
             </div>
-            {actorRole === "coordinator" && (
-              <div
-                className={`p-3 rounded-[var(--r-md)] border text-[11px] font-medium ${
-                  assignableCategories.length > 0
-                    ? "border-semantic-success-border bg-semantic-success-bg text-semantic-success"
-                    : "border-semantic-warning-border bg-semantic-warning-bg text-semantic-warning"
-                }`}
-              >
-                {assignableCategories.length > 0
-                  ? `Auto-Unlock: All ${assignableCategories.length} Excel worksheet(s) assigned to you will be automatically unlocked for this Faculty account (you can adjust them anytime via Unlock Sheets).`
-                  : "Notice: Your Coordinator account currently has 0 Excel sheets assigned by your HOD/Super Admin. Assign sheets to your Coordinator account from HOD Dashboard first, or unlock sheets later."}
-              </div>
-            )}
+            {actorRole === "coordinator" &&
+              (assignableCategories.length === 0 ? (
+                <div className="p-3 rounded-[var(--r-md)] border text-[11px] font-medium border-semantic-warning-border bg-semantic-warning-bg text-semantic-warning">
+                  Notice: Your Coordinator account currently has 0 Excel sheets assigned by your HOD/Super Admin. Assign sheets to your Coordinator account from HOD Dashboard first, or unlock sheets later.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-bold text-text-secondary">
+                      Sheets to unlock for this Faculty ({invCatIds.length} of {assignableCategories.length} selected)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInvCatIds(
+                          invCatIds.length === assignableCategories.length
+                            ? []
+                            : assignableCategories.map((c) => c.id)
+                        )
+                      }
+                      className="text-[11px] font-bold text-accent-text hover:underline"
+                    >
+                      {invCatIds.length === assignableCategories.length ? "Clear All" : "Select All"}
+                    </button>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto space-y-2 pr-1 rounded-[var(--r-md)] border border-border bg-panel-2 p-2">
+                    {modules
+                      .map((m) => ({
+                        module: m,
+                        cats: assignableCategories.filter((c) => c.module === m.code),
+                      }))
+                      .filter((g) => g.cats.length > 0)
+                      .map(({ module: m, cats }) => (
+                        <div key={m.code} className="space-y-1">
+                          <p className="text-[11px] font-bold text-text-primary">
+                            {m.code} — {m.name}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                            {cats.map((c) => {
+                              const checked = invCatIds.includes(c.id);
+                              return (
+                                <label
+                                  key={c.id}
+                                  className={`flex items-center gap-2 p-1.5 rounded-[var(--r-sm)] border cursor-pointer ${
+                                    checked
+                                      ? "bg-row-selected border-accent text-text-primary font-semibold"
+                                      : "bg-bg-2 border-border text-text-secondary hover:border-border-strong"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const isChecked = e.target.checked;
+                                      setInvCatIds((prev) =>
+                                        isChecked
+                                          ? Array.from(new Set([...prev, c.id]))
+                                          : prev.filter((id) => id !== c.id)
+                                      );
+                                    }}
+                                    className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
+                                  />
+                                  <span className="truncate">{c.name}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    Only the ticked sheets are unlocked. You can change them anytime with Unlock Sheets.
+                  </p>
+                </div>
+              ))}
             <div className="flex justify-end gap-2 pt-3 border-t border-border">
               <button
                 type="button"

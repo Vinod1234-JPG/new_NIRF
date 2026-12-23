@@ -15,7 +15,9 @@ import {
   type ApprovalStage,
   type PipelineSettings,
   DEFAULT_PIPELINE_SETTINGS,
+  isReturnedStage,
   normalizePipelineSettings,
+  resolveResubmitStage,
 } from "./pipeline";
 
 export interface CustomModulesSnapshot {
@@ -307,6 +309,7 @@ export async function savePipelineSettings(
     coordinatorApproval: Boolean(settings.coordinatorApproval),
     hodApproval: Boolean(settings.hodApproval),
     deanApproval: Boolean(settings.deanApproval),
+    superAdminApproval: Boolean(settings.superAdminApproval),
     updatedAt: nowIso,
     updatedBy: userId,
   };
@@ -568,6 +571,8 @@ export async function savePortalRecordServer(params: {
   revision?: number | null;
   deleted?: boolean;
   approvalStage?: ApprovalStage;
+  /** When set, fixing a returned record restarts the full chain for its original submitter. */
+  pipelineSettings?: PipelineSettings;
 }): Promise<{ data?: Record<string, unknown>; error?: string }> {
   const {
     adminClient,
@@ -581,6 +586,7 @@ export async function savePortalRecordServer(params: {
     revision,
     deleted,
     approvalStage = "approved",
+    pipelineSettings,
   } = params;
 
   if (["guidance", "analytics"].includes(category.view)) {
@@ -729,7 +735,13 @@ export async function savePortalRecordServer(params: {
       updated_at: nowIso,
       deleted_at: deleted ? nowIso : null,
     };
-    if (!deleted) {
+    if (!deleted && pipelineSettings && isReturnedStage(existing.approval_stage)) {
+      // Fixing a returned record: restart the full chain, keep the original submitter.
+      nextPatch.approval_stage = resolveResubmitStage(existing.submitted_role, pipelineSettings);
+      nextPatch.rejection_reason = null;
+      nextPatch.approval_updated_at = nowIso;
+      nextPatch.approval_updated_by = userId;
+    } else if (!deleted) {
       nextPatch.approval_stage = approvalStage;
       nextPatch.submitted_by = userId;
       nextPatch.submitted_role = actorRole;

@@ -201,7 +201,10 @@ describe("Sixth Role (Faculty) — RBAC, Provisioning, Sheet Unlocking & SQL Mig
       path.resolve(process.cwd(), "src/app/api/portal/invite/route.ts"),
       "utf8"
     );
-    expect(inviteRouteSrc).toContain("coordinator_faculty_auto_unlock");
+    expect(inviteRouteSrc).toContain("coordinator_faculty_create_selected");
+    expect(inviteRouteSrc).toContain("pickedCategoryIds.has(catId)");
+    expect(src).toContain("categoryIds: actorRole === \"coordinator\" ? invCatIds : undefined");
+    expect(src).not.toContain("Auto-Unlock: All");
     expect(inviteRouteSrc).toContain("autoUnlockedCount");
   });
 

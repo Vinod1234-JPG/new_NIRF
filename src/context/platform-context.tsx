@@ -78,11 +78,19 @@ export interface ServerAuditEvent {
 
 export interface ServerEvidenceItem {
   id: string;
-  record_id: string;
+  record_id: string | null;
   name: string;
   storage_path: string;
   created_by: string;
   created_at: string;
+  category_id?: string | null;
+  department_id?: string | null;
+  cycle_id?: string | null;
+  note?: string | null;
+  mime_type?: string | null;
+  size_bytes?: number | null;
+  approval_stage?: string | null;
+  rejection_reason?: string | null;
 }
 
 export interface ServerConfigRow {

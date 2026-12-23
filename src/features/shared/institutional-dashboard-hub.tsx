@@ -1974,7 +1974,10 @@ export function InstitutionalDashboardHub({
       {/* Upload & Approval Pipeline Controls (Super Admin toggles / Dean approval queue) */}
       {isAuthorizedForView &&
         (isSuperAdmin ? (
-          <SuperAdminPipelinePanel />
+          <>
+            <SuperAdminPipelinePanel />
+            <ApprovalQueuePanel reviewerRole="super_admin" />
+          </>
         ) : (
           <ApprovalQueuePanel reviewerRole="dean" />
         ))}
