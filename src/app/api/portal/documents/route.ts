@@ -173,11 +173,12 @@ export async function POST(request: Request) {
       await adminClient.storage.from(BUCKET).remove([path]);
       return fail(updErr?.message || "The document changed while you were uploading. Reload and try again.", 409);
     }
-    await adminClient.storage.from(BUCKET).remove([existing.storage_path]);
+    // The previous file is kept in storage (never deleted); its path is recorded in the audit log.
     await audit(adminClient, membership, "document.resubmitted", existing.department_id, existing.category_id, {
       id: existing.id,
       name: file.name,
       toStage: nextStage,
+      previousStoragePath: existing.storage_path,
     });
     return NextResponse.json({ ok: true, data: updated, approvalStage: nextStage });
   }
