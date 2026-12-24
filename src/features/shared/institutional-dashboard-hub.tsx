@@ -1948,6 +1948,20 @@ export function InstitutionalDashboardHub({
                               {m.cleanName}
                             </span>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleModuleOpen(m.code)}
+                            aria-expanded={openModuleCodes.has(m.code)}
+                            className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
+                              openModuleCodes.has(m.code)
+                                ? "bg-accent text-accent-ink border-accent"
+                                : "bg-panel border-accent text-accent-text hover:bg-row-hover"
+                            }`}
+                          >
+                            {openModuleCodes.has(m.code)
+                              ? "Hide sheets ▴"
+                              : `Show sheets (${categories.filter((c) => c.module === m.code).length}) ▾`}
+                          </button>
                           <div className="flex flex-wrap items-center gap-2 ml-auto">
                             {isAuthorizedForView && (
                               <UpdateStatusBadge
@@ -2021,7 +2035,7 @@ export function InstitutionalDashboardHub({
                         {openModuleCodes.has(m.code) && (
                           <div className="pt-2 border-t border-border space-y-1">
                             <p className="text-[11px] font-bold text-text-secondary">
-                              Sheets inside {m.code}
+                              Sheets inside {m.code} — choose one to open only that sheet
                             </p>
                             {categories.filter((c) => c.module === m.code).length === 0 ? (
                               <p className="text-[11px] text-text-muted">No sheets found in this Excel.</p>
@@ -2034,7 +2048,7 @@ export function InstitutionalDashboardHub({
                                   return (
                                     <Link
                                       key={c.id}
-                                      href={`/workbooks/${encodeURIComponent(m.code)}?category=${encodeURIComponent(c.id)}`}
+                                      href={`/workbooks/${encodeURIComponent(m.code)}?category=${encodeURIComponent(c.id)}&only=1`}
                                       className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--r-sm)] border border-border bg-panel hover:border-accent text-xs transition-colors"
                                     >
                                       <span className="font-semibold text-text-primary truncate">{c.name}</span>

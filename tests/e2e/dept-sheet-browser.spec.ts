@@ -16,13 +16,17 @@ for (const role of ["dean", "super_admin"] as E2ERole[]) {
     await picker.getByRole("button", { name: "CSE", exact: true }).click();
     await expect(picker.getByRole("button", { name: "CSE", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-    const moduleBtn = page.getByRole("button", { name: /TLR_CSE/ }).first();
-    await moduleBtn.click();
+    await page.getByRole("button", { name: /Show sheets/ }).first().click();
     await expect(page.getByText("Sheets inside TLR_CSE")).toBeVisible();
     const sheet = page.getByRole("link", { name: /SS UG-PG Data/ }).first();
     await expect(sheet).toBeVisible();
     await page.screenshot({ path: `test-results/dept-sheet-browser-${role}.png`, fullPage: false });
     await sheet.click();
-    await expect(page).toHaveURL(/\/workbooks\/TLR_CSE\?category=/);
+    await expect(page).toHaveURL(/\/workbooks\/TLR_CSE\?category=.*only=1/);
+    // Only the chosen sheet is shown, with a way back to all sheets.
+    await expect(page.getByRole("tab")).toHaveCount(1);
+    await expect(page.getByRole("tab")).toContainText("SS UG-PG Data");
+    await expect(page.getByRole("link", { name: /Show all sheets in TLR_CSE/ })).toBeVisible();
+    await page.screenshot({ path: `test-results/only-sheet-${role}.png`, fullPage: false });
   });
 }

@@ -84,6 +84,8 @@ export function CategoryModuleWorkspace({
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryCat = searchParams.get("category");
+  // Opened from the Dean / Super Admin sheet picker: show only the chosen sheet.
+  const onlyChosenSheet = searchParams.get("only") === "1" && Boolean(queryCat);
   const deepRecordId = searchParams.get("record") || "";
   const deepFieldKey = searchParams.get("field") || "";
   const deepQueryId = searchParams.get("query") || "";
@@ -1443,12 +1445,30 @@ export function CategoryModuleWorkspace({
 
       {/* Worksheet Category Tabs with Sliding Lime Underline */}
       <div className="nirf-card px-3 pt-2">
+        {onlyChosenSheet && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2 text-xs">
+            <span className="text-text-muted">
+              Showing only <strong className="text-text-primary">{activeCategory.name}</strong> from{" "}
+              {effectiveModuleCode}
+            </span>
+            <Link
+              href={`/workbooks/${encodeURIComponent(effectiveModuleCode)}?category=${encodeURIComponent(activeCategory.id)}`}
+              className="font-bold text-accent-text hover:underline"
+            >
+              Show all sheets in {effectiveModuleCode}
+            </Link>
+          </div>
+        )}
         <div
           role="tablist"
           aria-label={`${effectiveModuleCode} source categories`}
           className="flex items-center gap-1 overflow-x-auto"
         >
-          {moduleCategories.map((cat, idx) => {
+          {(onlyChosenSheet
+            ? moduleCategories.filter((c) => c.id === activeCategory.id)
+            : moduleCategories
+          ).map((cat) => {
+            const idx = moduleCategories.indexOf(cat);
             const active = cat.id === activeCategory.id;
             const isWritable = isWritableWorksheetCategory(cat);
             const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
