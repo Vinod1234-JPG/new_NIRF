@@ -94,6 +94,10 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const [sidebarModuleQuery, setSidebarModuleQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false);
+  // Excel sheet pages open in a full-width view (no top bar, menu or footer) on every dashboard.
+  const isSheetPage = pathname.startsWith("/workbooks/") || pathname.startsWith("/portal/");
+  const [sheetFocus, setSheetFocus] = useState(true);
+  const sheetFocusActive = isSheetPage && sheetFocus;
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -702,7 +706,21 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-text-primary">
+      {isSheetPage && (
+        <button
+          type="button"
+          onClick={() => setSheetFocus(!sheetFocus)}
+          aria-label={sheetFocusActive ? "Show menu and top bar" : "Open full-width sheet view"}
+          title={sheetFocusActive ? "Show menu and top bar" : "Full-width sheet view"}
+          className="no-print fixed bottom-4 left-4 z-50 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-border-strong bg-panel text-xs font-bold text-accent-display shadow-donezo hover:border-accent transition-colors"
+        >
+          <PortalIcon name={sheetFocusActive ? "menu" : "grid"} />
+          <span>{sheetFocusActive ? "Menu" : "Full view"}</span>
+        </button>
+      )}
+
       {/* Top Enterprise Header */}
+      {!sheetFocusActive && (
       <header className="no-print sticky top-0 z-40 flex min-h-16 items-center justify-between border-b border-border bg-panel px-4 sm:px-6 py-2 gap-3">
         {/* Left: Sidebar Toggle, Mobile Drawer Button, Branding & Breadcrumb */}
         <div className="flex items-center gap-3 min-w-0 lg:shrink-0">
@@ -966,11 +984,12 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </header>
+      )}
 
       {/* Body Layout */}
       <div className="flex flex-1 min-w-0">
         {/* Desktop Collapsible Sidebar */}
-        {sidebarOpen && (
+        {sidebarOpen && !sheetFocusActive && (
           <aside className="no-print hidden lg:flex w-64 border-r border-border bg-panel shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto overflow-x-hidden z-30">
             {SidebarContent}
           </aside>
@@ -1049,6 +1068,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           </main>
 
           {/* Dark-strip Footer (always dark in both themes) */}
+          {!sheetFocusActive && (
           <footer className="no-print nirf-dark-strip border-t border-border flex flex-wrap items-center justify-between gap-3">
             <div className="px-6 py-3 flex flex-wrap items-center gap-4 text-xs">
               <span className="font-semibold">
@@ -1064,6 +1084,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
           </footer>
+          )}
         </div>
       </div>
     </div>
