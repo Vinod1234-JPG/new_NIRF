@@ -130,6 +130,20 @@ export function CategoryModuleWorkspace({
   });
   const lastAppliedQueryCatRef = React.useRef<string | null>(null);
 
+  // Dean / Super Admin: choosing a sheet shows ONLY that sheet (other sheets hidden),
+  // with a sheet switcher to pick another one. Other roles keep the normal tabs.
+  const sheetOnlyForRole = ["dean", "super_admin", "developer"].includes(member?.role || "");
+  const selectSheet = (id: string) => {
+    setActiveCategoryId(id);
+    if (sheetOnlyForRole && typeof window !== "undefined") {
+      lastAppliedQueryCatRef.current = id;
+      router.replace(
+        `${window.location.pathname}?category=${encodeURIComponent(id)}&only=1`,
+        { scroll: false }
+      );
+    }
+  };
+
   useEffect(() => {
     if (queryCat && queryCat !== lastAppliedQueryCatRef.current) {
       if (categoryById(queryCat)?.module === effectiveModuleCode) {
@@ -1447,10 +1461,24 @@ export function CategoryModuleWorkspace({
       <div className="nirf-card px-3 pt-2">
         {onlyChosenSheet && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2 text-xs">
-            <span className="text-text-muted">
-              Showing only <strong className="text-text-primary">{activeCategory.name}</strong> from{" "}
-              {effectiveModuleCode}
-            </span>
+            <label className="flex flex-wrap items-center gap-2 text-text-muted">
+              <span>
+                Showing only <strong className="text-text-primary">{activeCategory.name}</strong> from{" "}
+                {effectiveModuleCode} · Change sheet:
+              </span>
+              <select
+                value={activeCategory.id}
+                onChange={(e) => selectSheet(e.target.value)}
+                aria-label={`Choose a sheet in ${effectiveModuleCode}`}
+                className="nirf-input min-h-[32px] py-1 text-xs font-semibold w-auto"
+              >
+                {moduleCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
             <Link
               href={`/workbooks/${encodeURIComponent(effectiveModuleCode)}?category=${encodeURIComponent(activeCategory.id)}`}
               className="font-bold text-accent-text hover:underline"
@@ -1479,7 +1507,7 @@ export function CategoryModuleWorkspace({
                 role="tab"
                 aria-selected={active}
                 tabIndex={active ? 0 : -1}
-                onClick={() => setActiveCategoryId(cat.id)}
+                onClick={() => selectSheet(cat.id)}
                 onKeyDown={(e) => handleCategoryTabKeyDown(e, idx)}
                 className={`min-h-[42px] px-3.5 py-2 text-xs font-semibold whitespace-nowrap flex items-center gap-2 border-b-2 transition-colors ${
                   active
@@ -1578,7 +1606,7 @@ export function CategoryModuleWorkspace({
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setActiveCategoryId(cat.id)}
+                  onClick={() => selectSheet(cat.id)}
                   className="nirf-card nirf-card-interactive bg-panel-2 p-4 text-left flex flex-col justify-between"
                 >
                   <div>

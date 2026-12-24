@@ -28,5 +28,19 @@ for (const role of ["dean", "super_admin"] as E2ERole[]) {
     await expect(page.getByRole("tab")).toContainText("SS UG-PG Data");
     await expect(page.getByRole("link", { name: /Show all sheets in TLR_CSE/ })).toBeVisible();
     await page.screenshot({ path: `test-results/only-sheet-${role}.png`, fullPage: false });
+
+    // Switch to another sheet: still only one sheet shown.
+    await page.getByLabel("Choose a sheet in TLR_CSE").selectOption({ label: "SS PhD Data" });
+    await expect(page).toHaveURL(/only=1/);
+    await expect(page.getByRole("tab")).toHaveCount(1);
+    await expect(page.getByRole("tab")).toContainText("SS PhD Data");
+
+    // From the full module page, clicking a sheet tab also shows only that sheet.
+    await page.getByRole("link", { name: /Show all sheets in TLR_CSE/ }).click();
+    await expect(page).not.toHaveURL(/only=1/);
+    await expect.poll(() => page.getByRole("tab").count()).toBeGreaterThan(1);
+    await page.getByRole("tab", { name: /SS UG-PG Data/ }).click();
+    await expect(page).toHaveURL(/only=1/);
+    await expect(page.getByRole("tab")).toHaveCount(1);
   });
 }
