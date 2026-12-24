@@ -3,7 +3,7 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { WifiOff, RefreshCw } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
 import {
@@ -33,6 +33,7 @@ import {
 
 export function PlatformShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const isStandalonePortalPage = pathname === "/" || pathname === "/auth/login";
   const isAuthPage = pathname.startsWith("/auth") || pathname.endsWith("/login");
 
@@ -706,6 +707,25 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-text-primary">
+      {isSheetPage && (
+        <button
+          type="button"
+          onClick={() => {
+            // Go back to the previous page; if this tab opened the sheet directly, go to the dashboard.
+            if (window.history.length > 1) router.back();
+            else router.push(role ? rolePaths[role] : "/");
+          }}
+          aria-label="Go back"
+          title="Go back"
+          className={`no-print fixed ${
+            sheetFocusActive ? "top-4" : "bottom-20"
+          } left-4 z-50 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-full border border-border-strong bg-panel text-xs font-bold text-accent-display shadow-donezo hover:border-accent transition-colors`}
+        >
+          <span aria-hidden="true" className="text-base leading-none">←</span>
+          <span>Back</span>
+        </button>
+      )}
+
       {isSheetPage && (
         <button
           type="button"

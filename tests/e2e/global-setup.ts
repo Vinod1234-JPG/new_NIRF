@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { adminClient, ROLES, STATE_FILE, type E2EAccount, type E2ERole, type E2EState } from "./fixtures";
+import { adminClient, SETUP_ROLES, STATE_FILE, type E2EAccount, type E2ERole, type E2EState } from "./fixtures";
 import { cleanupE2EData } from "./global-teardown";
 
 /** Creates one temporary account per role and a temporary department. */
@@ -20,13 +20,13 @@ export default async function globalSetup() {
   const departmentId = dept.data.id as string;
 
   const accounts = {} as Record<E2ERole, E2EAccount>;
-  for (const role of ROLES) {
+  for (const role of SETUP_ROLES) {
     const email = `qa-e2e-${runId}-${role.replace("_", "-")}@example.test`;
     const password = `E2e-${crypto.randomBytes(12).toString("base64url")}9!`;
     const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (created.error || !created.data.user) throw new Error(`E2E user ${role}: ${created.error?.message}`);
     const userId = created.data.user.id;
-    const deptScoped = role === "department_admin" || role === "coordinator";
+    const deptScoped = role === "department_admin" || role === "coordinator" || role === "faculty";
     const mem = await admin.from("nirf_memberships").insert({
       user_id: userId,
       full_name: `E2E ${role} (test)`,
