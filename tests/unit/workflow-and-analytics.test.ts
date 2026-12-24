@@ -7,11 +7,15 @@ import { ExcelEngine } from "@/lib/excel/excel-engine";
 
 describe("Phases 08-11: Audit-First Invariants, Evidence Vault & Consolidation", () => {
   describe("Decommissioned Spreadsheet Editor & Human Approval Workflow", () => {
-    it("confirms embedded spreadsheet editor, workflow service, and approvals UI are absent", () => {
+    it("confirms embedded spreadsheet editor and legacy workflow service are absent; approvals page uses the pipeline queue", () => {
       const root = path.resolve(__dirname, "../..");
       expect(fs.existsSync(path.join(root, "src/components/spreadsheet/spreadsheet-viewer.tsx"))).toBe(false);
       expect(fs.existsSync(path.join(root, "src/workflow-engine/workflow-service.ts"))).toBe(false);
-      expect(fs.existsSync(path.join(root, "src/app/approvals/page.tsx"))).toBe(false);
+      // Owner decisions 2026-12-23/24: step-by-step approval workflow, with an
+      // "Approvals & Queries" page in every dashboard's left menu.
+      const approvalsPage = fs.readFileSync(path.join(root, "src/app/approvals/page.tsx"), "utf8");
+      expect(approvalsPage).toContain("ApprovalQueuePanel");
+      expect(approvalsPage).toContain("QueriesTrackerPanel");
     });
   });
 

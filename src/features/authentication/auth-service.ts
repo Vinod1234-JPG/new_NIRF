@@ -36,6 +36,7 @@ export class AuthService {
     if (
       pathname.startsWith("/analytics") ||
       pathname.startsWith("/audit-logs") ||
+      pathname.startsWith("/approvals") ||
       pathname.startsWith("/evidence") ||
       pathname.startsWith("/workbooks") ||
       pathname.startsWith("/portal")

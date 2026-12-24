@@ -350,6 +350,12 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         visible: true,
       },
       {
+        name: "Approvals & Queries",
+        href: "/approvals",
+        icon: "check",
+        visible: true,
+      },
+      {
         name: "Activity & Audit Logs",
         href: "/audit-logs",
         icon: "cal",
@@ -379,6 +385,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     if (pathname.startsWith("/portal/")) return "Category Workspace";
     if (pathname.startsWith("/analytics")) return "Analytics & Reports";
     if (pathname.startsWith("/evidence")) return "Supporting Evidence";
+    if (pathname.startsWith("/approvals")) return "Approvals & Queries";
     if (pathname.startsWith("/audit-logs")) return "Activity & Audit Logs";
     return "Workspace";
   };
