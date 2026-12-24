@@ -12,9 +12,11 @@ for (const role of ["dean", "super_admin"] as E2ERole[]) {
     await page.locator('form button[type="submit"]').last().click();
     await expect(page).toHaveURL(new RegExp(`${HOME_PATH[role]}(\\?.*)?$`));
 
-    const picker = page.getByRole("group", { name: "Select department" });
-    await picker.getByRole("button", { name: "CSE", exact: true }).click();
-    await expect(picker.getByRole("button", { name: "CSE", exact: true })).toHaveAttribute("aria-pressed", "true");
+    // Department buttons were removed (owner request); the department comes from the top-bar selector.
+    await expect(page.getByRole("group", { name: "Select department" })).toHaveCount(0);
+    const deptSelect = page.locator("header select").filter({ has: page.locator("option", { hasText: /^CSE/ }) }).first();
+    const cseValue = await deptSelect.locator("option", { hasText: /^CSE/ }).first().getAttribute("value");
+    await deptSelect.selectOption(cseValue || "");
 
     await page.getByRole("button", { name: /Show sheets/ }).first().click();
     await expect(page.getByText("Sheets inside TLR_CSE")).toBeVisible();

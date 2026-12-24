@@ -1823,50 +1823,6 @@ export function InstitutionalDashboardHub({
             <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
 
-          {/* Step 1: pick a department -> its Excel modules list below -> click one to see its sheets */}
-          {departments.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-bold text-text-secondary">
-                1. Select a department · 2. Click an Excel to see its sheets · 3. Open a sheet
-              </p>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Select department">
-                <button
-                  type="button"
-                  onClick={() => setActiveDepartmentId("")}
-                  aria-pressed={!activeDepartmentId}
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
-                    !activeDepartmentId
-                      ? "bg-accent text-accent-ink border-accent"
-                      : "bg-panel-2 border-border text-text-secondary hover:border-border-strong"
-                  }`}
-                >
-                  All
-                </button>
-                {[...departments]
-                  .sort((a, b) => a.code.localeCompare(b.code))
-                  .map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      title={d.name}
-                      onClick={() => {
-                        setActiveDepartmentId(d.id);
-                        setOpenModuleCodes(new Set());
-                      }}
-                      aria-pressed={activeDepartmentId === d.id}
-                      className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
-                        activeDepartmentId === d.id
-                          ? "bg-accent text-accent-ink border-accent"
-                          : "bg-panel-2 border-border text-text-secondary hover:border-border-strong"
-                      }`}
-                    >
-                      {d.code}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
-
           {moduleStats.length > 5 && (
             <input
               type="search"
