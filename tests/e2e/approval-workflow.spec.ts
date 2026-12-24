@@ -141,6 +141,19 @@ test.describe.serial("Step-by-step approval workflow", () => {
     expect((await stageOf(recordId)).approval_stage).toBe("pending_coordinator");
   });
 
+  test("The Coordinator's dashboard shows a message at the top about the waiting item", async () => {
+    const page = pages.coordinator;
+    await page.goto("/coordinator");
+    const banner = page.getByRole("status").filter({ hasText: /waiting for your approval/ });
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    await expect(banner.getByRole("link", { name: /Open Approvals & Queries/ })).toBeVisible();
+    await page.screenshot({ path: "test-results/inbox-banner-coordinator.png" });
+    // Faculty has nothing waiting, so no approval message on their dashboard.
+    await pages.faculty.goto("/faculty");
+    await expect(pages.faculty.getByRole("heading").first()).toBeVisible();
+    await expect(pages.faculty.getByText(/waiting for your approval/)).toHaveCount(0);
+  });
+
   test("Faculty cannot approve, and a reject needs a message", async () => {
     const own = await review("faculty", { action: "approve", recordIds: [recordId] });
     expect(own.status()).toBeGreaterThanOrEqual(400);
@@ -204,6 +217,13 @@ test.describe.serial("Step-by-step approval workflow", () => {
       returnedGroups?: Array<{ ids: string[] }>;
     };
     expect((fq.returnedGroups || []).some((g) => g.ids.includes(recordId))).toBe(true);
+  });
+
+  test("Faculty's dashboard shows a message that an item was returned", async () => {
+    await pages.faculty.goto("/faculty");
+    await expect(
+      pages.faculty.getByRole("status").filter({ hasText: /returned to you with a message/ })
+    ).toBeVisible({ timeout: 30_000 });
   });
 
   test("Faculty fixes the row and it restarts the full chain", async () => {

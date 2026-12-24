@@ -25,6 +25,8 @@ import {
 import { updatePillClass } from "@/components/ui/update-status-badge";
 import { PortalLoadingScreen } from "@/components/ui/portal-loading-screen";
 import { usePortalQueries } from "@/features/queries/use-portal-queries";
+import { useQuery } from "@tanstack/react-query";
+import { fetchPortalJson } from "@/lib/query-client";
 import {
   usePortalTheme,
   PortalIcon,
@@ -88,6 +90,29 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     member?.role === "coordinator" || member?.role === "faculty"
       ? openQueriesCount
       : openQueriesCount + resolvedQueriesCount;
+
+  // Approval inbox for the signed-in person (items waiting for them + items returned to them).
+  const inboxEnabled =
+    Boolean(member) && !isAuthPage && !isStandalonePortalPage && pathname !== "/unauthorized";
+  const inboxQuery = useQuery({
+    queryKey: ["portal", "pipeline", "inbox", { userId: member?.user_id || "", cycle: activeCycleId || "" }],
+    enabled: inboxEnabled,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams();
+      if (activeCycleId) qs.set("cycle", activeCycleId);
+      return fetchPortalJson<{
+        reviewGroups?: Array<{ ids: string[] }>;
+        returnedGroups?: Array<{ ids: string[] }>;
+      }>(`/api/portal/pipeline?${qs.toString()}`, signal);
+    },
+  });
+  const inboxWaiting = (inboxQuery.data?.reviewGroups || []).reduce((n, g) => n + (g.ids?.length || 0), 0);
+  const inboxReturned = (inboxQuery.data?.returnedGroups || []).reduce((n, g) => n + (g.ids?.length || 0), 0);
+  const inboxTotal = inboxWaiting + inboxReturned + attentionQueriesCount;
+  const inboxSignature = `${inboxWaiting}-${inboxReturned}-${attentionQueriesCount}`;
+  const [dismissedInbox, setDismissedInbox] = useState("");
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -353,6 +378,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         name: "Approvals & Queries",
         href: "/approvals",
         icon: "check",
+        badge: inboxTotal > 0 ? String(inboxTotal) : undefined,
         visible: true,
       },
       {
@@ -1089,7 +1115,52 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
               ) : (
-                children
+                <>
+                  {inboxEnabled &&
+                    inboxTotal > 0 &&
+                    !pathname.startsWith("/approvals") &&
+                    dismissedInbox !== inboxSignature && (
+                      <div
+                        role="status"
+                        className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-md)] border border-semantic-warning-border bg-semantic-warning-bg px-4 py-3 text-xs text-semantic-warning"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
+                          <span aria-hidden="true">🔔</span>
+                          {inboxWaiting > 0 && (
+                            <span>
+                              {inboxWaiting} item{inboxWaiting === 1 ? "" : "s"} waiting for your approval
+                            </span>
+                          )}
+                          {inboxReturned > 0 && (
+                            <span>
+                              {inboxWaiting > 0 ? "· " : ""}
+                              {inboxReturned} item{inboxReturned === 1 ? "" : "s"} returned to you with a message
+                            </span>
+                          )}
+                          {attentionQueriesCount > 0 && (
+                            <span>
+                              {inboxWaiting + inboxReturned > 0 ? "· " : ""}
+                              {attentionQueriesCount} sheet quer{attentionQueriesCount === 1 ? "y needs" : "ies need"} your attention
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Link href="/approvals" className="nirf-btn nirf-btn-primary text-xs min-h-[36px]">
+                            Open Approvals &amp; Queries →
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setDismissedInbox(inboxSignature)}
+                            aria-label="Hide this message"
+                            className="min-w-[36px] min-h-[36px] rounded-[var(--r-sm)] font-bold hover:bg-row-hover"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  {children}
+                </>
               )}
             </div>
           </main>
