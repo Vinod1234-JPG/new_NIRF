@@ -18,12 +18,15 @@ import {
 import {
   buildRecordCountByCategoryMap,
   buildRecordCountByDepartmentMap,
+  getCategoryUpdateStatus,
   getCoordinatorUpdateStatus,
   getDepartmentProgress,
   getDepartmentUpdateStatus,
   getModuleUpdateStatus,
+  isWritableWorksheetCategory,
   progressBand,
 } from "@/features/portal/update-status";
+import { updatePillClass } from "@/components/ui/update-status-badge";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import {
   NirfModal,
@@ -233,6 +236,15 @@ export function InstitutionalDashboardHub({
     departmentIds: string[];
   } | null>(null);
   const [moduleFilter, setModuleFilter] = useState("");
+  // Excel modules opened in the department list to show their inside sheets.
+  const [openModuleCodes, setOpenModuleCodes] = useState<Set<string>>(new Set());
+  const toggleModuleOpen = (code: string) =>
+    setOpenModuleCodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
   const singleFileInputRef = React.useRef<HTMLInputElement>(null);
   const folderInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -1783,13 +1795,13 @@ export function InstitutionalDashboardHub({
 
         <div className="lg:col-span-5 nirf-card p-6 space-y-4">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <h2 className="font-display text-lg font-semibold text-text-primary">
                 {selectedScopeDept
                   ? `${selectedScopeDept.code} Assigned Excel Dashboards (${moduleStats.length})`
                   : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
               </h2>
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-3">
                 {canDeleteExcel && (modules.length > 0 || totalCommittedRecords > 0) && (
                   <button
                     type="button"
@@ -1810,6 +1822,50 @@ export function InstitutionalDashboardHub({
             </div>
             <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
+
+          {/* Step 1: pick a department -> its Excel modules list below -> click one to see its sheets */}
+          {departments.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold text-text-secondary">
+                1. Select a department · 2. Click an Excel to see its sheets · 3. Open a sheet
+              </p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Select department">
+                <button
+                  type="button"
+                  onClick={() => setActiveDepartmentId("")}
+                  aria-pressed={!activeDepartmentId}
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
+                    !activeDepartmentId
+                      ? "bg-accent text-accent-ink border-accent"
+                      : "bg-panel-2 border-border text-text-secondary hover:border-border-strong"
+                  }`}
+                >
+                  All
+                </button>
+                {[...departments]
+                  .sort((a, b) => a.code.localeCompare(b.code))
+                  .map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      title={d.name}
+                      onClick={() => {
+                        setActiveDepartmentId(d.id);
+                        setOpenModuleCodes(new Set());
+                      }}
+                      aria-pressed={activeDepartmentId === d.id}
+                      className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
+                        activeDepartmentId === d.id
+                          ? "bg-accent text-accent-ink border-accent"
+                          : "bg-panel-2 border-border text-text-secondary hover:border-border-strong"
+                      }`}
+                    >
+                      {d.code}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
 
           {moduleStats.length > 5 && (
             <input
@@ -1869,19 +1925,30 @@ export function InstitutionalDashboardHub({
                             : "border-border bg-panel-2"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <Link
-                            href={`/workbooks/${encodeURIComponent(m.code)}`}
-                            className="flex items-center gap-2 min-w-0 hover:underline"
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => toggleModuleOpen(m.code)}
+                            aria-expanded={openModuleCodes.has(m.code)}
+                            title={openModuleCodes.has(m.code) ? "Hide sheets" : "Show the sheets inside this Excel"}
+                            className="flex flex-1 basis-48 items-center gap-2 min-w-0 text-left hover:underline"
                           >
+                            <span
+                              aria-hidden="true"
+                              className={`shrink-0 text-text-muted transition-transform ${
+                                openModuleCodes.has(m.code) ? "rotate-90" : ""
+                              }`}
+                            >
+                              ▸
+                            </span>
                             <span className="font-mono font-bold px-2 py-0.5 rounded bg-badge-bg text-badge-fg shrink-0">
                               {m.code}
                             </span>
                             <span className="font-bold text-text-primary truncate">
                               {m.cleanName}
                             </span>
-                          </Link>
-                          <div className="flex items-center gap-2 shrink-0">
+                          </button>
+                          <div className="flex flex-wrap items-center gap-2 ml-auto">
                             {isAuthorizedForView && (
                               <UpdateStatusBadge
                                 status={m.updateStatus}
@@ -1951,6 +2018,45 @@ export function InstitutionalDashboardHub({
                             )}
                           </div>
                         </div>
+                        {openModuleCodes.has(m.code) && (
+                          <div className="pt-2 border-t border-border space-y-1">
+                            <p className="text-[11px] font-bold text-text-secondary">
+                              Sheets inside {m.code}
+                            </p>
+                            {categories.filter((c) => c.module === m.code).length === 0 ? (
+                              <p className="text-[11px] text-text-muted">No sheets found in this Excel.</p>
+                            ) : (
+                              categories
+                                .filter((c) => c.module === m.code)
+                                .map((c) => {
+                                  const writable = isWritableWorksheetCategory(c);
+                                  const st = getCategoryUpdateStatus(c.id, countsByCategory);
+                                  return (
+                                    <Link
+                                      key={c.id}
+                                      href={`/workbooks/${encodeURIComponent(m.code)}?category=${encodeURIComponent(c.id)}`}
+                                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[var(--r-sm)] border border-border bg-panel hover:border-accent text-xs transition-colors"
+                                    >
+                                      <span className="font-semibold text-text-primary truncate">{c.name}</span>
+                                      {writable && isAuthorizedForView ? (
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 tabular-nums ${updatePillClass(
+                                            st.state
+                                          )}`}
+                                        >
+                                          {st.label} · {st.recordCount}
+                                        </span>
+                                      ) : (
+                                        <span className="px-1.5 py-0.5 rounded border border-border bg-bg-2 text-[10px] font-bold text-text-muted shrink-0">
+                                          {writable ? "Open" : "Guide"}
+                                        </span>
+                                      )}
+                                    </Link>
+                                  );
+                                })
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
