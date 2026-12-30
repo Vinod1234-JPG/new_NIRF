@@ -78,7 +78,7 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
           {
             label: "All Departments (<count>)",
             description:
-              "Opens a quick pop-up list of every department with search, Edit, and Delete controls.",
+              "Opens a quick pop-up list of every department with search, Edit, and Archive controls.",
           },
           {
             label: "Invite Team Member",
@@ -121,9 +121,14 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
               "Switches the chart between a bar chart and an accessible data table. Clicking any department bar focuses on that department.",
           },
           {
-            label: "Remove All (Excel + DB)",
+            label: "Removed Modules",
             description:
-              "Permanently removes all uploaded Excel modules, sheets, assignments, and database rows across every role so you can start fresh.",
+              "Lists removed Excel modules. Restore brings one back with its worksheets, records and documents, at the same approval stages.",
+          },
+          {
+            label: "Archive All (Excel + DB)",
+            description:
+              "Archives all uploaded Excel modules, sheets, documents, and database rows across every role so you can start fresh. Nothing is deleted.",
           },
           {
             label: "Analytics Center →",
@@ -148,7 +153,7 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
           {
             label: "Remove",
             description:
-              "Permanently deletes only that workbook and its database records after confirmation.",
+              "Removes only that workbook from the dashboards and archives its records after confirmation. Nothing is deleted.",
           },
         ],
       },
@@ -250,9 +255,14 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
               "Switches the Department Progress chart between bar chart view and table view; clicking a department bar drills into that department.",
           },
           {
-            label: "Remove All (Excel + DB)",
+            label: "Removed Modules",
             description:
-              "Permanently deletes all uploaded Excel workbooks and database records across all roles after confirmation (same delete control as Super Admin).",
+              "Lists removed Excel modules. Restore brings one back with its worksheets, records and documents, at the same approval stages.",
+          },
+          {
+            label: "Archive All (Excel + DB)",
+            description:
+              "Archives all uploaded Excel workbooks and database records across all roles after confirmation (same control as Super Admin). Nothing is deleted.",
           },
           {
             label: "Analytics Center →",
@@ -267,7 +277,7 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
           {
             label: "Remove (on each Workbook card)",
             description:
-              "Permanently deletes that single Excel workbook, its sheet definitions, and its database rows after confirmation.",
+              "Removes that single Excel workbook from the dashboards and archives its sheets and rows after confirmation. Nothing is deleted.",
           },
         ],
       },

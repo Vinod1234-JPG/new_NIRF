@@ -2,11 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { identity, sameOrigin, withAdminPowers } from "@/features/portal/server";
 import {
-  fetchAllRecordsPaginated,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
   saveCustomModulesSnapshot,
 } from "@/features/portal/custom-modules-server";
+import {
+  ARCHIVE_MIGRATION_HINT,
+  archiveCategories,
+  archiveRecordsAndDocuments,
+  isMissingArchiveColumn,
+  resolveArchiveTime,
+} from "@/features/portal/archive-server";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -108,6 +114,34 @@ export async function POST(request: Request) {
 
       if (insErr) {
         const isDup = /duplicate|unique/i.test(insErr.message);
+        if (isDup) {
+          // The code may belong to an archived department: bring that one back.
+          const { data: same } = await adminClient
+            .from("nirf_departments")
+            .select("*")
+            .eq("code", parsed.data.code)
+            .maybeSingle();
+          if (same?.archived_at) {
+            const { data: restored, error: restoreErr } = await adminClient
+              .from("nirf_departments")
+              .update({ archived_at: null, name: parsed.data.name })
+              .eq("id", same.id)
+              .select("id,code,name")
+              .single();
+            if (restoreErr) {
+              return NextResponse.json({ error: restoreErr.message }, { status: 500 });
+            }
+            await adminClient.from("nirf_audit").insert({
+              actor_id: membership.user_id,
+              actor_role: membership.actualRole,
+              department_id: restored.id,
+              action: "department.restored",
+              before_values: { code: same.code, name: same.name, archivedAt: same.archived_at },
+              after_values: { code: restored.code, name: restored.name },
+            });
+            return NextResponse.json({ ok: true, department: restored, restored: true });
+          }
+        }
         return NextResponse.json(
           {
             error: isDup
@@ -188,34 +222,52 @@ export async function POST(request: Request) {
         );
       }
 
-      const { data: existing } = await adminClient
+      // Naming archived_at also checks that the archive migration has run.
+      const { data: existing, error: existingErr } = await adminClient
         .from("nirf_departments")
-        .select("id,code,name")
+        .select("id,code,name,archived_at")
         .eq("id", parsed.data.id)
         .maybeSingle();
 
-      if (!existing) {
+      if (existingErr) {
+        const missing = isMissingArchiveColumn(existingErr.message);
+        return NextResponse.json(
+          { error: missing ? ARCHIVE_MIGRATION_HINT : existingErr.message },
+          { status: missing ? 503 : 500 }
+        );
+      }
+      if (!existing || existing.archived_at) {
         return NextResponse.json({ error: "Department not found." }, { status: 404 });
       }
 
-      const [memCountRes, recCountRes] = await Promise.all([
+      const [membersRes, recCountRes] = await Promise.all([
         adminClient
           .from("nirf_memberships")
-          .select("user_id", { count: "exact", head: true })
-          .eq("department_id", parsed.data.id),
+          .select("user_id")
+          .eq("department_id", existing.id)
+          .eq("is_active", true)
+          .neq("user_id", membership.user_id),
         adminClient
           .from("nirf_records")
           .select("id", { count: "exact", head: true })
-          .eq("department_id", parsed.data.id),
+          .eq("department_id", existing.id)
+          .is("deleted_at", null),
       ]);
+      if (membersRes.error || recCountRes.error) {
+        return NextResponse.json(
+          { error: "The department's accounts and records could not be checked. Nothing was changed." },
+          { status: 500 }
+        );
+      }
 
-      const memberCount = memCountRes.count || 0;
+      const memberIds = (membersRes.data || []).map((m) => String(m.user_id));
+      const memberCount = memberIds.length;
       const recordCount = recCountRes.count || 0;
 
       if ((memberCount > 0 || recordCount > 0) && !parsed.data.force) {
         return NextResponse.json(
           {
-            error: `Department ${existing.code} currently has ${memberCount} member(s) and ${recordCount} record(s). Confirm cascade delete to remove them along with the department.`,
+            error: `Department ${existing.code} has ${memberCount} active member(s) and ${recordCount} record(s). Tick the box to archive them along with the department.`,
             requiresForce: true,
             memberCount,
             recordCount,
@@ -224,105 +276,92 @@ export async function POST(request: Request) {
         );
       }
 
-      if (parsed.data.force) {
-        const { data: deptRecs, error: deptRecsErr } = await fetchAllRecordsPaginated<{ id: string }>(
-          (from, to) =>
-            adminClient
-              .from("nirf_records")
-              .select("id")
-              .eq("department_id", parsed.data.id)
-              .order("id", { ascending: true })
-              .range(from, to),
-          50000
-        );
-        if (deptRecsErr) {
-          return NextResponse.json(
-            { error: `Failed to inspect department records before delete: ${deptRecsErr}` },
-            { status: 500 }
-          );
-        }
-        const recIds = deptRecs.map((r) => r.id);
-        if (recIds.length > 0) {
-          for (let i = 0; i < recIds.length; i += 100) {
-            await adminClient
-              .from("nirf_evidence")
-              .delete()
-              .in("record_id", recIds.slice(i, i + 100));
-          }
-          await adminClient
-            .from("nirf_records")
-            .delete()
-            .eq("department_id", parsed.data.id);
-        }
+      // Modules only this department uses are archived with it. (Dropping just the department
+      // would leave them with no department, which means "visible to every department".)
+      const snapshot = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
+      const uses = (m: { departmentIds?: string[] }) => Boolean(m.departmentIds?.includes(existing.id));
+      const ownModules = snapshot.modules.filter((m) => uses(m) && m.departmentIds?.length === 1);
+      const ownCodes = new Set(ownModules.map((m) => m.code));
+      const ownCategories = snapshot.categories.filter((c) => ownCodes.has(c.module));
+      const ownCategoryIds = ownCategories.map((c) => c.id);
 
-        const { data: deptMembers } = await adminClient
-          .from("nirf_memberships")
-          .select("user_id")
-          .eq("department_id", parsed.data.id);
-        const deptUserIds = (deptMembers || [])
-          .map((m) => m.user_id)
-          .filter((id) => id !== membership.user_id);
-
-        if (deptUserIds.length > 0) {
-          await adminClient
-            .from("nirf_assignments")
-            .delete()
-            .in("user_id", deptUserIds);
-          await adminClient
-            .from("nirf_memberships")
-            .delete()
-            .in("user_id", deptUserIds);
-          for (const uid of deptUserIds) {
-            await adminClient.auth.admin.deleteUser(uid).catch(() => undefined);
-          }
-        }
-      }
-
-      const { error: delDeptErr } = await adminClient
-        .from("nirf_departments")
-        .delete()
-        .eq("id", parsed.data.id);
-
-      if (delDeptErr) {
-        return NextResponse.json(
-          { error: `Unable to delete department: ${delDeptErr.message}` },
+      const time = await resolveArchiveTime(adminClient, ownCategoryIds);
+      const archivedAt = time.archivedAt;
+      const unfinished = (reason: string) =>
+        NextResponse.json(
+          { error: `Nothing was deleted, but archiving ${existing.code} did not finish. Try again. (${reason})` },
           { status: 500 }
         );
-      }
 
-      // Remove deleted department UUID from any allocated custom Excel modules
-      const snapshot = await loadCustomModulesSnapshot(adminClient);
-      const needsConfigClean = snapshot.modules.some(
-        (m) => Array.isArray(m.departmentIds) && m.departmentIds.includes(parsed.data.id)
-      );
-      if (needsConfigClean) {
-        const nextModules = snapshot.modules.map((m) =>
-          Array.isArray(m.departmentIds)
-            ? {
-                ...m,
-                departmentIds: m.departmentIds.filter((id) => id !== parsed.data.id),
-              }
-            : m
-        );
-        await saveCustomModulesSnapshot(
-          adminClient,
-          membership.user_id,
-          nextModules,
-          snapshot.categories
-        );
-      }
+      // The department itself is marked last, so an interrupted run stays listed and can be retried.
+      if (time.error) return unfinished(time.error);
+      const cat = await archiveCategories(adminClient, ownCategoryIds, archivedAt);
+      if (cat.error) return unfinished(cat.error);
 
-      await adminClient.from("nirf_audit").insert({
+      const base = { adminClient, userId: membership.user_id, archivedAt };
+      const deptRows = await archiveRecordsAndDocuments({ ...base, scope: { departmentId: existing.id } });
+      if (deptRows.error) return unfinished(deptRows.error);
+      const sheetRows = await archiveRecordsAndDocuments({ ...base, scope: { categoryIds: ownCategoryIds } });
+      if (sheetRows.error) return unfinished(sheetRows.error);
+
+      const archivedRecords = deptRows.archivedRecords + sheetRows.archivedRecords;
+      const { error: auditErr } = await adminClient.from("nirf_audit").insert({
         actor_id: membership.user_id,
         actor_role: membership.actualRole,
-        action: "department.deleted",
-        before_values: { code: existing.code, name: existing.name },
+        department_id: existing.id,
+        action: "department.archived",
+        before_values: {
+          code: existing.code,
+          name: existing.name,
+          modules: ownModules,
+          categories: ownCategories,
+        },
+        after_values: {
+          archivedAt,
+          archivedRecords,
+          archivedDocuments: deptRows.archivedDocuments + sheetRows.archivedDocuments,
+          disabledMemberIds: memberIds,
+          sharedModuleCodes: snapshot.modules.filter((m) => uses(m) && !ownCodes.has(m.code)).map((m) => m.code),
+        },
       });
+      if (auditErr) return unfinished(auditErr.message);
+
+      for (let i = 0; i < memberIds.length; i += 50) {
+        const { error: memErr } = await adminClient
+          .from("nirf_memberships")
+          .update({ is_active: false })
+          .in("user_id", memberIds.slice(i, i + 50));
+        if (memErr) return unfinished(memErr.message);
+      }
+
+      if (snapshot.modules.some(uses)) {
+        const { error: cfgErr } = await saveCustomModulesSnapshot(
+          adminClient,
+          membership.user_id,
+          snapshot.modules
+            .filter((m) => !ownCodes.has(m.code))
+            .map((m) =>
+              uses(m)
+                ? { ...m, departmentIds: m.departmentIds?.filter((id) => id !== existing.id) }
+                : m
+            ),
+          snapshot.categories.filter((c) => !ownCodes.has(c.module))
+        );
+        if (cfgErr) return unfinished(cfgErr);
+      }
+
+      const { error: archiveErr } = await adminClient
+        .from("nirf_departments")
+        .update({ archived_at: archivedAt })
+        .eq("id", existing.id);
+      if (archiveErr) return unfinished(archiveErr.message);
 
       return NextResponse.json({
         ok: true,
-        deletedId: parsed.data.id,
+        archivedId: existing.id,
         code: existing.code,
+        archivedRecords,
+        disabledMembers: memberCount,
       });
     }
 

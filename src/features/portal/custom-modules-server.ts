@@ -151,7 +151,11 @@ export function extractCustomModulesFromConfigRows(
 
 export async function loadCustomModulesSnapshot(
   client: SupabaseClient,
-  options?: { maxAgeMs?: number }
+  options?: {
+    maxAgeMs?: number;
+    /** Throw when the list cannot be read. Use before any write that saves or removes modules. */
+    strict?: boolean;
+  }
 ): Promise<{ modules: PortalModule[]; categories: Category[]; configId?: number | null }> {
   const maxAgeMs = options?.maxAgeMs ?? 15_000;
   const now = Date.now();
@@ -191,12 +195,17 @@ export async function loadCustomModulesSnapshot(
       }
     }
 
-    const { data } = await client
+    const { data, error } = await client
       .from("nirf_config")
       .select("id,value,created_at")
       .contains("value", { kind: "custom_modules" })
       .order("id", { ascending: false })
       .limit(1);
+
+    // A failed read must not look like "there are no modules".
+    if (error && options?.strict) {
+      throw new Error("The list of Excel modules could not be loaded. Nothing was changed. Try again.");
+    }
 
     if (data && data.length > 0) {
       const val = data[0].value as Record<string, unknown>;
@@ -465,11 +474,12 @@ export async function resolveCategoryMetadata(
   // Fallback directly to nirf_categories row in database
   const { data } = await client
     .from("nirf_categories")
-    .select("id,module,name,view_kind,scope,fields,capacity")
+    .select("*")
     .eq("id", categoryId)
     .maybeSingle();
 
-  if (!data) return undefined;
+  // Worksheets of a removed (archived) module are closed.
+  if (!data || data.archived_at) return undefined;
   return {
     id: data.id,
     module: data.module,

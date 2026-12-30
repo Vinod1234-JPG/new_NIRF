@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { NirfModal } from "./nirf-ui";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { usePlatform } from "@/context/platform-context";
+import { approvalStageBadgeMeta, isPendingStage } from "@/features/portal/pipeline";
 import {
   parseUploadJsonResponse,
   postFormDataWithRetry,
@@ -120,7 +121,11 @@ export function TemplateUpdateModal({
         ? `Updated template for ${target.code} (${sheetCount} sheets). ${json.importWarning}`
         : `Updated template for ${target.code} (${sheetCount} worksheets${
             rowNotes.length > 0 ? `, ${rowNotes.join(", ")}` : ""
-          }). Now synced across all authorized dashboards.`;
+          }). ${
+            json.importedCount && isPendingStage(json.approvalStage)
+              ? `Rows are waiting: ${approvalStageBadgeMeta(json.approvalStage).label}.`
+              : "Now synced across all authorized dashboards."
+          }`;
       setFile(null);
       setName("");
       setImportRows(true);

@@ -110,6 +110,11 @@ const TemplateUpdateModal = dynamic(
   { ssr: false }
 );
 
+const RemovedModulesModal = dynamic(
+  () => import("./removed-modules-modal").then((m) => m.RemovedModulesModal),
+  { ssr: false }
+);
+
 const LiveFormulaPanel = dynamic(
   () => import("@/components/ui/live-formula-panel").then((m) => m.LiveFormulaPanel),
   { ssr: false, loading: () => <NirfSkeleton className="h-32 w-full rounded-[var(--r-md)]" /> }
@@ -234,6 +239,7 @@ export function InstitutionalDashboardHub({
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [removeModuleCode, setRemoveModuleCode] = useState<string | null>(null);
   const [removeAllOpen, setRemoveAllOpen] = useState(false);
+  const [removedModulesOpen, setRemovedModulesOpen] = useState(false);
   const [allocateTarget, setAllocateTarget] = useState<{
     code: string;
     name: string;
@@ -557,7 +563,9 @@ export function InstitutionalDashboardHub({
       setDeptError(null);
       setBanner({
         tone: "success",
-        text: `Department ${cleanCode} saved in PostgreSQL.`,
+        text: json.restored
+          ? `Department ${cleanCode} was archived earlier and is active again. Its old records are still archived, and its accounts stay disabled until you enable them.`
+          : `Department ${cleanCode} saved in PostgreSQL.`,
       });
       await refreshWorkspace();
     } catch (err) {
@@ -629,19 +637,19 @@ export function InstitutionalDashboardHub({
       });
       const json = await res.json();
       if (!res.ok) {
-        setDeleteDeptError(json.error || "Failed to delete department.");
+        setDeleteDeptError(json.error || "Failed to archive department.");
         return;
       }
       setBanner({
         tone: "success",
-        text: `Deleted department ${deleteDeptTarget.code} (${deleteDeptTarget.name}).`,
+        text: `Archived department ${deleteDeptTarget.code} (${deleteDeptTarget.name}): ${Number(json.archivedRecords ?? 0).toLocaleString()} record(s) archived, ${Number(json.disabledMembers ?? 0)} account(s) disabled. Nothing was deleted.`,
       });
       setDeleteDeptTarget(null);
       setDeleteDeptForce(false);
       await refreshWorkspace();
     } catch (err) {
       setDeleteDeptError(
-        err instanceof Error ? err.message : "Department deletion failed."
+        err instanceof Error ? err.message : "Department could not be archived."
       );
     } finally {
       setBusy(false);
@@ -1076,7 +1084,9 @@ export function InstitutionalDashboardHub({
               }). Notice (${summaryIssues.length}): ${summaryIssues.slice(0, 2).join(" | ")}`
             : `Added ${addedCodes.length} Excel module(s) (${previewCodes}, ${totalSheets} worksheets${
                 dupNote ? `, ${dupNote}` : ""
-              }). Now live on all dashboards.`,
+              }). ${
+                totalImported && !isSuperAdmin ? "Rows go through approval." : "Now live on all dashboards."
+              }`,
       });
       await refreshWorkspace();
     } catch (err) {
@@ -1110,8 +1120,8 @@ export function InstitutionalDashboardHub({
         tone: "success",
         text:
           mode === "all"
-            ? `Removed all ${Number(json.removedModules ?? 0) || ""} uploaded Excel module(s) and cleared ${Number(json.removedRecords ?? 0).toLocaleString()} database record(s) across Super Admin, Dean, HODs, and Coordinators. Ready for fresh Excel uploads.`
-            : `Removed module ${removeModuleCode} and its database records across all dashboards.`,
+            ? `Removed all ${Number(json.removedModules ?? 0) || ""} uploaded Excel module(s) and archived ${Number(json.archivedRecords ?? 0).toLocaleString()} database record(s) across Super Admin, Dean, HODs, and Coordinators. Nothing was deleted. Ready for fresh Excel uploads.`
+            : `Removed module ${removeModuleCode} from all dashboards. Its ${Number(json.archivedRecords ?? 0).toLocaleString()} record(s) are archived, not deleted.`,
       });
       setRemoveModuleCode(null);
       setRemoveAllOpen(false);
@@ -1849,13 +1859,22 @@ export function InstitutionalDashboardHub({
                   : `Uploaded Excel Dashboards (${moduleStats.length} / ${MAX_EXCEL_MODULES})`}
               </h2>
               <div className="flex flex-wrap items-center gap-3">
+                {canDeleteExcel && (
+                  <button
+                    type="button"
+                    onClick={() => setRemovedModulesOpen(true)}
+                    className="text-xs font-bold text-accent-text hover:underline"
+                  >
+                    Removed Modules
+                  </button>
+                )}
                 {canDeleteExcel && (modules.length > 0 || totalCommittedRecords > 0) && (
                   <button
                     type="button"
                     onClick={() => setRemoveAllOpen(true)}
                     className="text-xs font-bold text-semantic-error hover:underline"
                   >
-                    Remove All (Excel + DB)
+                    Archive All (Excel + DB)
                   </button>
                 )}
                 <Link
@@ -2307,7 +2326,7 @@ export function InstitutionalDashboardHub({
               <p className="text-xs text-text-muted">
                 {selectedScopeDept
                   ? `Showing details for ${selectedScopeDept.code} — ${selectedScopeDept.name}`
-                  : "View, edit, or delete all institutional departments (both existing and newly created)"}
+                  : "View, edit, or archive all institutional departments (both existing and newly created)"}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start">
@@ -2417,7 +2436,7 @@ export function InstitutionalDashboardHub({
                                 }}
                                 className="nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs text-semantic-error"
                               >
-                                Delete
+                                Archive
                               </button>
                             </div>
                           </td>
@@ -3482,7 +3501,7 @@ export function InstitutionalDashboardHub({
       >
         <div className="space-y-4 text-xs">
           <p className="text-text-muted">
-            Module <strong className="text-text-primary">{removeModuleCode}</strong> and its worksheets, imported records, coordinator assignments, and stored template will be permanently deleted across all dashboards. You can re-upload an updated Excel file at any time.
+            Module <strong className="text-text-primary">{removeModuleCode}</strong> will be removed from all dashboards. Its worksheets, records and documents are archived, not deleted. You can bring it back from Removed Modules.
           </p>
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
             <button
@@ -3515,10 +3534,21 @@ export function InstitutionalDashboardHub({
         }}
       />
 
+      {canDeleteExcel && (
+        <RemovedModulesModal
+          open={removedModulesOpen}
+          onClose={() => setRemovedModulesOpen(false)}
+          onRestored={(text) => {
+            setBanner({ tone: "success", text });
+            void refreshWorkspace();
+          }}
+        />
+      )}
+
       {/* Confirm Remove All Excel Modules Modal */}
       <NirfModal
         open={removeAllOpen}
-        title="Remove All Excel Modules & Database Data?"
+        title="Archive All Excel Modules & Records?"
         subtitle="Applies immediately across Super Admin, Dean, HODs, and Coordinators"
         onClose={() => setRemoveAllOpen(false)}
         maxWidthClass="max-w-md"
@@ -3526,7 +3556,7 @@ export function InstitutionalDashboardHub({
         <div className="space-y-4 text-xs">
           <p className="text-text-muted">
             All <strong className="text-text-primary">{modules.length} uploaded Excel module(s)</strong>, their worksheet schemas, all{" "}
-            <strong className="text-text-primary">{totalCommittedRecords.toLocaleString()} database record(s)</strong>, coordinator assignments, evidence files, and uploaded templates will be permanently removed across Super Admin, Dean, HODs, and Coordinators so you can upload fresh Excel files cleanly.
+            <strong className="text-text-primary">{totalCommittedRecords.toLocaleString()} database record(s)</strong>, and their supporting documents will be archived and removed from every dashboard so you can upload fresh Excel files. Nothing is deleted. You can bring modules back from Removed Modules.
           </p>
           <div className="flex justify-end gap-2 pt-2 border-t border-border">
             <button
@@ -3542,7 +3572,7 @@ export function InstitutionalDashboardHub({
               onClick={() => void handleRemoveExcelModule("all")}
               className="nirf-btn nirf-btn-danger text-xs"
             >
-              {busy ? "Clearing All Data..." : "Remove All Excel & DB Data"}
+              {busy ? "Archiving..." : "Archive Everything"}
             </button>
           </div>
         </div>
@@ -3552,7 +3582,7 @@ export function InstitutionalDashboardHub({
       <NirfModal
         open={manageDeptsOpen}
         title={`All Institutional Departments (${departments.length})`}
-        subtitle="View, edit, or delete existing and newly created departments"
+        subtitle="View, edit, or archive existing and newly created departments"
         onClose={() => setManageDeptsOpen(false)}
         maxWidthClass="max-w-2xl"
       >
@@ -3639,7 +3669,7 @@ export function InstitutionalDashboardHub({
                               }}
                               className="nirf-btn nirf-btn-ghost min-h-[34px] px-2 text-xs text-semantic-error"
                             >
-                              Delete
+                              Archive
                             </button>
                           </div>
                         </td>
@@ -3730,7 +3760,7 @@ export function InstitutionalDashboardHub({
       {/* DELETE DEPARTMENT MODAL */}
       <NirfModal
         open={Boolean(deleteDeptTarget)}
-        title={`Delete Department ${deleteDeptTarget?.code || ""}?`}
+        title={`Archive Department ${deleteDeptTarget?.code || ""}?`}
         subtitle={deleteDeptTarget?.name}
         onClose={() => {
           setDeleteDeptTarget(null);
@@ -3742,7 +3772,7 @@ export function InstitutionalDashboardHub({
         {deleteDeptTarget && (
           <div className="space-y-4 text-xs">
             <p className="text-text-muted">
-              You are about to remove <strong className="text-text-primary">{deleteDeptTarget.code} — {deleteDeptTarget.name}</strong> from institutional departments.
+              You are about to remove <strong className="text-text-primary">{deleteDeptTarget.code} — {deleteDeptTarget.name}</strong> from institutional departments. Excel modules used only by this department are archived with it. Nothing is deleted.
             </p>
             {deleteDeptError && (
               <div
@@ -3760,7 +3790,7 @@ export function InstitutionalDashboardHub({
                 className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
               />
               <span className="text-text-primary font-semibold">
-                Also delete any linked department member accounts and records (cascade delete)
+                Also archive its records and documents, and disable its member accounts
               </span>
             </label>
             <div className="flex justify-end gap-2 pt-2 border-t border-border">
@@ -3781,7 +3811,7 @@ export function InstitutionalDashboardHub({
                 onClick={() => void handleDeleteDepartment()}
                 className="nirf-btn nirf-btn-danger text-xs"
               >
-                {busy ? "Deleting..." : "Delete Department"}
+                {busy ? "Archiving..." : "Archive Department"}
               </button>
             </div>
           </div>

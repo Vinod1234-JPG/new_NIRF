@@ -403,20 +403,14 @@ export class SafeExcelEvaluator {
       }
     }
 
-    // Build source_row index per sheet so formulas like C27 work even when blank spacer rows exist above
-    const rowsBySourceRow = new Map<string, Map<number, Record<string, string | number>>>();
+    /** A total or summary formula with its own cell, as opposed to a column calculated on every row. */
+    const fixedFormulaAt = (sheet: string, col: string, row: number): boolean => {
+      const spec = formulaMap.get(`${sheet.trim().toLowerCase()}!${col}${row}`);
+      return Boolean(spec && !spec.fieldKey);
+    };
+    const layouts = new Map<string, SheetLayout>();
     for (const cat of moduleCategories) {
-      const rows = recordsByCategoryId[cat.id] || [];
-      const rowMap = new Map<number, Record<string, string | number>>();
-      for (const r of rows) {
-        const sr = Number((r as Record<string, unknown>).__sourceRow);
-        if (Number.isFinite(sr) && sr > 0 && !rowMap.has(sr)) {
-          rowMap.set(sr, r);
-        }
-      }
-      if (rowMap.size > 0) {
-        rowsBySourceRow.set(cat.id, rowMap);
-      }
+      layouts.set(cat.id, layOutRecords(cat, recordsByCategoryId[cat.id] || [], moduleCategories));
     }
 
     const cache = new Map<string, { value: CellValue; status: FormulaEvalStatus; error?: string }>();
@@ -436,62 +430,23 @@ export class SafeExcelEvaluator {
       return direct !== undefined ? direct : null;
     };
 
+    /** One cell of a sheet. Departments that share an Excel row are added up when the column is a count or amount. */
     const getRecordCell = (sheetName: string, col: string, rowNum: number): CellValue => {
       const cat = catBySheet.get(sheetName.trim().toLowerCase());
-      if (!cat) return null;
-      const bySr = rowsBySourceRow.get(cat.id)?.get(rowNum);
-      if (bySr) {
-        return readCellOrComputedFromRow(cat, bySr, col);
-      }
-      const startRow = (cat.headerRow ?? 4) + 1;
-      const recIndex = rowNum - startRow;
-      if (recIndex < 0) return null;
-      const rows = recordsByCategoryId[cat.id] || [];
-      if (recIndex >= rows.length) return null;
-      return readCellOrComputedFromRow(cat, rows[recIndex], col);
-    };
-
-    const getRangeValues = (
-      sheetName: string,
-      c1: string,
-      r1: number,
-      c2: string,
-      r2: number
-    ): CellValue[] => {
-      const cat = catBySheet.get(sheetName.trim().toLowerCase());
-      if (!cat) return [];
-      const rows = recordsByCategoryId[cat.id] || [];
-      if (rows.length === 0) return [];
-      const colStart = Math.min(colToNumber(c1), colToNumber(c2));
-      const colEnd = Math.max(colToNumber(c1), colToNumber(c2));
-      const minR = Math.min(r1, r2);
-      const maxR = Math.max(r1, r2);
-      const bySr = rowsBySourceRow.get(cat.id);
-
-      const vals: CellValue[] = [];
-      if (bySr && bySr.size > 0) {
-        for (let rNum = minR; rNum <= maxR; rNum++) {
-          const rowObj = bySr.get(rNum);
-          if (!rowObj) continue;
-          for (let ci = colStart; ci <= colEnd; ci++) {
-            const v = readCellOrComputedFromRow(cat, rowObj, numberToCol(ci));
-            if (v !== null && v !== "") vals.push(v);
-          }
-        }
-        return vals;
-      }
-
-      const startRow = (cat.headerRow ?? 4) + 1;
-      const rowFrom = Math.max(0, minR - startRow);
-      const rowTo = Math.min(rows.length - 1, maxR - startRow);
-
-      for (let ri = rowFrom; ri <= rowTo; ri++) {
-        for (let ci = colStart; ci <= colEnd; ci++) {
-          const v = readCellOrComputedFromRow(cat, rows[ri], numberToCol(ci));
-          if (v !== null && v !== "") vals.push(v);
-        }
-      }
-      return vals;
+      const entries = (cat && layouts.get(cat.id)?.byRow.get(rowNum)) || [];
+      if (!cat || entries.length === 0) return null;
+      const values = entries
+        .map((r) => ({ row: r, value: readCellOrComputedFromRow(cat, r, col) }))
+        .filter((v) => v.value !== null && v.value !== "");
+      if (values.length <= 1) return values[0]?.value ?? null;
+      const label = cat.fields.find((f) => f.key === col)?.label || "";
+      const firstKey = cat.fields[0]?.key;
+      const canAdd =
+        cat.view === "records" &&
+        !rowComputedByCat.get(cat.id)?.has(col) &&
+        !NOT_ADDABLE_LABEL.test(label) &&
+        values.every((v) => toNumeric(v.value) !== null && !isOfficialScoreRow(v.row[firstKey]));
+      return canAdd ? values.reduce((sum, v) => sum + (toNumeric(v.value) ?? 0), 0) : values[0].value;
     };
 
     const resolveFormulaCell = (
@@ -537,46 +492,34 @@ export class SafeExcelEvaluator {
         getRange: (sheet, c1, r1, c2, r2) => {
           const targetSheet = sheet || spec.sheet;
           const cat = catBySheet.get(targetSheet.trim().toLowerCase());
-          const rows = cat ? recordsByCategoryId[cat.id] || [] : [];
+          if (!cat) return [];
+          const byRow = layouts.get(cat.id)?.byRow || new Map<number, SheetRow[]>();
           const colA = Math.min(colToNumber(c1), colToNumber(c2));
           const colB = Math.max(colToNumber(c1), colToNumber(c2));
           const rowA = Math.min(r1, r2);
-          const rowB = Math.min(Math.max(r1, r2), rowA + 1000);
+          const rowB = Math.min(Math.max(r1, r2), rowA + MAX_RANGE_ROWS);
           const targetSheetLower = targetSheet.trim().toLowerCase();
 
-          let hasFormulaInRange = false;
-          for (let r = rowA; r <= rowB && !hasFormulaInRange; r++) {
-            for (let c = colA; c <= colB; c++) {
-              if (formulaMap.has(`${targetSheetLower}!${numberToCol(c)}${r}`)) {
-                hasFormulaInRange = true;
-                break;
-              }
-            }
-          }
-
-          if (rows.length > 0 && !hasFormulaInRange) {
-            return getRangeValues(targetSheet, c1, r1, c2, r2);
-          }
-
-          if (hasFormulaInRange) {
-            const out: CellValue[] = [];
-            for (let r = rowA; r <= rowB; r++) {
+          // Every cell gets a place, blanks included, so the ranges of SUMIFS/COUNTIFS stay side by
+          // side. Rows of different departments that share an Excel row all count.
+          const out: CellValue[] = [];
+          for (let r = rowA; r <= rowB; r++) {
+            const entries = byRow.get(r) || [];
+            for (let i = 0; i < Math.max(1, entries.length); i++) {
               for (let c = colA; c <= colB; c++) {
                 const colLetter = numberToCol(c);
-                const refKey = `${targetSheetLower}!${colLetter}${r}`;
-                if (formulaMap.has(refKey)) {
-                  const sub = resolveFormulaCell(targetSheet, `${colLetter}${r}`, nextVisiting);
-                  if (sub.value !== null && sub.value !== "") out.push(sub.value);
-                } else if (rows.length > 0) {
-                  const rawCell = getRecordCell(targetSheet, colLetter, r);
-                  if (rawCell !== null && rawCell !== "") out.push(rawCell);
+                const isFixed = fixedFormulaAt(targetSheet, colLetter, r);
+                const isEmptySheetFormula =
+                  byRow.size === 0 && formulaMap.has(`${targetSheetLower}!${colLetter}${r}`);
+                if (isFixed || isEmptySheetFormula) {
+                  out.push(i === 0 ? resolveFormulaCell(targetSheet, `${colLetter}${r}`, nextVisiting).value : null);
+                } else {
+                  out.push(entries[i] ? readCellOrComputedFromRow(cat, entries[i], colLetter) : null);
                 }
               }
             }
-            return out;
           }
-
-          return [];
+          return out;
         },
       };
 
@@ -718,6 +661,7 @@ export class SafeExcelEvaluator {
           let sum = 0;
           let count = 0;
           for (const r of rows) {
+            if (isOfficialScoreRow(r[cat.fields[0]?.key])) continue;
             const val = f.computed
               ? (() => {
                   const spec = (cat.formulaSpecs || []).find((sp) => sp.fieldKey === f.key);
@@ -765,6 +709,93 @@ export class SafeExcelEvaluator {
 }
 
 class CircularDefectError extends Error {}
+
+type SheetRow = Record<string, string | number>;
+interface SheetLayout {
+  /** Excel row number -> the saved rows that sit there (one per department). */
+  byRow: Map<number, SheetRow[]>;
+}
+
+const MAX_RANGE_ROWS = 50_000;
+/** Percentages, averages, scores and years of several departments must not be added together. */
+const NOT_ADDABLE_LABEL = /%|percent|average|\bavg\b|mean|median|score|ratio|\brate\b|\byear\b|per student|rank/i;
+
+/** The two official NIRF values typed under the FRU table: f(BC) and f(BO). */
+export function isOfficialScoreRow(label: unknown): boolean {
+  return /^f\((?:bc|bo)\)/i.test(String(label ?? "").trim());
+}
+
+/** The last row any formula of the module reads from a sheet, or 0 when none reads a range. */
+function lastRowReadByFormulas(cat: Category, moduleCategories: Category[]): number {
+  const key = cat.name.trim().toLowerCase().slice(0, 31);
+  let last = 0;
+  for (const other of moduleCategories) {
+    for (const spec of other.formulaSpecs || []) {
+      for (const tok of tokenizeFormula(spec.expression)) {
+        const m = tok.type === "range" ? tok.value.match(RANGE_REF_RE) : null;
+        if (!m || m[4] === m[6]) continue;
+        const sheet = (m[1] || m[2] || other.name).trim().toLowerCase().slice(0, 31);
+        if (sheet === key) last = Math.max(last, Number(m[4]), Number(m[6]));
+      }
+    }
+  }
+  return last;
+}
+
+/**
+ * Places the saved rows on the sheet the way each department's own workbook has them. Imported rows
+ * keep their Excel row. Rows typed in the portal take that department's free rows; when the area the
+ * formulas read is full they share its last row, so they are still counted.
+ */
+function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Category[]): SheetLayout {
+  const byRow = new Map<number, SheetRow[]>();
+  if (rows.length === 0) return { byRow };
+  const place = (rowNumber: number, row: SheetRow) => {
+    const list = byRow.get(rowNumber);
+    if (list) list.push(row);
+    else byRow.set(rowNumber, [row]);
+  };
+
+  const firstRow = (cat.headerRow ?? 4) + 1;
+  const lastRow = lastRowReadByFormulas(cat, moduleCategories);
+  const formulaRows = new Set(
+    (cat.formulaSpecs || [])
+      .filter((s) => !s.fieldKey && cat.fields.some((f) => s.cell.replace(/[^A-Z]/gi, "").toUpperCase() === f.key))
+      .map((s) => Number(s.cell.replace(/\D/g, "")))
+  );
+
+  const departments = new Map<string, SheetRow[]>();
+  for (const row of rows) {
+    const id = String(row.__department ?? "");
+    const list = departments.get(id);
+    if (list) list.push(row);
+    else departments.set(id, [row]);
+  }
+  for (const list of departments.values()) {
+    const taken = new Set<number>();
+    const typedByHand: SheetRow[] = [];
+    for (const row of list) {
+      const source = Number(row.__sourceRow);
+      if (Number.isFinite(source) && source > 0 && !taken.has(source)) {
+        taken.add(source);
+        place(source, row);
+      } else {
+        typedByHand.push(row);
+      }
+    }
+    let next = firstRow;
+    for (const row of typedByHand) {
+      while (taken.has(next) || formulaRows.has(next)) next++;
+      if (lastRow >= firstRow && next > lastRow) {
+        place(lastRow, row);
+        continue;
+      }
+      taken.add(next);
+      place(next, row);
+    }
+  }
+  return { byRow };
+}
 
 interface EvalContext {
   getCell: (sheet: string | null, col: string, row: number) => CellValue;

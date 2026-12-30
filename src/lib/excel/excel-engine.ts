@@ -3,7 +3,8 @@ import { countDatesInText } from "@/features/portal/model";
 import * as XLSX from "xlsx";
 import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
-import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
+import { blankWorksheet, emptyWorksheet } from "@/lib/excel/blank-template";
+import { isOfficialScoreRow, SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   categories,
   categoryById,
@@ -919,6 +920,46 @@ function isSerialColumnLabel(label: string): boolean {
   return /^(sl\.?\s*no\.?|sr\.?\s*no\.?|s\.?\s*no\.?)$/i.test(label.trim());
 }
 
+function isPlainNumber(v: unknown): boolean {
+  return String(v ?? "").trim() !== "" && Number.isFinite(Number(v));
+}
+
+/** The f(BC) / f(BO) line under the FRU table once its official value is filled in: the FRU score needs it. */
+function holdsOfficialScore(row: ExcelJS.Row, category: Category): boolean {
+  const columns = category.fields.map((f) => columnLettersToIndex(f.key));
+  return (
+    isOfficialScoreRow(extractRawCellText(row.getCell(columns[0]))) &&
+    columns.slice(1).some((c) => {
+      const cell = row.getCell(c);
+      return !cell.formula && isPlainNumber(extractRawCellText(cell));
+    })
+  );
+}
+
+/** Writes a saved f(BC) / f(BO) value on its own template line instead of among the data rows. */
+function writeOfficialScore(
+  ws: ExcelJS.Worksheet,
+  dataStartRow: number,
+  fields: Field[],
+  recValues: Record<string, string | number>,
+  written: Set<number>
+): void {
+  const labelCol = columnLettersToIndex(fields[0].key);
+  const code = (v: unknown) => String(v ?? "").trim().slice(0, 5).toLowerCase();
+  for (let r = dataStartRow; r <= ws.rowCount; r++) {
+    if (code(extractRawCellText(ws.getRow(r).getCell(labelCol))) !== code(recValues[fields[0].key])) continue;
+    if (written.has(r)) return; // college-wide export: one official value for the institution
+    written.add(r);
+    for (const field of fields.slice(1)) {
+      const val = recValues[field.key];
+      const cell = ws.getRow(r).getCell(columnLettersToIndex(field.key));
+      // A column that mixes numbers and formulas is saved as text ("0.8").
+      if (isPlainNumber(val) && !cell.formula) cell.value = Number(val);
+    }
+    return;
+  }
+}
+
 function validateWorksheetRows(
   targetSheet: ExcelJS.Worksheet,
   category: Category | undefined,
@@ -945,7 +986,13 @@ function validateWorksheetRows(
   targetSheet.eachRow((row, rowNumber) => {
     const headerRowThreshold = category?.headerRow ?? (category ? 4 : 3);
     if (rowNumber <= headerRowThreshold) return;
-    if (category && isFooterOrNoteRow(row, isSummaryCategory)) return;
+    if (
+      category &&
+      isFooterOrNoteRow(row, isSummaryCategory) &&
+      !holdsOfficialScore(row, category)
+    ) {
+      return;
+    }
 
     const rowValues: Record<string, string | number> = {};
     let hasAnySubstantiveValue = false;
@@ -1740,7 +1787,12 @@ export class ExcelEngine {
       }
 
       let rowIdx = dataStartRow;
+      const officialScoreRows = new Set<number>();
       for (const recValues of rows) {
+        if (isOfficialScoreRow(recValues[cat.fields[0]?.key])) {
+          writeOfficialScore(ws, dataStartRow, cat.fields, recValues, officialScoreRows);
+          continue;
+        }
         // A saved copy of a template total line (e.g. "Three-year total CC" =SUM(B5:B7)) is already
         // in the template with its live formula; writing it again would show the line twice.
         if (matchAndConsumeTemplateTotalRow(templateTotalRows, recValues, options?.dropRepeatedTemplateTotals)) continue;
@@ -1794,6 +1846,48 @@ export class ExcelEngine {
 
     const exported = await workbook.xlsx.writeBuffer();
     return Buffer.from(exported);
+  }
+
+  /**
+   * One worksheet of an uploaded workbook as an empty template: headings, format, dropdowns and
+   * formulas, with nothing that was typed into it. Throws when the worksheet is missing, so the
+   * caller falls back to a generated template instead of sending the whole workbook.
+   */
+  static async exportBlankTemplate(
+    templateBuffer: Buffer | ArrayBuffer,
+    templateCategories: Category[],
+    officialTemplates: Buffer[] = []
+  ): Promise<Buffer> {
+    const workbook = await loadValidatedWorkbook(
+      templateBuffer instanceof ArrayBuffer ? Buffer.from(templateBuffer) : Buffer.from(templateBuffer),
+      "Template workbook exceeds maximum 10 MiB limit."
+    );
+    const officialWorkbooks: ExcelJS.Workbook[] = [];
+    for (const buffer of officialTemplates) {
+      officialWorkbooks.push(await loadValidatedWorkbook(buffer, "Official template is too large."));
+    }
+
+    const sheetKey = (name: string) => name.trim().toLowerCase().slice(0, 31);
+    const byName = new Map(templateCategories.map((c) => [sheetKey(c.name), c]));
+    const wanted = workbook.worksheets.filter((ws) => byName.has(sheetKey(ws.name)));
+    if (wanted.length === 0) throw new Error("The worksheet is not in the uploaded workbook.");
+
+    for (const ws of workbook.worksheets) {
+      const cat = byName.get(sheetKey(ws.name));
+      if (!cat) {
+        emptyWorksheet(ws);
+        continue;
+      }
+      blankWorksheet(ws, {
+        headerRow: cat.headerRow ?? 4,
+        fieldColumns: new Set(cat.fields.map((f) => columnLettersToIndex(f.key))),
+        view: cat.view,
+        officialWorkbooks,
+      });
+    }
+    recalculateWorkbookFormulas(workbook);
+    for (const ws of workbook.worksheets.filter((w) => !wanted.includes(w))) workbook.removeWorksheet(ws.id);
+    return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
   /**

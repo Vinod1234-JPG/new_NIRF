@@ -14,154 +14,27 @@ import {
 import {
   bulkInsertPortalRecordsOrdered,
   clearReplacedCategoryRecords,
-  fetchAllRecordsPaginated,
   filterSnapshotForMembership,
   getAdminSupabaseClient,
   loadCustomModulesSnapshot,
+  loadPipelineSettings,
   resolveDepartmentTargetsForRow,
   saveCustomModulesSnapshot,
-  type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
+import {
+  archiveModules,
+  listRemovedModules,
+  loadActiveDepartments,
+  restoreRemovedModule,
+  unarchiveCategories,
+} from "@/features/portal/archive-server";
+import { resolveInitialApprovalStage } from "@/features/portal/pipeline";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 export const preferredRegion = "bom1";
 
 const uuid = z.string().uuid();
-
-type AdminClient = NonNullable<ReturnType<typeof getAdminSupabaseClient>>;
-
-async function deleteStorageObjects(
-  adminClient: AdminClient,
-  targetModules: Array<{ storageBucket?: string; storagePath?: string }>,
-  evidencePaths: string[]
-) {
-  const byBucket = new Map<string, string[]>();
-  for (const mod of targetModules) {
-    if (!mod.storageBucket || !mod.storagePath) continue;
-    const list = byBucket.get(mod.storageBucket) || [];
-    list.push(mod.storagePath);
-    byBucket.set(mod.storageBucket, list);
-  }
-  if (evidencePaths.length > 0) {
-    const evList = byBucket.get("nirf-evidence") || [];
-    evList.push(...evidencePaths);
-    byBucket.set("nirf-evidence", evList);
-  }
-  await Promise.allSettled(
-    Array.from(byBucket.entries()).map(([bucket, paths]) =>
-      adminClient.storage.from(bucket).remove(paths)
-    )
-  );
-}
-
-/**
- * Deletes records, evidence files, assignments, category rows, and template blobs
- * belonging to removed Excel modules in strict foreign-key dependency order.
- */
-async function purgeModuleAssetsAndRecords(
-  adminClient: AdminClient,
-  targetModules: Array<{ storageBucket?: string; storagePath?: string }>,
-  categoryIds: string[],
-  options: { purgeAllOrphaned?: boolean } = {}
-): Promise<{ removedRecords: number }> {
-  if (options.purgeAllOrphaned) {
-    const { data: evRows } = await fetchAllRecordsPaginated<{ storage_path: string | null }>(
-      (from, to) => adminClient.from("nirf_evidence").select("storage_path").range(from, to),
-      50000
-    );
-    const evidencePaths = evRows
-      .map((r) => String(r.storage_path || ""))
-      .filter(Boolean);
-
-    const templateBucket = process.env.SUPABASE_BUCKET_TEMPLATES || "original-templates";
-    const listedTemplates: string[] = [];
-    try {
-      const { data: storageFiles } = await adminClient.storage
-        .from(templateBucket)
-        .list("custom-modules", { limit: 1000 });
-      for (const f of storageFiles || []) {
-        if (f?.name) listedTemplates.push(`custom-modules/${f.name}`);
-      }
-    } catch {
-      // Ignore storage list failures if bucket does not exist yet
-    }
-
-    const combinedModules = [
-      ...targetModules,
-      ...listedTemplates.map((storagePath) => ({
-        storageBucket: templateBucket,
-        storagePath,
-      })),
-    ];
-    await deleteStorageObjects(adminClient, combinedModules, evidencePaths);
-
-    const { data: allRecs } = await fetchAllRecordsPaginated<{ id: string }>(
-      (from, to) => adminClient.from("nirf_records").select("id").range(from, to),
-      50000
-    );
-
-    // Clear ALL Excel/database data tables cleanly in strict FK order.
-    await adminClient
-      .from("nirf_evidence")
-      .delete()
-      .neq("id", "00000000-0000-0000-0000-000000000000");
-    await adminClient
-      .from("nirf_records")
-      .delete()
-      .neq("id", "00000000-0000-0000-0000-000000000000");
-    await adminClient.from("nirf_assignments").delete().neq("category_id", "");
-    await adminClient.from("nirf_categories").delete().neq("id", "");
-    return { removedRecords: allRecs.length };
-  }
-
-  const evidencePaths: string[] = [];
-  const recordIds: string[] = [];
-  for (let i = 0; i < categoryIds.length; i += 100) {
-    const chunk = categoryIds.slice(i, i + 100);
-    const { data: recRows } = await fetchAllRecordsPaginated<{ id: string }>(
-      (from, to) =>
-        adminClient
-          .from("nirf_records")
-          .select("id")
-          .in("category_id", chunk)
-          .order("id", { ascending: true })
-          .range(from, to),
-      50000
-    );
-    for (const r of recRows) {
-      if (r.id) recordIds.push(String(r.id));
-    }
-  }
-
-  for (let i = 0; i < recordIds.length; i += 100) {
-    const chunk = recordIds.slice(i, i + 100);
-    const { data: evRows } = await adminClient
-      .from("nirf_evidence")
-      .select("storage_path")
-      .in("record_id", chunk);
-    for (const ev of evRows || []) {
-      if (ev.storage_path) evidencePaths.push(String(ev.storage_path));
-    }
-  }
-
-  await deleteStorageObjects(adminClient, targetModules, evidencePaths);
-
-  for (let i = 0; i < recordIds.length; i += 100) {
-    await adminClient
-      .from("nirf_evidence")
-      .delete()
-      .in("record_id", recordIds.slice(i, i + 100));
-  }
-
-  for (let i = 0; i < categoryIds.length; i += 100) {
-    const chunk = categoryIds.slice(i, i + 100);
-    await adminClient.from("nirf_records").delete().in("category_id", chunk);
-    await adminClient.from("nirf_assignments").delete().in("category_id", chunk);
-    await adminClient.from("nirf_categories").delete().in("id", chunk);
-  }
-  return { removedRecords: recordIds.length };
-}
 
 export async function GET() {
   try {
@@ -237,13 +110,13 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
       const body = await request.json().catch(() => null);
-      const isRemoveAction = body?.action === "remove" || body?.action === "remove-all";
+      const isRemoveAction = ["remove", "remove-all", "list-removed", "restore"].includes(body?.action);
       const canRemove = membership.role === "super_admin" || membership.role === "dean";
 
       if (isRemoveAction) {
         if (!canRemove) {
           return NextResponse.json(
-            { error: "Only Super Admin or Dean can remove institutional Excel modules." },
+            { error: "Only Super Admin or Dean can remove or restore institutional Excel modules." },
             { status: 403 }
           );
         }
@@ -259,14 +132,29 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Module code is required." }, { status: 400 });
         }
 
-        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
         const removedModules = current.modules.filter((m) => m.code === targetCode);
-        const removedCatIds = current.categories
-          .filter((c) => c.module === targetCode)
-          .map((c) => c.id);
-
+        if (removedModules.length === 0) {
+          return NextResponse.json({ error: `Module ${targetCode} not found.` }, { status: 404 });
+        }
         const nextModules = current.modules.filter((m) => m.code !== targetCode);
         const nextCategories = current.categories.filter((c) => c.module !== targetCode);
+
+        const archived = await archiveModules({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.actualRole,
+          modules: removedModules,
+          categories: current.categories.filter((c) => c.module === targetCode),
+          auditAction: "module.removed",
+          auditDetails: { moduleCode: targetCode },
+        });
+        if (archived.error) {
+          return NextResponse.json(
+            { error: archived.error },
+            { status: archived.migrationMissing ? 503 : 500 }
+          );
+        }
 
         const { error: cfgErr } = await saveCustomModulesSnapshot(
           adminClient,
@@ -274,39 +162,40 @@ export async function POST(request: Request) {
           nextModules,
           nextCategories
         );
-
         if (cfgErr) {
           return NextResponse.json(
-            { error: "Unable to update module registry." },
+            { error: "The module's data was archived, but it is still listed. Try again." },
             { status: 500 }
           );
         }
-
-        const purgeRes = await purgeModuleAssetsAndRecords(
-          adminClient,
-          removedModules,
-          removedCatIds,
-          { purgeAllOrphaned: nextModules.length === 0 }
-        );
-
-        await adminClient.from("nirf_audit").insert({
-          actor_id: membership.user_id,
-          actor_role: membership.actualRole,
-          action: "module.removed",
-          after_values: { moduleCode: targetCode, removedRecords: purgeRes.removedRecords },
-        });
 
         return NextResponse.json({
           ok: true,
           modules: nextModules,
           categories: nextCategories,
-          removedRecords: purgeRes.removedRecords,
+          archivedRecords: archived.archivedRecords,
         });
       }
 
       if (body?.action === "remove-all") {
-        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
-        const removedCatIds = current.categories.map((c) => c.id);
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
+
+        const archived = await archiveModules({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.actualRole,
+          modules: current.modules,
+          categories: current.categories,
+          everything: true,
+          auditAction: "module.removed_all",
+          auditDetails: { removedModules: current.modules.length },
+        });
+        if (archived.error) {
+          return NextResponse.json(
+            { error: archived.error },
+            { status: archived.migrationMissing ? 503 : 500 }
+          );
+        }
 
         const { error: cfgErr } = await saveCustomModulesSnapshot(
           adminClient,
@@ -314,38 +203,50 @@ export async function POST(request: Request) {
           [],
           []
         );
-
         if (cfgErr) {
           return NextResponse.json(
-            { error: "Unable to clear module registry." },
+            { error: "The data was archived, but the modules are still listed. Try again." },
             { status: 500 }
           );
         }
-
-        const purgeRes = await purgeModuleAssetsAndRecords(
-          adminClient,
-          current.modules,
-          removedCatIds,
-          { purgeAllOrphaned: true }
-        );
-
-        await adminClient.from("nirf_audit").insert({
-          actor_id: membership.user_id,
-          actor_role: membership.actualRole,
-          action: "module.removed_all",
-          after_values: {
-            removedModules: current.modules.length,
-            removedRecords: purgeRes.removedRecords,
-          },
-        });
 
         return NextResponse.json({
           ok: true,
           modules: [],
           categories: [],
           removedModules: current.modules.length,
-          removedRecords: purgeRes.removedRecords,
+          archivedRecords: archived.archivedRecords,
         });
+      }
+
+      if (body?.action === "list-removed") {
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
+        const { removed, error: listErr } = await listRemovedModules(adminClient, current.modules);
+        return listErr
+          ? NextResponse.json({ error: `Removed modules could not be loaded. (${listErr})` }, { status: 500 })
+          : NextResponse.json({ ok: true, removed });
+      }
+
+      if (body?.action === "restore") {
+        const auditId = Number(body.auditId);
+        const moduleCode = String(body.moduleCode || "").trim().toUpperCase();
+        if (!Number.isSafeInteger(auditId) || auditId < 1 || !moduleCode) {
+          return NextResponse.json({ error: "Choose a removed module to restore." }, { status: 400 });
+        }
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
+        const restored = await restoreRemovedModule({
+          adminClient,
+          userId: membership.user_id,
+          actorRole: membership.actualRole,
+          auditId,
+          moduleCode,
+          current,
+          saveRegistry: (modules, categories) =>
+            saveCustomModulesSnapshot(adminClient, membership.user_id, modules, categories),
+        });
+        return restored.error
+          ? NextResponse.json({ error: restored.error }, { status: restored.status })
+          : NextResponse.json({ ok: true, moduleCode, restoredRecords: restored.restoredRecords });
       }
 
       if (body?.action === "allocate") {
@@ -363,7 +264,7 @@ export async function POST(request: Request) {
           )
         ) as string[];
 
-        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
+        const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
         const found = current.modules.some((m) => m.code === targetCode);
         if (!found) {
           return NextResponse.json({ error: `Module ${targetCode} not found.` }, { status: 404 });
@@ -469,7 +370,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
+    const current = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
     const updateTargetMod = updateTargetCode
       ? current.modules.find((m) => m.code === updateTargetCode)
       : undefined;
@@ -606,11 +507,9 @@ export async function POST(request: Request) {
       );
       const uploadErr = await Promise.race([uploadTask, timeoutTask]);
       if (!uploadErr) {
+        // The previous template file stays in storage.
         parsed.module.storageBucket = bucketName;
         parsed.module.storagePath = storagePath;
-        if (existingWithCode && isIntentionalReplace && existingWithCode.storagePath) {
-          await deleteStorageObjects(adminClient, [existingWithCode], []).catch(() => undefined);
-        }
       }
     } catch {
       // Storage failure does not block database registration; clean export fallback remains active
@@ -649,7 +548,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const latestSnapshot = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0 });
+    const reopened = await unarchiveCategories(adminClient, catRows.map((c) => c.id));
+    if (reopened.error) {
+      return NextResponse.json(
+        { error: `Could not reopen archived worksheets: ${reopened.error}` },
+        { status: 500 }
+      );
+    }
+
+    const latestSnapshot = await loadCustomModulesSnapshot(adminClient, { maxAgeMs: 0, strict: true });
     const oldModCategories = latestSnapshot.categories.filter(
       (c) => c.module === parsed.module.code
     );
@@ -691,6 +598,11 @@ export async function POST(request: Request) {
     let skippedDuplicates = 0;
     let cleanedDuplicates = 0;
     let importWarning: string | null = null;
+    // Imported rows follow the same approval chain as every other way of adding rows.
+    const approvalStage = resolveInitialApprovalStage(
+      membership.actualRole,
+      await loadPipelineSettings(adminClient, { forceFresh: true })
+    );
     if (importRows && uuid.safeParse(cycleId).success) {
       const isAllDepartments =
         departmentId === "__ALL__" || allocatedDepartmentIds.length !== 1;
@@ -701,11 +613,7 @@ export async function POST(request: Request) {
           ? departmentId
           : null;
 
-      const { data: deptRows } = await adminClient
-        .from("nirf_departments")
-        .select("id,code,name")
-        .order("code");
-      const allDepts = (deptRows || []) as SimpleDepartmentRef[];
+      const allDepts = (await loadActiveDepartments(adminClient)).data || [];
       const targetDepartmentsList = isAllDepartments
         ? allocatedDepartmentIds.length > 0
           ? allDepts.filter((d) => allocatedDepartmentIds.includes(d.id))
@@ -801,6 +709,7 @@ export async function POST(request: Request) {
           actorRole: membership.actualRole,
           category: sheetCat,
           cycleId,
+          approvalStage,
           items: saveItems,
         });
         importedCount += bulk.inserted;
@@ -832,6 +741,7 @@ export async function POST(request: Request) {
       skippedDuplicates,
       cleanedDuplicates,
       importWarning,
+      approvalStage,
     });
   } catch (err) {
     const isClientValidation = err instanceof ExcelClientValidationError;

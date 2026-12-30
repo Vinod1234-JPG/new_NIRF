@@ -21,6 +21,7 @@ vi.mock("@/features/portal/custom-modules-server", () => ({
   filterSnapshotForMembership: vi.fn(),
   getAdminSupabaseClient: () => mockGetAdminSupabaseClient(),
   loadCustomModulesSnapshot: (...args: unknown[]) => mockLoadCustomModulesSnapshot(...args),
+  loadPipelineSettings: vi.fn(),
   resolveDepartmentTargetsForRow: vi.fn(),
   saveCustomModulesSnapshot: (...args: unknown[]) => mockSaveCustomModulesSnapshot(...args),
 }));
@@ -31,6 +32,10 @@ function createFakeAdminClient(auditRows: Array<Record<string, unknown>>) {
   const chain = {
     select: () => chain,
     in: () => chain,
+    is: () => chain,
+    not: () => chain,
+    limit: () => chain,
+    update: () => chain,
     eq: () => chain,
     neq: () => Promise.resolve({ error: null }),
     order: () => chain,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-30 — Archive instead of delete; approval bypasses closed
+
+- Removing a module, "Archive All" and removing a department now archive data instead of deleting it. Removing the last module no longer clears the whole database, and a failed read of the module list stops the removal.
+- "Removed Modules" (Dean and Super Admin) restores a removed module with its worksheets, records and documents. Rows archived before the removal stay archived; approval stages are unchanged.
+- Creating a department with an archived department's code brings that department back.
+- Rows imported by an HOD template upload start at the Dean's approval step instead of being approved.
+- Templates downloaded by Faculty and Coordinators are always blank: anything typed into the uploaded workbook is cleared, while headings, format, dropdowns and formulas stay (`src/lib/excel/blank-template.ts`).
+- Dashboard formulas count every department's rows (rows of different departments with the same Excel row number no longer hide each other) and rows typed in the portal, and blank cells no longer shift SUMIF/SUMIFS/COUNTIFS/MEDIANIFS.
+- The official f(BC) and f(BO) values filled in under the FRU table are imported, so the FRU score calculates.
+- `nirf_save_record` sets the approval stage inside the database.
+- Run migration `20261230000015_archive_and_enforced_approval.sql` before deploying.
+
 ## 2026-11-25 — Dashboard-first UI/UX overhaul & prompt reconciliation
 
 - Realigned visual design to Donezo Forest Green (`#114A38` / `#0C3628` / `#1E7E5F` / `#F2F4F3` / `#FFFFFF`) with configurable Institutional Navy (`#14283F`) preset via CSS variables (`data-palette`), self-hosted `Plus Jakarta Sans` + `JetBrains Mono` via `next/font/google`, restored semantic color tokens, `tabular-nums`, accessible focus rings, mobile drawer navigation, and reduced-motion support.

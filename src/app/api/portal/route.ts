@@ -23,6 +23,7 @@ import {
   savePortalRecordServer,
   stripServerOnlyFormulaSpecs,
 } from "@/features/portal/custom-modules-server";
+import { loadActiveDepartments } from "@/features/portal/archive-server";
 import {
   getVisibleApprovalStagesForRole,
   isReturnedStage,
@@ -461,7 +462,7 @@ export async function GET(request: Request) {
 
       const [departments, cycles, brandingRows, rawSnapshot, assignments, membersRes, pipelineSettings] =
         await Promise.all([
-          timed("departments", client.from("nirf_departments").select("id,code,name").order("name")),
+          timed("departments", loadActiveDepartments(client, "name")),
           timed(
             "cycles",
             client.from("nirf_cycles").select("id,name,year").order("year", { ascending: false })
@@ -643,7 +644,7 @@ export async function GET(request: Request) {
     if (action === "bootstrap") {
       const [departments, cycles, brandingRows, rawSnapshot, assignments] =
         await Promise.all([
-          client.from("nirf_departments").select("id,code,name").order("name"),
+          loadActiveDepartments(client, "name"),
           client
             .from("nirf_cycles")
             .select("id,name,year")
@@ -804,7 +805,7 @@ export async function GET(request: Request) {
               (from, to) => {
                 let recQuery = queryClient
                   .from("nirf_records")
-                  .select("id,category_id,values,source_row,created_at")
+                  .select("id,category_id,department_id,values,source_row,created_at")
                   .in("category_id", catChunk)
                   .in("approval_stage", visibleEvalStages)
                   .is("deleted_at", null)
@@ -826,7 +827,7 @@ export async function GET(request: Request) {
                 (from, to) => {
                   let recQuery = queryClient
                     .from("nirf_records")
-                    .select("id,category_id,values,source_row,created_at")
+                    .select("id,category_id,department_id,values,source_row,created_at")
                     .in("category_id", catChunk)
                     .is("deleted_at", null)
                     .order("created_at", { ascending: true })
@@ -845,6 +846,7 @@ export async function GET(request: Request) {
         const allRecs: Array<{
           id: string;
           category_id: string;
+          department_id: string | null;
           values: Record<string, string | number>;
           source_row: number | null;
           created_at?: string;
@@ -858,7 +860,7 @@ export async function GET(request: Request) {
 
         const grouped: Record<
           string,
-          Array<{ id: string; values: Record<string, string | number>; source_row: number | null; created_at?: string }>
+          Array<{ id: string; department_id: string | null; values: Record<string, string | number>; source_row: number | null; created_at?: string }>
         > = {};
         for (const r of allRecs) {
           const catKey = String(r.category_id || "");
@@ -873,6 +875,8 @@ export async function GET(request: Request) {
           if (rows && rows.length > 0) {
             recordsByCat[cat.id] = sortRecordsSequentially(rows, cat.fields).map((r) => ({
               ...r.values,
+              // Two departments can both have an Excel row 5: the formulas need to tell them apart.
+              __department: r.department_id || "",
               ...(typeof r.source_row === "number" ? { __sourceRow: r.source_row } : {}),
             }));
           }

@@ -95,6 +95,7 @@ export interface ModuleUploadResponseBody {
   skippedDuplicates?: number;
   cleanedDuplicates?: number;
   importWarning?: string | null;
+  approvalStage?: string;
 }
 
 /** Reads an upload HTTP response safely even if a gateway returns empty or non-JSON text. */

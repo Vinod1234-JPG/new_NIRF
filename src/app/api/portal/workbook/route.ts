@@ -5,7 +5,9 @@ import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { identity, sameOrigin, readClientFor, withAdminPowers } from "@/features/portal/server";
 import {
   canWrite,
+  categories as officialCategories,
   isModuleVisibleToDepartment,
+  modules as officialModules,
   recordSchema,
   sortRecordsSequentially,
 } from "@/features/portal/model";
@@ -19,6 +21,7 @@ import {
   resolveDepartmentTargetsForRow,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
+import { loadActiveDepartments } from "@/features/portal/archive-server";
 import {
   getVisibleApprovalStagesForRole,
   resolveInitialApprovalStage,
@@ -146,7 +149,7 @@ export async function POST(request: Request) {
 
       const visibleExportStages = getVisibleApprovalStagesForRole(membership.role);
       const [deptRes, recordsRes, templateBuffer] = await Promise.all([
-        client.from("nirf_departments").select("id,code,name").order("code", { ascending: true }),
+        loadActiveDepartments(client),
         groupCatIds.length
           ? fetchAllRecordsPaginated(
               (from, to) => {
@@ -357,16 +360,20 @@ export async function POST(request: Request) {
       let outputBuffer: Buffer;
       if (templateBuffer) {
         try {
-          outputBuffer = await ExcelEngine.exportFromOfficialTemplate(
-            templateBuffer,
-            mod.code,
-            scopedRecordsByCategory,
-            exportCategories,
-            {
-              restrictToProvidedCategories: Boolean(category) || isCoordinatorTemplateOnly,
-              clearExistingDataRows: true,
-            }
-          );
+          // Faculty and Coordinators enter the data themselves: their template is always blank.
+          outputBuffer = isCoordinatorTemplateOnly
+            ? await ExcelEngine.exportBlankTemplate(
+                templateBuffer,
+                exportCategories,
+                loadOfficialTemplates(exportCategories.map((c) => c.name))
+              )
+            : await ExcelEngine.exportFromOfficialTemplate(
+                templateBuffer,
+                mod.code,
+                scopedRecordsByCategory,
+                exportCategories,
+                { restrictToProvidedCategories: Boolean(category), clearExistingDataRows: true }
+              );
         } catch {
           outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
             mod.code,
@@ -561,10 +568,7 @@ export async function POST(request: Request) {
               );
             }
             if (!allDepartmentsCache) {
-              const { data: dRows } = await bulkAdmin
-                .from("nirf_departments")
-                .select("id,code,name");
-              allDepartmentsCache = (dRows || []) as SimpleDepartmentRef[];
+              allDepartmentsCache = (await loadActiveDepartments(bulkAdmin)).data || [];
             }
             const deptFieldKey = sheetCat.fields.find((f) => f.department)?.key;
             resolvedBulkItems = payloads.flatMap((p) =>
@@ -888,6 +892,19 @@ function excelSafeName(name: string): string {
  */
 const templateCache = new Map<string, { buffer: Buffer; at: number }>();
 const TEMPLATE_CACHE_MS = 10 * 60_000;
+
+/** The bundled official workbooks that contain any of these worksheets (for their printed labels). */
+function loadOfficialTemplates(sheetNames: string[]): Buffer[] {
+  const wanted = new Set(sheetNames.map((n) => n.trim().toLowerCase().slice(0, 31)));
+  const codes = new Set(
+    officialCategories.filter((c) => wanted.has(c.name.trim().toLowerCase().slice(0, 31))).map((c) => c.module)
+  );
+  return officialModules
+    .filter((m) => codes.has(m.code))
+    .map((m) => path.resolve(process.cwd(), "src", "templates", "excels", m.filename))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file));
+}
 
 async function loadModuleTemplate(mod: {
   storageBucket?: string;
