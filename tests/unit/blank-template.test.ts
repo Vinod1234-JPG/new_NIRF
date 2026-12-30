@@ -101,7 +101,8 @@ describe("Blank template: typed data never survives", () => {
   ])("%s", async (_name, change) => {
     const wb = await blank(await list(change));
     expectNoData(wb);
-    expect(wb.worksheets).toHaveLength(1);
+    // Only an empty hidden sheet may come along, so that a formula reading it does not show #REF!.
+    for (const ws of wb.worksheets.slice(1)) expect([ws.state, ws.actualRowCount]).toEqual(["hidden", 0]);
     expect(wb.worksheets[0].getCell("A1").value).toBe("Faculty Name");
     expect(wb.worksheets[0].getCell("D1").value).toBe("Remarks");
   });

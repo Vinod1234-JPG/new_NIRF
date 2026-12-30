@@ -21,6 +21,7 @@ import {
   UpdateStatusLegend,
   updateSurfaceClass,
 } from "@/components/ui/update-status-badge";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { formatDateTime } from "@/lib/format-date";
 
 export function FacultyWorkspace() {
@@ -293,7 +294,7 @@ export function FacultyWorkspace() {
                   className={`p-5 rounded-[var(--r-md)] border transition-colors flex flex-col justify-between gap-4 ${
                     pendingQuery
                       ? "bg-semantic-warning-bg/20 border-semantic-warning"
-                      : isWritable
+                      : isWritable && !isCalculationSheet(cat)
                       ? updateSurfaceClass(catStatus.state)
                       : "bg-panel-2 border-border hover:border-border-strong"
                   }`}
@@ -306,6 +307,10 @@ export function FacultyWorkspace() {
                       {pendingQuery ? (
                         <span className="px-2 py-0.5 rounded-full border border-semantic-warning-border bg-semantic-warning-bg text-semantic-warning text-[11px] font-bold">
                           ⚠ Mistake Flagged
+                        </span>
+                      ) : isCalculationSheet(cat) ? (
+                        <span className="text-[11px] font-semibold text-text-muted">
+                          Calculates by itself
                         </span>
                       ) : isWritable ? (
                         <UpdateStatusBadge
@@ -332,7 +337,13 @@ export function FacultyWorkspace() {
                       href={catHref}
                       className="text-xs font-bold text-accent-text hover:underline inline-flex items-center gap-1"
                     >
-                      <span>{pendingQuery ? "Fix Flagged Row" : "Open / Upload Excel"}</span>
+                      <span>
+                        {pendingQuery
+                          ? "Fix Flagged Row"
+                          : isCalculationSheet(cat)
+                          ? "View Totals"
+                          : "Open / Upload Excel"}
+                      </span>
                       <span>→</span>
                     </Link>
                     <span className="text-[11px] text-text-muted tabular-nums">

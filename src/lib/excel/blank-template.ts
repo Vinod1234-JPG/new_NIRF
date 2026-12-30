@@ -213,13 +213,3 @@ export function blankWorksheet(
     }
   }
 }
-
-/** Empties a sheet that will be dropped, so no formula keeps a result calculated from its data. */
-export function emptyWorksheet(ws: ExcelJS.Worksheet): void {
-  ws.eachRow((row) =>
-    row.eachCell((cell) => {
-      if (isMergedCopy(cell)) return;
-      if (!isFormula(cell.value) || isTypedFormula(formulaText(cell))) clearCell(cell);
-    })
-  );
-}

@@ -497,7 +497,12 @@ export class SafeExcelEvaluator {
           const colA = Math.min(colToNumber(c1), colToNumber(c2));
           const colB = Math.max(colToNumber(c1), colToNumber(c2));
           const rowA = Math.min(r1, r2);
-          const rowB = Math.min(Math.max(r1, r2), rowA + MAX_RANGE_ROWS);
+          let rowB = Math.max(r1, r2);
+          const read = layouts.get(cat.id)?.read;
+          if (read?.wholeTable && cat.name !== spec.sheet && rowA === read.first && rowB === read.last) {
+            for (const r of byRow.keys()) rowB = Math.max(rowB, r);
+          }
+          rowB = Math.min(rowB, rowA + MAX_RANGE_ROWS);
           const targetSheetLower = targetSheet.trim().toLowerCase();
 
           // Every cell gets a place, blanks included, so the ranges of SUMIFS/COUNTIFS stay side by
@@ -714,6 +719,7 @@ type SheetRow = Record<string, string | number>;
 interface SheetLayout {
   /** Excel row number -> the saved rows that sit there (one per department). */
   byRow: Map<number, SheetRow[]>;
+  read: TableRead;
 }
 
 const MAX_RANGE_ROWS = 50_000;
@@ -725,21 +731,55 @@ export function isOfficialScoreRow(label: unknown): boolean {
   return /^f\((?:bc|bo)\)/i.test(String(label ?? "").trim());
 }
 
-/** The last row any formula of the module reads from a sheet, or 0 when none reads a range. */
-function lastRowReadByFormulas(cat: Category, moduleCategories: Category[]): number {
-  const key = cat.name.trim().toLowerCase().slice(0, 31);
+interface TableRead {
+  /** First and last row the formulas read from the sheet; 0 when none reads a range. */
+  first: number;
+  last: number;
+  /**
+   * The formulas mean "the whole table" but stop before its last printed row (SS PhD Data has rows
+   * up to 250 and is read only up to 13). Saved rows below the end are then counted too.
+   */
+  wholeTable: boolean;
+}
+
+/** How the module's formulas read the rows of one sheet. */
+function tableReadByFormulas(cat: Category, moduleCategories: Category[]): TableRead {
+  const nameKey = (name: string) => name.trim().toLowerCase().slice(0, 31);
+  const key = nameKey(cat.name);
   let last = 0;
+  let furthestCell = 0;
+  const fromOtherSheets = new Set<string>();
   for (const other of moduleCategories) {
     for (const spec of other.formulaSpecs || []) {
       for (const tok of tokenizeFormula(spec.expression)) {
         const m = tok.type === "range" ? tok.value.match(RANGE_REF_RE) : null;
-        if (!m || m[4] === m[6]) continue;
-        const sheet = (m[1] || m[2] || other.name).trim().toLowerCase().slice(0, 31);
-        if (sheet === key) last = Math.max(last, Number(m[4]), Number(m[6]));
+        const single = tok.type === "cell" ? tok.value.match(CELL_REF_RE) : null;
+        if (!m && !single) continue;
+        const ref = (m || single)!;
+        if (nameKey(ref[1] || ref[2] || other.name) !== key) continue;
+        if (!m || m[4] === m[6]) {
+          if (!spec.fieldKey) furthestCell = Math.max(furthestCell, Number(ref[4]));
+          continue;
+        }
+        const from = Math.min(Number(m[4]), Number(m[6]));
+        const to = Math.max(Number(m[4]), Number(m[6]));
+        last = Math.max(last, to);
+        if (nameKey(other.name) !== key) fromOtherSheets.add(`${from}:${to}`);
+        else if (!spec.fieldKey) furthestCell = Math.max(furthestCell, to);
       }
     }
   }
-  return last;
+  const [from, to] = fromOtherSheets.size === 1 ? [...fromOtherSheets][0].split(":").map(Number) : [0, 0];
+  // Several different ranges are sections of the sheet, and a total below the range ends the table:
+  // such ranges are used exactly as written.
+  const wholeTable =
+    from > 0 &&
+    from === (cat.headerRow ?? 4) + 1 &&
+    to === last &&
+    furthestCell <= to &&
+    cat.view === "records" &&
+    !(cat.formulaSpecs || []).some((s) => !s.fieldKey && Number(s.cell.replace(/\D/g, "")) > to);
+  return { first: from, last, wholeTable };
 }
 
 /**
@@ -749,7 +789,7 @@ function lastRowReadByFormulas(cat: Category, moduleCategories: Category[]): num
  */
 function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Category[]): SheetLayout {
   const byRow = new Map<number, SheetRow[]>();
-  if (rows.length === 0) return { byRow };
+  if (rows.length === 0) return { byRow, read: { first: 0, last: 0, wholeTable: false } };
   const place = (rowNumber: number, row: SheetRow) => {
     const list = byRow.get(rowNumber);
     if (list) list.push(row);
@@ -757,7 +797,8 @@ function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Catego
   };
 
   const firstRow = (cat.headerRow ?? 4) + 1;
-  const lastRow = lastRowReadByFormulas(cat, moduleCategories);
+  const read = tableReadByFormulas(cat, moduleCategories);
+  const lastRow = read.wholeTable ? 0 : read.last;
   const formulaRows = new Set(
     (cat.formulaSpecs || [])
       .filter((s) => !s.fieldKey && cat.fields.some((f) => s.cell.replace(/[^A-Z]/gi, "").toUpperCase() === f.key))
@@ -794,7 +835,7 @@ function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Catego
       place(next, row);
     }
   }
-  return { byRow };
+  return { byRow, read };
 }
 
 interface EvalContext {

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState, useEffect, useCallback } from "react";
+import { CalculationSheetNotice } from "@/components/category/calculation-sheet-notice";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -1545,6 +1546,12 @@ export function CategoryModuleWorkspace({
           })}
         </div>
       </div>
+
+      <CalculationSheetNotice
+        category={activeCategory}
+        categories={moduleCategories}
+        onOpen={setActiveCategoryId}
+      />
 
       {/* Category Overview & Scope Header */}
       <div className="nirf-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">

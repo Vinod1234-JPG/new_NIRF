@@ -3,7 +3,8 @@ import { countDatesInText } from "@/features/portal/model";
 import * as XLSX from "xlsx";
 import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
-import { blankWorksheet, emptyWorksheet } from "@/lib/excel/blank-template";
+import { sheetsReadByFormula } from "@/features/portal/calculation-sheets";
+import { blankWorksheet } from "@/lib/excel/blank-template";
 import { isOfficialScoreRow, SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   categories,
@@ -477,6 +478,22 @@ function extractPlainScalarForFormula(v: unknown): WorkbookScalar {
   if (typeof v === "object" && "error" in v) return null;
   const txt = extractTextFromValue(v);
   return txt ? txt : null;
+}
+
+function sheetNamesReadBy(ws: ExcelJS.Worksheet): string[] {
+  const names = new Set<string>();
+  ws.eachRow((row) =>
+    row.eachCell((cell) => {
+      let formula = "";
+      try {
+        formula = cell.formula || "";
+      } catch {
+        // a shared formula whose master is missing
+      }
+      if (formula) sheetsReadByFormula(formula).forEach((n) => names.add(n));
+    })
+  );
+  return [...names];
 }
 
 function recalculateWorkbookFormulas(workbook: ExcelJS.Workbook): void {
@@ -1875,8 +1892,7 @@ export class ExcelEngine {
     for (const ws of workbook.worksheets) {
       const cat = byName.get(sheetKey(ws.name));
       if (!cat) {
-        emptyWorksheet(ws);
-        continue;
+        continue; // removed below
       }
       blankWorksheet(ws, {
         headerRow: cat.headerRow ?? 4,
@@ -1885,8 +1901,16 @@ export class ExcelEngine {
         officialWorkbooks,
       });
     }
-    recalculateWorkbookFormulas(workbook);
+    // Formulas of a dashboard read other worksheets; without them Excel shows #REF!. Each one is
+    // replaced by a new, completely empty hidden sheet with the same name, so nothing of it is sent.
+    const readNames = new Set(wanted.flatMap((ws) => sheetNamesReadBy(ws)).map(sheetKey));
+    const linked = workbook.worksheets
+      .filter((w) => !wanted.includes(w) && readNames.has(sheetKey(w.name)))
+      .map((w) => w.name);
     for (const ws of workbook.worksheets.filter((w) => !wanted.includes(w))) workbook.removeWorksheet(ws.id);
+    for (const name of linked) workbook.addWorksheet(name, { state: "hidden" });
+    recalculateWorkbookFormulas(workbook);
+    workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
