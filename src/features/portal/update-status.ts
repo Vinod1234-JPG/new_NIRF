@@ -10,10 +10,12 @@ export type UpdateState = "updated" | "not_updated";
 export interface UpdateStatusSummary {
   state: UpdateState;
   isUpdated: boolean;
-  label: "Updated" | "Not Updated";
+  label: "Updated" | "Not Updated" | "Calculated";
   updatedCount: number;
   totalCount: number;
   recordCount: number;
+  /** Set for a calculation sheet: the data sheets that are still empty. */
+  missingSheets?: string[];
 }
 
 export type OverviewLike = Pick<OverviewMetric, "category_id" | "department_id" | "records">;
@@ -21,6 +23,13 @@ export type OverviewLike = Pick<OverviewMetric, "category_id" | "department_id" 
 /** Returns true for worksheets that accept editable/imported data rows (excludes guidance & analytics sheets). */
 export function isWritableWorksheetCategory(category: Pick<Category, "view">): boolean {
   return !["guidance", "analytics"].includes(category.view);
+}
+
+/** Short text for a status label: rows are counted only on sheets that people fill. */
+export function updateStatusText(status: UpdateStatusSummary): string {
+  if (!status.missingSheets) return `${status.label} · ${status.recordCount}`;
+  const left = status.missingSheets.length;
+  return left ? `${status.label} · ${left} sheet${left === 1 ? "" : "s"} empty` : status.label;
 }
 
 /** Builds a fast category_id -> summed record count lookup, optionally filtered to a single department. */
@@ -69,9 +78,9 @@ function summarizeCategories(
   let sumRecords = 0;
 
   for (const cat of targets) {
-    const recs = countsByCategory.get(cat.id) || 0;
-    sumRecords += recs;
-    if (recs > 0) updatedCount += 1;
+    const status = getCategoryUpdateStatus(cat, countsByCategory);
+    sumRecords += status.recordCount;
+    if (status.isUpdated) updatedCount += 1;
   }
 
   const recordCount =
@@ -90,12 +99,30 @@ function summarizeCategories(
   };
 }
 
-/** Computes Red ("Not Updated") vs Blue ("Updated") status for a single worksheet/category. */
+/**
+ * Computes Red ("Not Updated") vs Blue ("Updated") status for a single worksheet/category.
+ * A calculation sheet is never filled by hand: it turns Blue once every data sheet it reads has rows.
+ */
 export function getCategoryUpdateStatus(
-  categoryId: string,
+  category: Pick<Category, "id" | "fillSheets">,
   countsByCategory: Map<string, number>
 ): UpdateStatusSummary {
-  const recordCount = countsByCategory.get(categoryId) || 0;
+  const recordCount = countsByCategory.get(category.id) || 0;
+  if (category.fillSheets?.length) {
+    const missingSheets = category.fillSheets
+      .filter((s) => !countsByCategory.get(s.id))
+      .map((s) => s.name);
+    const complete = missingSheets.length === 0;
+    return {
+      state: complete ? "updated" : "not_updated",
+      isUpdated: complete,
+      label: complete ? "Calculated" : "Not Updated",
+      updatedCount: complete ? 1 : 0,
+      totalCount: 1,
+      recordCount,
+      missingSheets,
+    };
+  }
   const isUpdated = recordCount > 0;
   return {
     state: isUpdated ? "updated" : "not_updated",

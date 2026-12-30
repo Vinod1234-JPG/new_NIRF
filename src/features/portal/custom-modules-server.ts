@@ -1,4 +1,4 @@
-import { isCalculationSheet, sheetNamesForBrowser } from "@/features/portal/calculation-sheets";
+import { facultySheetIds, fillSheetsForBrowser, isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -54,16 +54,20 @@ let cachedPipelineSettings: {
 let cachedAdminClient: { key: string; client: SupabaseClient } | null = null;
 
 /** Trims non-row-level formulaSpecs (up to 100/sheet) from bootstrap payloads while retaining server evaluation data. */
-export function stripServerOnlyFormulaSpecs(categories: Category[]): Category[] {
+export function stripServerOnlyFormulaSpecs(
+  categories: Category[],
+  /** Every worksheet, to name the data sheets behind a calculation sheet that this person cannot open. */
+  allCategories: Category[] = categories
+): Category[] {
   return categories.map((c) => {
     if (!c.formulaSpecs || c.formulaSpecs.length === 0) return c;
     const rowFieldSpecs = c.formulaSpecs.filter((sp) => Boolean(sp.fieldKey));
     if (rowFieldSpecs.length === c.formulaSpecs.length) return c;
-    const readsSheets = sheetNamesForBrowser(c);
+    const fillSheets = fillSheetsForBrowser(c, allCategories);
     return {
       ...c,
       formulaSpecs: rowFieldSpecs,
-      ...(readsSheets ? { readsSheets } : {}),
+      ...(fillSheets ? { fillSheets } : {}),
     };
   });
 }
@@ -412,10 +416,11 @@ export function filterSnapshotForMembership(
   if ((membership.role === "coordinator" || membership.role === "faculty") && membership.department_id) {
     return filterModulesAndCategoriesForCoordinator(
       orderedMods,
-      // Faculty get only the sheets they fill; the portal works out the calculation sheets.
-      membership.role === "faculty" ? orderedCats.filter((c) => !isCalculationSheet(c)) : orderedCats,
+      orderedCats,
       membership.department_id,
-      assignedCategoryIds || []
+      membership.role === "faculty"
+        ? facultySheetIds(orderedCats, assignedCategoryIds || [])
+        : assignedCategoryIds || []
     );
   }
   if (membership.role === "department_admin" && membership.department_id) {

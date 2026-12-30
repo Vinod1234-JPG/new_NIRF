@@ -26,6 +26,7 @@ import {
   getCoordinatorUpdateStatus,
   getModuleUpdateStatus,
   isWritableWorksheetCategory,
+  updateStatusText,
 } from "@/features/portal/update-status";
 import {
   UpdateStatusBadge,
@@ -507,7 +508,7 @@ export function DepartmentAdminHub() {
                             userAssignments.map((a) => {
                               const cat = categoryById(a.category_id);
                               const catStatus = getCategoryUpdateStatus(
-                                a.category_id,
+                                cat || { id: a.category_id },
                                 countsByCategory
                               );
                               return (
@@ -519,9 +520,11 @@ export function DepartmentAdminHub() {
                                   title={`${cat?.name || a.category_id}: ${catStatus.label} (${catStatus.recordCount} rec)`}
                                 >
                                   <span>{cat?.name || a.category_id}</span>
-                                  <span className="font-mono text-[10px] opacity-85">
-                                    ({catStatus.recordCount})
-                                  </span>
+                                  {!catStatus.missingSheets && (
+                                    <span className="font-mono text-[10px] opacity-85">
+                                      ({catStatus.recordCount})
+                                    </span>
+                                  )}
                                 </span>
                               );
                             })
@@ -738,7 +741,7 @@ export function DepartmentAdminHub() {
               return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
             })
             .map((cat) => {
-            const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+            const catStatus = getCategoryUpdateStatus(cat, countsByCategory);
             const isWritable = isWritableWorksheetCategory(cat);
             return (
               <Link
@@ -760,7 +763,7 @@ export function DepartmentAdminHub() {
                         <UpdateStatusBadge status={catStatus} />
                       )}
                       <span className="text-xs font-bold text-text-muted tabular-nums">
-                        {isAuthorizedHod ? `${catStatus.recordCount} rec` : "Open"}
+                        {!isAuthorizedHod ? "Open" : catStatus.missingSheets ? "" : `${catStatus.recordCount} rec`}
                       </span>
                     </div>
                   </div>
@@ -1106,7 +1109,7 @@ export function DepartmentAdminHub() {
                             {cats.map((c) => {
                               const checked = assignCatIds.includes(c.id);
                               const catStatus = getCategoryUpdateStatus(
-                                c.id,
+                                c,
                                 countsByCategory
                               );
                               const isWritable = isWritableWorksheetCategory(c);
@@ -1144,7 +1147,7 @@ export function DepartmentAdminHub() {
                                         catStatus.state
                                       )}`}
                                     >
-                                      {catStatus.label} · {catStatus.recordCount}
+                                      {updateStatusText(catStatus)}
                                     </span>
                                   ) : (
                                     <span className="px-1.5 py-0.5 rounded border border-border bg-panel-2 text-[10px] font-semibold text-text-muted shrink-0">

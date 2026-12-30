@@ -46,7 +46,7 @@ export function UpdateStatusBadge({
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{displayLabel}</span>
-      {showCounts && status.totalCount > 0 && (
+      {showCounts && status.totalCount > 0 && !status.missingSheets && (
         <span className="font-mono text-[10px] opacity-85 tabular-nums">
           ({status.updatedCount}/{status.totalCount} {noun})
         </span>

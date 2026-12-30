@@ -10,6 +10,7 @@ import {
   getCategoryUpdateStatus,
   getCoordinatorUpdateStatus,
   isWritableWorksheetCategory,
+  updateStatusText,
 } from "@/features/portal/update-status";
 import {
   UpdateStatusBadge,
@@ -71,7 +72,7 @@ export function HodCoordinatorsPanel() {
     const byModule = new Map<string, Category[]>();
     for (const c of sheets) byModule.set(c.module, [...(byModule.get(c.module) || []), c]);
     return Array.from(byModule.entries()).map(([code, cats]) => {
-      const done = cats.filter((c) => getCategoryUpdateStatus(c.id, countsByCategory).isUpdated).length;
+      const done = cats.filter((c) => getCategoryUpdateStatus(c, countsByCategory).isUpdated).length;
       return { code, name: moduleName.get(code) || code, cats, done, total: cats.length };
     });
   };
@@ -281,7 +282,7 @@ function CoordinatorReport({
                   </span>
                 </div>
                 {m.cats.map((c) => {
-                  const st = getCategoryUpdateStatus(c.id, countsByCategory);
+                  const st = getCategoryUpdateStatus(c, countsByCategory);
                   return (
                     <Link
                       key={c.id}
@@ -294,7 +295,7 @@ function CoordinatorReport({
                           st.state
                         )}`}
                       >
-                        {st.label} · {st.recordCount}
+                        {updateStatusText(st)}
                       </span>
                     </Link>
                   );
@@ -331,7 +332,7 @@ function CoordinatorReport({
               <tbody>
                 {facultyInfo.list.map((f) => {
                   const sheets = sheetsOf(f.user_id);
-                  const done = sheets.filter((c) => getCategoryUpdateStatus(c.id, countsByCategory).isUpdated).length;
+                  const done = sheets.filter((c) => getCategoryUpdateStatus(c, countsByCategory).isUpdated).length;
                   const mods = Array.from(new Set(sheets.map((c) => c.module)));
                   return (
                     <tr key={f.user_id}>
@@ -352,7 +353,7 @@ function CoordinatorReport({
                                 {sheets
                                   .filter((c) => c.module === code)
                                   .map((c) => {
-                                    const st = getCategoryUpdateStatus(c.id, countsByCategory);
+                                    const st = getCategoryUpdateStatus(c, countsByCategory);
                                     return (
                                       <span
                                         key={c.id}
@@ -360,7 +361,7 @@ function CoordinatorReport({
                                           st.state
                                         )}`}
                                       >
-                                        {c.name} ({st.recordCount})
+                                        {c.name}{st.missingSheets ? "" : ` (${st.recordCount})`}
                                       </span>
                                     );
                                   })}

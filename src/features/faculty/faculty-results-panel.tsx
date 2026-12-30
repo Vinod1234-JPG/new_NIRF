@@ -1,10 +1,16 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { usePlatform } from "@/context/platform-context";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { fetchPortalJson } from "@/lib/query-client";
+import { CalculatedResultsTable } from "@/components/category/calculated-results-card";
+import { UpdateStatusBadge } from "@/components/ui/update-status-badge";
+import { downloadModuleResults } from "@/features/faculty/download-results";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { buildRecordCountByCategoryMap, getCategoryUpdateStatus } from "@/features/portal/update-status";
 import type { ModuleEvaluationReport } from "@/formula-engine/excel-evaluator";
 
 /** Results the portal calculates from the department's sheets. Faculty read and download them; they never fill them. */
@@ -12,7 +18,11 @@ export function FacultyResultsPanel() {
   const { member, modules, categories, activeCycleId, overview } = usePlatform();
   const [busyModule, setBusyModule] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const ownSheetIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const calculated = useMemo(() => categories.filter(isCalculationSheet), [categories]);
+  const counts = useMemo(
+    () => buildRecordCountByCategoryMap(overview, member?.department_id),
+    [overview, member?.department_id]
+  );
   // Changes whenever records are added, edited or imported, so the results are read again.
   const dataSignature = useMemo(
     () => overview.map((o) => `${o.category_id}:${o.records}:${o.last_updated}`).join("|"),
@@ -30,34 +40,23 @@ export function FacultyResultsPanel() {
   });
 
   const groups = (query.data?.reports || [])
-    .map((report) => {
-      const bySheet = new Map<string, ModuleEvaluationReport["formulaResults"]>();
-      for (const result of report.formulaResults) {
-        if (ownSheetIds.has(result.categoryId)) continue; // shown inside the person's own sheet
-        bySheet.set(result.sheet, [...(bySheet.get(result.sheet) || []), result]);
-      }
-      return { code: report.moduleCode, sheets: [...bySheet] };
-    })
+    .map((report) => ({
+      code: report.moduleCode,
+      sheets: calculated
+        .filter((c) => c.module === report.moduleCode)
+        .map((sheet) => ({
+          sheet,
+          status: getCategoryUpdateStatus(sheet, counts),
+          results: report.formulaResults.filter((r) => r.categoryId === sheet.id),
+        })),
+    }))
     .filter((g) => g.sheets.length > 0);
 
   const download = async (code: string) => {
     setBusyModule(code);
     setDownloadError(null);
     try {
-      const qs = new URLSearchParams({ action: "results_workbook", module: code });
-      if (activeCycleId) qs.set("cycle", activeCycleId);
-      const res = await fetch(`/api/portal?${qs.toString()}`, { cache: "no-store" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || "The results could not be downloaded.");
-      }
-      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1];
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name || `${code}_Results.xlsx`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadModuleResults(code, activeCycleId);
     } catch (err) {
       setDownloadError(err instanceof Error ? err.message : "The results could not be downloaded.");
     } finally {
@@ -101,32 +100,21 @@ export function FacultyResultsPanel() {
               <span>{busyModule === group.code ? "Preparing..." : "Download Results (.xlsx)"}</span>
             </button>
           </div>
-          {group.sheets.map(([sheet, results]) => (
-            <div key={sheet} className="table-scroll rounded-[var(--r-md)] border border-border">
-              <table className="nirf-table">
-                <thead>
-                  <tr>
-                    <th>{sheet}</th>
-                    <th className="text-right">Value</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {results.map((r) => (
-                    <tr key={r.cell}>
-                      <td className="text-text-primary">{r.label}</td>
-                      <td className="text-right whitespace-nowrap tabular-nums">
-                        {r.status === "CALCULATED" ? (
-                          <strong className="text-text-primary">{r.formattedValue}</strong>
-                        ) : (
-                          <span className="text-text-muted">
-                            {r.status === "QUARANTINED_DEFECT" ? "Formula error in template" : "Waiting for data"}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {group.sheets.map(({ sheet, status, results }) => (
+            <div key={sheet.id} className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <UpdateStatusBadge status={status} />
+                {Boolean(status.missingSheets?.length) && (
+                  <span className="text-text-muted">Still empty: {status.missingSheets!.join(", ")}</span>
+                )}
+                <Link
+                  href={`/workbooks/${encodeURIComponent(group.code)}?category=${encodeURIComponent(sheet.id)}`}
+                  className="ml-auto font-bold text-accent-text hover:underline"
+                >
+                  View sheet →
+                </Link>
+              </div>
+              <CalculatedResultsTable title={sheet.name} results={results} />
             </div>
           ))}
         </div>

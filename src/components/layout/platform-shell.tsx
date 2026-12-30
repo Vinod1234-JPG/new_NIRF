@@ -3,6 +3,7 @@
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { usePathname, useRouter } from "next/navigation";
 import { WifiOff, RefreshCw } from "lucide-react";
 import { usePlatform } from "@/context/platform-context";
@@ -211,7 +212,9 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const navWorkbooks = useMemo(
     () =>
       modules.map((m) => {
-        const modCats = categories.filter((c) => c.module === m.code);
+        const modCats = categories.filter(
+          (c) => c.module === m.code && !(role === "faculty" && isCalculationSheet(c)) // only what they fill
+        );
         const updateStatus = getModuleUpdateStatus(modCats, countsByCategory);
         const deptIds = Array.isArray(m.departmentIds) ? m.departmentIds : [];
         const deptSearchText = deptIds

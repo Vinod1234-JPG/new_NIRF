@@ -166,10 +166,10 @@ describe("Phases 04-07: Configuration Studio, 36 Source Categories & Validation"
       expect(coordB.totalCount).toBe(2);
 
       // Single worksheet status isolation across departments
-      expect(getCategoryUpdateStatus(writable[0].id, cseCounts).state).toBe("updated");
+      expect(getCategoryUpdateStatus(writable[0], cseCounts).state).toBe("updated");
       expect(
         getCategoryUpdateStatus(
-          writable[0].id,
+          writable[0],
           byDept.get("dept-ece") || new Map<string, number>()
         ).state
       ).toBe("not_updated");

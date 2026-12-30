@@ -312,7 +312,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Category Details Table */}
-      {isAuthorized && overview.length > 0 && (
+      {isAuthorized && overview.some((row) => !row.source_only) && (
         <div className="nirf-card p-6 space-y-4">
           <h2 className="font-display text-lg font-semibold text-text-primary">
             Populated Source Categories Drill-Down
@@ -329,7 +329,7 @@ export default function AnalyticsPage() {
                 </tr>
               </thead>
               <tbody>
-                {overview.map((row, idx) => {
+                {overview.filter((row) => !row.source_only).map((row, idx) => {
                   const cat = categoryById(row.category_id);
                   return (
                     <tr key={idx}>

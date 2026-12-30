@@ -399,7 +399,7 @@ export function CoordinatorWorkspace() {
                 return !q || `${cat.module} ${cat.name} ${cat.description}`.toLowerCase().includes(q);
               })
               .map((cat) => {
-              const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+              const catStatus = getCategoryUpdateStatus(cat, countsByCategory);
               const isWritable = isWritableWorksheetCategory(cat);
               const catOpenQueries = openQueriesByCat.get(cat.id) || [];
               const firstQueryHref =
@@ -429,9 +429,11 @@ export function CoordinatorWorkspace() {
                           </span>
                         )}
                         {isWritable && <UpdateStatusBadge status={catStatus} />}
-                        <span className="text-xs font-bold text-text-muted tabular-nums">
-                          {catStatus.recordCount} rec
-                        </span>
+                        {!catStatus.missingSheets && (
+                          <span className="text-xs font-bold text-text-muted tabular-nums">
+                            {catStatus.recordCount} rec
+                          </span>
+                        )}
                       </div>
                     </div>
                     <h3 className="text-sm font-bold text-text-primary">

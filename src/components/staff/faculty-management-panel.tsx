@@ -10,6 +10,7 @@ import {
   getCategoryUpdateStatus,
   getCoordinatorUpdateStatus,
   isWritableWorksheetCategory,
+  updateStatusText,
 } from "@/features/portal/update-status";
 import {
   UpdateStatusBadge,
@@ -504,7 +505,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                           userAssignments.map((a) => {
                             const cat = categoryById(a.category_id);
                             const catStatus = getCategoryUpdateStatus(
-                              a.category_id,
+                              cat || { id: a.category_id },
                               countsByCategory
                             );
                             return (
@@ -965,7 +966,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                               const holder = otherHolder(c.id, assignMemberId);
                               const blocked = !canPick(c.id);
                               const catStatus = getCategoryUpdateStatus(
-                                c.id,
+                                c,
                                 countsByCategory
                               );
                               return (
@@ -1012,7 +1013,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                                       catStatus.state
                                     )}`}
                                   >
-                                    {catStatus.label} · {catStatus.recordCount}
+                                    {updateStatusText(catStatus)}
                                   </span>
                                 </label>
                               );

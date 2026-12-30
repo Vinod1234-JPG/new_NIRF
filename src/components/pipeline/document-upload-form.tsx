@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { usePlatform } from "@/context/platform-context";
 import {
   approvalStageBadgeMeta,
@@ -40,8 +41,11 @@ export function DocumentUploadForm() {
   const role = member?.role;
   const isDeptRole = role === "faculty" || role === "coordinator" || role === "department_admin";
   const writableCategories = useMemo(
-    () => categories.filter((c) => !["guidance", "analytics"].includes(c.view)),
-    [categories]
+    () =>
+      categories.filter(
+        (c) => !["guidance", "analytics"].includes(c.view) && !(role === "faculty" && isCalculationSheet(c))
+      ),
+    [categories, role]
   );
 
   if (!member || role === "developer") return null;

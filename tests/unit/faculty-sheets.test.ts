@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   template: null as Buffer | null,
   created: [] as string[],
   onInsert: null as null | ((table: string) => void),
+  countInDatabase: true,
 }));
 const client = vi.hoisted(() => () => ({
   from: (table: string) => {
@@ -46,6 +47,22 @@ const client = vi.hoisted(() => () => ({
     };
     return q;
   },
+  // Counts rows like nirf_overview_by_stage; without it the server counts them itself.
+  rpc: (_name: string, args: { p_department: string | null; p_stages: string[] }) => ({
+    range: async () => {
+      if (!h.countInDatabase) return { data: null, error: { message: "missing function" } };
+      const groups = new Map<string, { category_id: unknown; department_id: unknown; records: number; last_updated: string }>();
+      for (const r of h.tables.nirf_records) {
+        if (args.p_department && r.department_id !== args.p_department) continue;
+        if (!args.p_stages.includes(r.approval_stage as string)) continue;
+        const key = `${r.category_id}|${r.department_id}`;
+        const g = groups.get(key) || { category_id: r.category_id, department_id: r.department_id, records: 0, last_updated: "" };
+        g.records += 1;
+        groups.set(key, g);
+      }
+      return { data: [...groups.values()], error: null };
+    },
+  }),
   storage: { from: () => ({ download: async () => ({ data: h.template && new Blob([new Uint8Array(h.template)]) }) }) },
   auth: {
     admin: {
@@ -68,6 +85,7 @@ import { POST as invitePOST } from "@/app/api/portal/invite/route";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
 import { invalidateCustomModulesSnapshotCache } from "@/features/portal/custom-modules-server";
 import { isCalculationSheet, sheetsToFill } from "@/features/portal/calculation-sheets";
+import { buildRecordCountByCategoryMap, getCategoryUpdateStatus, getModuleUpdateStatus, updateStatusText } from "@/features/portal/update-status";
 import type { Category } from "@/features/portal/model";
 
 const CSE = "11111111-1111-4111-8111-111111111111";
@@ -108,6 +126,7 @@ beforeEach(async () => {
   invalidateCustomModulesSnapshotCache();
   h.created = [];
   h.onInsert = null;
+  h.countInDatabase = true;
   const parsed = await ExcelEngine.parseUploadedExcelModule(h.template!, { moduleCode: "T", moduleName: "TLR", filename: "t.xlsx" });
   categories = parsed.categories.map((c) => ({ ...c, scope: "verified-department-and-category-assignment" }));
   const phd = (n: number, dept: string, who: string) =>
@@ -128,19 +147,43 @@ beforeEach(async () => {
   };
 });
 
-describe("Faculty see only the sheets they fill", () => {
-  it("leaves out the calculation sheets, also ones assigned earlier", async () => {
-    give(ANU, "SS UG-PG Data", "FRU Data", "TLR Dashboard", "FSR Denominator_Locked");
+const bootstrap = async () => (await (await get("action=bootstrap")).json()) as { categories: Category[] };
+const scopedData = async () => (await (await get("action=scoped_data")).json()) as {
+  overview: Array<{ category_id: string; department_id: string; records: number; last_updated: string; source_only?: boolean }>;
+};
+const exportSheet = (name: string) => {
+  const body = new FormData();
+  body.set("operation", "export");
+  body.set("category", id(name));
+  return workbookPOST(new Request("http://localhost/api/portal/workbook", { method: "POST", body }));
+};
+
+describe("Faculty fill data sheets and only view calculation sheets", () => {
+  it("lists their own sheets and the module's calculation sheets, not a colleague's", async () => {
+    give(ANU, "SS UG-PG Data", "FRU Data");
     as(ANU);
-    const seen = (await (await get("action=bootstrap")).json()).categories as Category[];
-    expect(seen.map((c) => c.name).sort()).toEqual(["FRU Data", "SS UG-PG Data"]);
+    const seen = (await bootstrap()).categories;
+    expect(seen.map((c) => c.name).sort()).toEqual(["FRU Data", "FSR Denominator_Locked", "SS UG-PG Data", "TLR Dashboard"]);
+  });
+
+  it("shows no calculation sheet to somebody without a sheet to fill", async () => {
+    give(ANU, "TLR Dashboard");
+    as(ANU);
+    expect((await bootstrap()).categories).toEqual([]);
+  });
+
+  it("the server refuses reading, writing and exporting records of a calculation sheet", async () => {
+    give(ANU, "FRU Data", "TLR Dashboard"); // assigned before this rule existed
+    as(ANU);
     expect((await get(`action=records&category=${id("TLR Dashboard")}`)).status).toBe(403);
     expect((await get(`action=records&category=${id("FRU Data")}`)).status).toBe(200);
-    const body = new FormData();
-    body.set("operation", "export");
-    body.set("category", id("TLR Dashboard"));
-    const res = await workbookPOST(new Request("http://localhost/api/portal/workbook", { method: "POST", body }));
+    expect((await exportSheet("TLR Dashboard")).status).toBe(403);
+    const before = structuredClone(h.tables.nirf_records);
+    const res = await post(POST, {
+      action: "save", category: id("TLR Dashboard"), cycle: CSE, values: { C: "100" },
+    });
     expect(res.status).toBe(403);
+    expect(h.tables.nirf_records).toEqual(before);
   });
 
   it("a Coordinator's browser recognises the calculation sheets although the formulas stay on the server", async () => {
@@ -150,6 +193,55 @@ describe("Faculty see only the sheets they fill", () => {
     const tlr = seen.find((c) => c.name === "TLR Dashboard")!;
     expect(tlr.formulaSpecs).toEqual([]);
     expect(sheetsToFill(tlr, seen).map((s) => s.name).sort()).toEqual(["FRU Data", "Faculty Master", "SS PhD Data", "SS UG-PG Data"]);
+  });
+});
+
+describe("Calculation sheets turn blue by themselves", () => {
+  const add = (name: string, dept = CSE) =>
+    h.tables.nirf_records.push({
+      id: `${name}-${dept}`, category_id: id(name), department_id: dept, source_row: 5, values: { C: "x" },
+      approval_stage: "pending_coordinator", deleted_at: null, updated_at: "2026-12-31",
+    });
+  const statuses = async (who: string) => {
+    as(who);
+    const { categories: cats } = await bootstrap();
+    const { overview } = await scopedData();
+    const counts = buildRecordCountByCategoryMap(overview, CSE);
+    const of = (name: string) => getCategoryUpdateStatus(cats.find((c) => c.name === name)!, counts);
+    return { fsr: of("FSR Denominator_Locked"), tlr: of("TLR Dashboard"), module: getModuleUpdateStatus(cats, counts), overview };
+  };
+
+  it.each([true, false])("once every sheet they need has rows, and name the empty sheets until then (counted in database: %s)", async (inDb) => {
+    h.countInDatabase = inDb;
+    give(ANU, "SS UG-PG Data");
+    // 20 rows in SS PhD Data from the start; the other department's rows do not count.
+    add("SS UG-PG Data", ECE);
+    for (const who of [COORD, ANU]) {
+      const s = await statuses(who);
+      expect(s.fsr).toMatchObject({ isUpdated: false, label: "Not Updated", missingSheets: ["SS UG-PG Data"] });
+      expect(updateStatusText(s.fsr)).toBe("Not Updated · 1 sheet empty");
+      expect(s.tlr.missingSheets!.sort()).toEqual(["FRU Data", "Faculty Master", "SS UG-PG Data"]);
+    }
+    add("SS UG-PG Data");
+    for (const who of [COORD, ANU]) {
+      const s = await statuses(who);
+      expect(s.fsr).toMatchObject({ state: "updated", label: "Calculated", missingSheets: [] });
+      expect(updateStatusText(s.fsr)).toBe("Calculated");
+      expect(s.tlr.isUpdated).toBe(false);
+    }
+    add("FRU Data");
+    add("Faculty Master");
+    for (const who of [COORD, ANU]) expect((await statuses(who)).tlr.label).toBe("Calculated");
+  });
+
+  it("counts of a colleague's sheet are marked, so they are not added to the person's own totals", async () => {
+    give(ANU, "SS UG-PG Data");
+    add("SS UG-PG Data");
+    const { overview } = await statuses(ANU);
+    const row = (name: string) => overview.find((o) => o.category_id === id(name))!;
+    expect(row("SS PhD Data")).toMatchObject({ records: 20, source_only: true });
+    expect(row("SS UG-PG Data").source_only).toBeUndefined();
+    expect((await statuses(COORD)).overview.some((o) => o.source_only)).toBe(false);
   });
 });
 

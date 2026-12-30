@@ -23,7 +23,7 @@ import {
   savePortalRecordServer,
   stripServerOnlyFormulaSpecs,
 } from "@/features/portal/custom-modules-server";
-import { isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { fillSheetsForBrowser, isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { reportForFaculty } from "@/features/portal/faculty-results";
 import { loadModuleTemplate } from "@/features/portal/module-template-server";
 import { facultyHoldingSheets, sheetTakenMessage } from "@/features/portal/sheet-assignments-server";
@@ -59,6 +59,7 @@ async function fetchOverviewRows(params: {
     department_id: string | null;
     records: number;
     last_updated: string;
+    source_only?: boolean;
   }>;
   error: boolean;
 }> {
@@ -98,6 +99,16 @@ async function fetchOverviewRows(params: {
     return { data: [], error: false };
   }
 
+  // A calculation sheet may depend on sheets given to somebody else: their row counts are needed
+  // to tell whether it is complete, and are marked so that they are not added to this person's totals.
+  const visibleIds = new Set(adminDeptScoped.categories.map((c) => c.id));
+  const sourceIds = new Set(
+    adminDeptScoped.categories.flatMap((c) =>
+      (fillSheetsForBrowser(c, customSnapshot.categories) || []).map((s) => s.id)
+    )
+  );
+  const sourceOnly = customSnapshot.categories.filter((c) => sourceIds.has(c.id) && !visibleIds.has(c.id));
+
   const visibleStages = getVisibleApprovalStagesForRole(membership.role);
   const queryClient = getAdminSupabaseClient() || client;
 
@@ -125,7 +136,7 @@ async function fetchOverviewRows(params: {
     overviewRows = rpcByStage.data;
   } else {
     const allowedCatIds = Array.from(
-      new Set(adminDeptScoped.categories.map((c) => c.id))
+      new Set([...adminDeptScoped.categories, ...sourceOnly].map((c) => c.id))
     );
     const catChunks: string[][] = [];
     for (let i = 0; i < allowedCatIds.length; i += 60) {
@@ -200,11 +211,13 @@ async function fetchOverviewRows(params: {
   }
 
   return {
-    data: filterOverviewByVisibleCategories(
-      overviewRows,
-      adminDeptScoped.categories,
-      effectiveDept
-    ),
+    data: [
+      ...filterOverviewByVisibleCategories(overviewRows, adminDeptScoped.categories, effectiveDept),
+      ...filterOverviewByVisibleCategories(overviewRows, sourceOnly, effectiveDept).map((row) => ({
+        ...row,
+        source_only: true,
+      })),
+    ],
     error: false,
   };
 }
@@ -570,7 +583,7 @@ export async function GET(request: Request) {
           configHistory: brandingRows,
           assignments: assignments.data || [],
           modules: scopedSnapshot.modules,
-          categories: stripServerOnlyFormulaSpecs(scopedSnapshot.categories),
+          categories: stripServerOnlyFormulaSpecs(scopedSnapshot.categories, customSnapshot.categories),
           overview: ovRes.data,
           auditLogs: auditRes.data,
           members: membersRes.data,
@@ -700,7 +713,7 @@ export async function GET(request: Request) {
         configHistory: brandingRows,
         assignments: assignments.data,
         modules: scopedSnapshot.modules,
-        categories: stripServerOnlyFormulaSpecs(scopedSnapshot.categories),
+        categories: stripServerOnlyFormulaSpecs(scopedSnapshot.categories, customSnapshot.categories),
       });
     }
 
@@ -905,7 +918,9 @@ export async function GET(request: Request) {
         }
       }
 
-      const ownSheetIds = new Set(adminDeptScoped.categories.map((c) => c.id));
+      const ownSheetIds = new Set(
+        adminDeptScoped.categories.filter((c) => !isCalculationSheet(c)).map((c) => c.id)
+      );
       const reports = targetModules.map((mod) => {
         const moduleCats = evalCategories.filter((c) => c.module === mod.code);
         const report = SafeExcelEvaluator.evaluateModule(mod.code, moduleCats, recordsByCat);

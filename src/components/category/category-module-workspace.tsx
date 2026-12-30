@@ -2,6 +2,9 @@
 
 import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { CalculationSheetNotice } from "@/components/category/calculation-sheet-notice";
+import { CalculatedResultsCard } from "@/components/category/calculated-results-card";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { downloadModuleResults } from "@/features/faculty/download-results";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,6 +22,7 @@ import {
   buildRecordCountByCategoryMap,
   getCategoryUpdateStatus,
   isWritableWorksheetCategory,
+  updateStatusText,
 } from "@/features/portal/update-status";
 import { updatePillClass } from "@/components/ui/update-status-badge";
 import { PortalIcon } from "@/components/landing/portal-theme";
@@ -304,6 +308,12 @@ export function CategoryModuleWorkspace({
     .filter((a) => a.user_id === member?.user_id)
     .map((a) => a.category_id);
 
+  const isCalculated = Boolean(activeCategory) && isCalculationSheet(activeCategory!);
+  // Faculty read calculation sheets and never fill them; the server refuses it as well.
+  const viewsResultsOnly = role === "faculty" && isCalculated;
+  const isUnlocked = (cat: Category) =>
+    assignedIds.includes(cat.id) && !(role === "faculty" && isCalculationSheet(cat));
+
   const userCanAccessRecords =
     Boolean(member) &&
     Boolean(activeCategory) &&
@@ -312,7 +322,7 @@ export function CategoryModuleWorkspace({
       activeCategory?.view === "guidance" ||
       (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
-          assignedIds.includes(activeCategory.id))));
+          isUnlocked(activeCategory))));
 
   const userCanWriteCategory =
     Boolean(member) &&
@@ -323,7 +333,7 @@ export function CategoryModuleWorkspace({
       role === "dean" ||
       (activeCategory?.scope === "verified-department-and-category-assignment" &&
         (role === "department_admin" ||
-          assignedIds.includes(activeCategory.id))));
+          isUnlocked(activeCategory))));
 
   const userCanWriteAnyInModule =
     Boolean(member) &&
@@ -334,7 +344,7 @@ export function CategoryModuleWorkspace({
         (role === "super_admin" ||
           role === "dean" ||
           (cat.scope === "verified-department-and-category-assignment" &&
-            (role === "department_admin" || assignedIds.includes(cat.id))))
+            (role === "department_admin" || isUnlocked(cat))))
     );
 
   const groupField = activeCategory?.fields.find(
@@ -386,6 +396,11 @@ export function CategoryModuleWorkspace({
     userCanAccessRecords &&
     activeCategoryView !== "guidance";
 
+  // Changes whenever anybody adds, edits or imports rows, so the results are calculated again.
+  const dataSignature = useMemo(
+    () => overview.map((o) => `${o.category_id}:${o.records}:${o.last_updated}`).join("|"),
+    [overview]
+  );
   const moduleEvalQuery = useQuery({
     queryKey: [
       "portal",
@@ -395,12 +410,13 @@ export function CategoryModuleWorkspace({
         cycle: activeCycleId || "",
         department: effectiveQueryDept,
         sig: moduleMeta?.updatedAt || moduleMeta?.sha256 || "",
+        dataSignature,
       },
     ],
     enabled:
       Boolean(effectiveModuleCode) &&
       sessionStatus === "authenticated" &&
-      userCanAccessRecords,
+      (userCanAccessRecords || viewsResultsOnly),
     queryFn: ({ signal }) => {
       const eqs = new URLSearchParams({
         action: "module_eval",
@@ -643,6 +659,18 @@ export function CategoryModuleWorkspace({
     setPage(0);
     setRenderLimit(80);
   }, [activeCycleId, activeDepartmentId]);
+
+  // On a calculation sheet the records list matters only when official scores were typed in.
+  const showRecordsTable =
+    !isCalculated ||
+    (!viewsResultsOnly &&
+      (!userCanAccessRecords ||
+        (records.length > 0 && !recordsQuery.isPlaceholderData) ||
+        Boolean(searchQuery) ||
+        showArchived ||
+        Boolean(recordsError) ||
+        pendingDashboardSync > 0 ||
+        Boolean(focusedQuery && focusedQuery.status !== "closed")));
 
   const visibleRecords = useMemo(
     () => records.slice(0, renderLimit),
@@ -1031,6 +1059,22 @@ export function CategoryModuleWorkspace({
     }
   };
 
+  const handleDownloadResults = async () => {
+    setActionBanner(null);
+    setExportBusy(true);
+    try {
+      const name = await downloadModuleResults(effectiveModuleCode, activeCycleId);
+      setActionBanner({ tone: "success", text: `Downloaded calculated results (${name}).` });
+    } catch (err) {
+      setActionBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "The results could not be downloaded.",
+      });
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
   const handleCategoryTabKeyDown = (
     e: React.KeyboardEvent<HTMLButtonElement>,
     idx: number
@@ -1306,7 +1350,9 @@ export function CategoryModuleWorkspace({
             </span>
             <span className="text-xs font-semibold text-accent-text tabular-nums">
               {moduleMeta.weight > 0 ? `Weightage: ${moduleMeta.weight}% · ` : ""}
-              {role === "coordinator" || role === "faculty"
+              {role === "faculty"
+                ? `${moduleCategories.filter(isUnlocked).length} Sheet${moduleCategories.filter(isUnlocked).length === 1 ? "" : "s"} to Fill`
+                : role === "coordinator"
                 ? `${moduleCategories.length} Assigned Worksheet${moduleCategories.length === 1 ? "" : "s"}`
                 : `${moduleCategories.length} Worksheet${moduleCategories.length === 1 ? "" : "s"}`}
             </span>
@@ -1322,13 +1368,15 @@ export function CategoryModuleWorkspace({
           <button
             type="button"
             disabled={exportBusy}
-            onClick={() => void handleExportTemplate()}
+            onClick={() => void (viewsResultsOnly ? handleDownloadResults() : handleExportTemplate())}
             className="nirf-btn nirf-btn-secondary text-xs"
           >
             <PortalIcon name="dl" />
             <span>
               {exportBusy
                 ? "Generating..."
+                : viewsResultsOnly
+                ? "Download Results (.xlsx)"
                 : member?.role === "coordinator" || member?.role === "faculty"
                 ? "Download Sheet Template"
                 : "Export Original Template"}
@@ -1354,7 +1402,7 @@ export function CategoryModuleWorkspace({
             </button>
           )}
 
-          {userCanWriteAnyInModule && (
+          {userCanWriteAnyInModule && !viewsResultsOnly && (
             <button
               type="button"
               onClick={() => {
@@ -1500,7 +1548,7 @@ export function CategoryModuleWorkspace({
             const idx = moduleCategories.indexOf(cat);
             const active = cat.id === activeCategory.id;
             const isWritable = isWritableWorksheetCategory(cat);
-            const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+            const catStatus = getCategoryUpdateStatus(cat, countsByCategory);
             return (
               <button
                 key={cat.id}
@@ -1522,9 +1570,15 @@ export function CategoryModuleWorkspace({
                     className={`text-[11px] font-mono px-1.5 py-0.5 rounded border tabular-nums ${updatePillClass(
                       catStatus.state
                     )}`}
-                    title={`${catStatus.label} (${catStatus.recordCount} records)`}
+                    title={
+                      catStatus.missingSheets?.length
+                        ? `Still empty: ${catStatus.missingSheets.join(", ")}`
+                        : catStatus.missingSheets
+                        ? "Calculated by the portal"
+                        : `${catStatus.label} (${catStatus.recordCount} records)`
+                    }
                   >
-                    {catStatus.isUpdated ? "Updated" : "Not Updated"} · {catStatus.recordCount}
+                    {updateStatusText(catStatus)}
                   </span>
                 ) : (
                   <span
@@ -1734,7 +1788,30 @@ export function CategoryModuleWorkspace({
       {/* VIEW 3: RECORDS & MIXED CATEGORIES */}
       {(activeCategory.view === "records" || activeCategory.view === "mixed") && (
         <div className="space-y-6">
+          {isCalculated && member && (userCanAccessRecords || viewsResultsOnly) && (
+            <CalculatedResultsCard
+              sheetName={activeCategory.name}
+              results={(moduleEval?.formulaResults || []).filter((fr) => fr.categoryId === activeCategory.id)}
+              missingSheets={getCategoryUpdateStatus(activeCategory, countsByCategory).missingSheets || []}
+              loading={moduleEvalQuery.isPending}
+              failed={moduleEvalQuery.isError}
+              showFormulas={role !== "faculty"}
+              action={
+                !showRecordsTable && !viewsResultsOnly && !loadingRecords ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowArchived(true)}
+                    className="text-xs font-bold text-accent-text hover:underline"
+                  >
+                    Show archived entries
+                  </button>
+                ) : undefined
+              }
+            />
+          )}
+
           {/* KPI Summary Strip */}
+          {!isCalculated && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="nirf-card border-border-strong bg-panel-2 p-5">
               <p className="text-xs font-bold text-accent-text uppercase">
@@ -1785,8 +1862,10 @@ export function CategoryModuleWorkspace({
               </p>
             </div>
           </div>
+          )}
 
-          {moduleEval &&
+          {!isCalculated &&
+            moduleEval &&
             (moduleEval.formulaResults.some((fr) => fr.categoryId === activeCategory.id) ||
               moduleEval.sheetRollups.some((sr) => sr.categoryId === activeCategory.id)) && (
               <LiveFormulaPanel
@@ -1807,7 +1886,7 @@ export function CategoryModuleWorkspace({
             )}
 
           {/* Distribution Visualization Card */}
-          {groupField && (
+          {groupField && !isCalculated && (
             <div className="nirf-card p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -1878,7 +1957,14 @@ export function CategoryModuleWorkspace({
           )}
 
           {/* Records Table Card */}
+          {showRecordsTable && (
           <div className="nirf-card p-6 space-y-4">
+            {isCalculated && (
+              <div>
+                <h3 className="font-display text-base font-semibold text-text-primary">Entries typed into this sheet</h3>
+                <p className="text-xs text-text-muted">Only for official NIRF scores that were verified centrally.</p>
+              </div>
+            )}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -2485,6 +2571,7 @@ export function CategoryModuleWorkspace({
               </div>
             )}
           </div>
+          )}
 
           {/* Collapsible Source Field Specification */}
           <details className="nirf-card p-5">

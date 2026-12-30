@@ -13,7 +13,6 @@ export function sheetsReadByFormula(expression: string): string[] {
 }
 
 function sheetsRead(cat: Category): string[] {
-  if (cat.readsSheets) return cat.readsSheets;
   const names = new Map<string, string>();
   for (const spec of cat.formulaSpecs || []) {
     if (spec.fieldKey) continue; // a column of a data table that looks something up
@@ -24,14 +23,10 @@ function sheetsRead(cat: Category): string[] {
   return [...names.values()];
 }
 
-/** The names a browser needs to recognise a calculation sheet once its formulas are left out. */
-export function sheetNamesForBrowser(cat: Category): string[] | undefined {
-  return isCalculationSheet(cat) ? sheetsRead(cat) : undefined;
-}
-
 /** A dashboard or summary: its values come from formulas that read the other worksheets. */
 export function isCalculationSheet(cat: Category): boolean {
   if (cat.view === "guidance") return false;
+  if (cat.fillSheets) return true; // in the browser, where the formulas are left out
   return !(cat.formulaSpecs || []).some((s) => s.fieldKey) && sheetsRead(cat).length > 0;
 }
 
@@ -43,6 +38,9 @@ export interface SheetToFill {
 
 /** The data-entry worksheets behind a calculation sheet, looking through other calculation sheets. */
 export function sheetsToFill(cat: Category, categories: Category[]): SheetToFill[] {
+  if (cat.fillSheets) {
+    return cat.fillSheets.map((s) => ({ name: s.name, category: categories.find((c) => c.id === s.id) }));
+  }
   const byName = new Map(
     categories.filter((c) => c.module === cat.module).map((c) => [sheetKey(c.name), c])
   );
@@ -62,4 +60,26 @@ export function sheetsToFill(cat: Category, categories: Category[]): SheetToFill
   };
   visit(cat);
   return out;
+}
+
+/** The data sheets a calculation sheet depends on, as sent to the browser with their ids. */
+export function fillSheetsForBrowser(
+  cat: Category,
+  allCategories: Category[]
+): Array<{ id: string; name: string }> | undefined {
+  if (!isCalculationSheet(cat)) return undefined;
+  return sheetsToFill(cat, allCategories).flatMap((s) =>
+    s.category ? [{ id: s.category.id, name: s.category.name }] : []
+  );
+}
+
+/**
+ * What a Faculty member can open: the sheets given to them to fill, and, to read only, the
+ * calculation sheets of the same modules.
+ */
+export function facultySheetIds(categories: Category[], assignedIds: string[]): string[] {
+  const assigned = new Set(assignedIds);
+  const own = categories.filter((c) => assigned.has(c.id) && !isCalculationSheet(c));
+  const modules = new Set(own.map((c) => c.module));
+  return [...own, ...categories.filter((c) => modules.has(c.module) && isCalculationSheet(c))].map((c) => c.id);
 }

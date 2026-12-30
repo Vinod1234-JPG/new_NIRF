@@ -47,9 +47,9 @@ export function CalculationSheetNotice({
         ))}
       </ul>
       <p className="text-xs text-text-muted">
-        The totals update after the data is approved. Boxes for official NIRF scores are filled only
+        The totals update when data is saved or approved. Boxes for official NIRF scores are filled only
         after they are verified centrally.
-        {locked && " Ask your Coordinator or HOD to unlock the sheets you cannot open."}
+        {locked && " Other people in your department fill the sheets you cannot open."}
       </p>
     </div>
   );

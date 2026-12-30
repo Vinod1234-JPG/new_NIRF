@@ -65,7 +65,11 @@ export function FacultyWorkspace() {
 
   const visibleCategories = useMemo(() => {
     if (!isAuthorizedFaculty) return [];
-    if (member?.role === "faculty" || member?.role === "coordinator") {
+    if (member?.role === "faculty") {
+      // The calculation sheets are listed under Calculated Results.
+      return categories.filter((c) => myAssignedIds.includes(c.id) && !isCalculationSheet(c));
+    }
+    if (member?.role === "coordinator") {
       return categories.filter((c) => myAssignedIds.includes(c.id));
     }
     return categories.filter(
@@ -280,7 +284,7 @@ export function FacultyWorkspace() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visibleCategories.map((cat) => {
               const modMeta = modules.find((m) => m.code === cat.module);
-              const catStatus = getCategoryUpdateStatus(cat.id, countsByCategory);
+              const catStatus = getCategoryUpdateStatus(cat, countsByCategory);
               const isWritable = isWritableWorksheetCategory(cat);
               const pendingQuery = openQueryCategoryMap.get(cat.id);
               const catHref = pendingQuery

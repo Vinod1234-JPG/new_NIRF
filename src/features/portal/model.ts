@@ -35,7 +35,7 @@ export type Category = {
   formulaCount:number;
   formulaSpecs?:FormulaSpec[];
   /** Set only on categories sent to the browser, in place of a calculation sheet's formulas. */
-  readsSheets?:string[];
+  fillSheets?:Array<{id:string;name:string}>;
   fields:Field[];
   capacity:number;
   headerRow?:number;

@@ -24,6 +24,7 @@ import {
   getDepartmentUpdateStatus,
   getModuleUpdateStatus,
   isWritableWorksheetCategory,
+  updateStatusText,
   progressBand,
 } from "@/features/portal/update-status";
 import { updatePillClass } from "@/components/ui/update-status-badge";
@@ -2066,7 +2067,7 @@ export function InstitutionalDashboardHub({
                                 .filter((c) => c.module === m.code)
                                 .map((c) => {
                                   const writable = isWritableWorksheetCategory(c);
-                                  const st = getCategoryUpdateStatus(c.id, countsByCategory);
+                                  const st = getCategoryUpdateStatus(c, countsByCategory);
                                   return (
                                     <Link
                                       key={c.id}
@@ -2080,7 +2081,7 @@ export function InstitutionalDashboardHub({
                                             st.state
                                           )}`}
                                         >
-                                          {st.label} · {st.recordCount}
+                                          {updateStatusText(st)}
                                         </span>
                                       ) : (
                                         <span className="px-1.5 py-0.5 rounded border border-border bg-bg-2 text-[10px] font-bold text-text-muted shrink-0">

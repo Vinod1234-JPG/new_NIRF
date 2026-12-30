@@ -13,6 +13,8 @@ import { usePathname } from "next/navigation";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { getPortalQueryClient } from "@/lib/query-client";
+import { facultySheetIds, isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { buildRecordCountByCategoryMap, getCategoryUpdateStatus } from "@/features/portal/update-status";
 import {
   Membership,
   Role,
@@ -62,6 +64,8 @@ export interface OverviewMetric {
   department_id: string | null;
   records: number;
   last_updated: string;
+  /** Rows of a sheet this person cannot open, sent only because a calculation sheet depends on it. */
+  source_only?: boolean;
 }
 
 export interface ServerAuditEvent {
@@ -712,7 +716,7 @@ export function PlatformProvider({
           dynamicModules,
           dynamicCategories,
           scopedModuleDeptId,
-          myAssignedIds
+          member.role === "faculty" ? facultySheetIds(dynamicCategories, myAssignedIds) : myAssignedIds
         )
       : filterModulesAndCategoriesForDepartment(
           dynamicModules,
@@ -733,23 +737,19 @@ export function PlatformProvider({
       0
     );
     const inputCats = vCategories.filter(
-      (c) => !["guidance", "analytics"].includes(c.view)
+      (c) =>
+        !["guidance", "analytics"].includes(c.view) &&
+        !(member?.role === "faculty" && isCalculationSheet(c)) // nothing for them to fill
     );
-    const inputIds = new Set(inputCats.map((c) => c.id));
-    const coveredCount = new Set(
-      sOverview
-        .filter(
-          (item) =>
-            Number(item.records || 0) > 0 && inputIds.has(item.category_id)
-        )
-        .map((i) => i.category_id)
-    ).size;
+    const withSources = [...sOverview, ...overview.filter((item) => item.source_only)];
+    const counts = buildRecordCountByCategoryMap(withSources, scopedModuleDeptId);
+    const coveredCount = inputCats.filter((c) => getCategoryUpdateStatus(c, counts).isUpdated).length;
 
     return {
       visibleModules: vModules,
       visibleCategories: vCategories,
       categoryMap: cMap,
-      scopedOverview: sOverview,
+      scopedOverview: withSources,
       totalCommittedRecords: totalRecs,
       coveredCategoriesCount: coveredCount,
       totalInputCategoriesCount: inputCats.length,
