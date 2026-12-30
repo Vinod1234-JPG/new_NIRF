@@ -54,6 +54,11 @@ export const ROLE_ROUTE_RULES: readonly RoleRouteRule[] = [
     allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],
   },
   {
+    prefix: "/excel-manager",
+    login: "/auth/login",
+    allowedRoles: ["super_admin", "developer", "dean"],
+  },
+  {
     prefix: "/audit-logs",
     login: "/auth/login",
     allowedRoles: ["super_admin", "developer", "dean", "department_admin", "coordinator", "faculty"],

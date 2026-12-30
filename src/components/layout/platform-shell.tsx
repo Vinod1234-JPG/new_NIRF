@@ -387,6 +387,12 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         icon: "cal",
         visible: true,
       },
+      {
+        name: "Excel & Database Manager",
+        href: "/excel-manager",
+        icon: "xl",
+        visible: role === "super_admin" || role === "developer" || role === "dean",
+      },
     ] satisfies Array<{
       name: string;
       href: string;
@@ -413,6 +419,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
     if (pathname.startsWith("/evidence")) return "Supporting Evidence";
     if (pathname.startsWith("/approvals")) return "Approvals & Queries";
     if (pathname.startsWith("/audit-logs")) return "Activity & Audit Logs";
+    if (pathname.startsWith("/excel-manager")) return "Excel & Database Manager";
     return "Workspace";
   };
 

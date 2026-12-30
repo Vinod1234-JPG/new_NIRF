@@ -117,11 +117,15 @@ const LiveFormulaPanel = dynamic(
 
 interface InstitutionalDashboardProps {
   mode: "super_admin" | "dean";
+  /** "home" = the dashboard; "excel-manager" = the Excel & Database Manager page (left menu). */
+  view?: "home" | "excel-manager";
 }
 
 export function InstitutionalDashboardHub({
   mode,
+  view = "home",
 }: InstitutionalDashboardProps) {
+  const isExcelManager = view === "excel-manager";
   const {
     sessionStatus,
     backendConfigured,
@@ -1308,7 +1312,43 @@ export function InstitutionalDashboardHub({
 
   return (
     <div className="space-y-6 pb-12 nirf-view-fade">
+      {isExcelManager && (
+        <div className="nirf-card border-border-strong p-6 sm:p-8 space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-badge-bg text-badge-fg">
+            <PortalIcon name="xl" />
+            <span>{isSuperAdmin ? "Super Admin" : "Dean"} · Reporting &amp; Audit</span>
+          </span>
+          <h1 className="font-display text-3xl font-semibold text-text-primary">
+            Excel &amp; Database Manager
+          </h1>
+          <p className="text-sm text-text-muted max-w-3xl">
+            Every uploaded Excel, grouped by department, with its sheets, records and Updated / Not Updated
+            status.{" "}
+            {isSuperAdmin
+              ? "Add, update, assign departments or remove Excel files here."
+              : "Remove Excel files here; uploads and updates are done by the Super Admin."}{" "}
+            Every removal asks for confirmation and is written to the Audit Log.
+          </p>
+          {canMutate && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExcelError(null);
+                  setExcelModalOpen(true);
+                }}
+                className="nirf-btn nirf-btn-primary text-xs"
+              >
+                <PortalIcon name="xl" />
+                <span>Add Excel File</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Page Header */}
+      {!isExcelManager && (
       <div className="nirf-card border-border-strong p-6 sm:p-8 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
         <div className="space-y-2 min-w-0 flex-1 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
@@ -1408,6 +1448,7 @@ export function InstitutionalDashboardHub({
           )}
         </div>
       </div>
+      )}
 
       {/* Auth / Unconfigured Notice */}
       {!isAuthorizedForView && (
@@ -1472,6 +1513,7 @@ export function InstitutionalDashboardHub({
       )}
 
       {/* KPI Strip (Playfair big numbers, zero fabricated data) */}
+      {!isExcelManager && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="nirf-card border-border-strong bg-panel-2 p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
@@ -1584,10 +1626,12 @@ export function InstitutionalDashboardHub({
           })()}
         </div>
       </div>
+      )}
 
       {/* Analytics Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 nirf-card p-6 flex flex-col gap-4">
+        {!isExcelManager && (
+        <div className="lg:col-span-12 nirf-card p-6 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-lg font-semibold text-text-primary">
@@ -1792,8 +1836,11 @@ export function InstitutionalDashboardHub({
             </div>
           )}
         </div>
+        )}
 
-        <div className="lg:col-span-5 nirf-card p-6 space-y-4">
+        {/* Uploaded Excel list: lives on the Excel & Database Manager page (left menu). */}
+        {isExcelManager && (
+        <div className="lg:col-span-12 nirf-card p-6 space-y-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <h2 className="font-display text-lg font-semibold text-text-primary">
@@ -1860,7 +1907,7 @@ export function InstitutionalDashboardHub({
               No uploaded Excel modules match your search filter.
             </div>
           ) : (
-            <div className="space-y-4 max-h-[540px] overflow-y-auto pr-1">
+            <div className="space-y-4">
               {moduleDeptGroups.map((group) => (
                 <div key={group.key} className="space-y-2.5">
                   <div className="sticky top-0 z-10 flex items-center justify-between gap-2 rounded-[var(--r-sm)] border border-border bg-panel px-3 py-1.5 text-xs font-bold text-accent-text">
@@ -2035,8 +2082,12 @@ export function InstitutionalDashboardHub({
             </div>
           )}
         </div>
+        )}
       </div>
 
+      {/* Home-only sections */}
+      {!isExcelManager && (
+      <>
       {/* Live Formula & Column Calculation Summary */}
       {isAuthorizedForView && (
         <LiveFormulaPanel
@@ -2436,6 +2487,8 @@ export function InstitutionalDashboardHub({
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* EXPORT MODAL */}
       <NirfModal
