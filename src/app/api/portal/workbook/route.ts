@@ -21,6 +21,8 @@ import {
   resolveDepartmentTargetsForRow,
   type SimpleDepartmentRef,
 } from "@/features/portal/custom-modules-server";
+import { loadModuleTemplate } from "@/features/portal/module-template-server";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { loadActiveDepartments } from "@/features/portal/archive-server";
 import {
   getVisibleApprovalStagesForRole,
@@ -100,6 +102,11 @@ export async function POST(request: Request) {
         .select("category_id")
         .eq("user_id", membership.user_id);
       coordinatorAssignedIds = (assignRes.data || []).map((a) => a.category_id);
+      if (membership.role === "faculty") {
+        // The portal fills the calculation sheets; Faculty neither download nor upload them.
+        const calculated = new Set(activeCategories.filter(isCalculationSheet).map((c) => c.id));
+        coordinatorAssignedIds = coordinatorAssignedIds.filter((id) => !calculated.has(id));
+      }
 
       const hasAssignedInModule = activeCategories.some(
         (c) =>
@@ -460,22 +467,13 @@ export async function POST(request: Request) {
 
       // Multi-sheet Full Workbook Import Path
       if (operation === "preview-workbook" || operation === "commit-workbook") {
-        let assignedIds: string[] = [];
-        if (membership.role === "coordinator" || membership.role === "faculty") {
-          const assignRes = await client
-            .from("nirf_assignments")
-            .select("category_id")
-            .eq("user_id", membership.user_id);
-          assignedIds = (assignRes.data || []).map((a) => a.category_id);
-        }
-
         const wbValidation = await ExcelEngine.validateFullWorkbook(
           buffer,
           mod.code,
           membership.role,
           authDeptCode,
           authDeptName,
-          assignedIds,
+          coordinatorAssignedIds,
           activeCategories
         );
 
@@ -890,8 +888,6 @@ function excelSafeName(name: string): string {
  * times. Warm server instances keep each downloaded template, keyed by its storage path and
  * content hash, so a re-uploaded template is fetched fresh.
  */
-const templateCache = new Map<string, { buffer: Buffer; at: number }>();
-const TEMPLATE_CACHE_MS = 10 * 60_000;
 
 /** The bundled official workbooks that contain any of these worksheets (for their printed labels). */
 function loadOfficialTemplates(sheetNames: string[]): Buffer[] {
@@ -904,38 +900,4 @@ function loadOfficialTemplates(sheetNames: string[]): Buffer[] {
     .map((m) => path.resolve(process.cwd(), "src", "templates", "excels", m.filename))
     .filter((file) => fs.existsSync(file))
     .map((file) => fs.readFileSync(file));
-}
-
-async function loadModuleTemplate(mod: {
-  storageBucket?: string;
-  storagePath?: string;
-  filename?: string;
-  sha256?: string;
-  updatedAt?: string;
-  uploadedAt?: string;
-}): Promise<Buffer | null> {
-  if (mod.storageBucket && mod.storagePath) {
-    const key = `${mod.storageBucket}/${mod.storagePath}#${mod.sha256 || mod.updatedAt || mod.uploadedAt || ""}`;
-    const hit = templateCache.get(key);
-    if (hit && Date.now() - hit.at < TEMPLATE_CACHE_MS) return hit.buffer;
-    const adminClient = getAdminSupabaseClient();
-    if (adminClient) {
-      try {
-        const { data: blob } = await adminClient.storage.from(mod.storageBucket).download(mod.storagePath);
-        if (blob) {
-          const buffer = Buffer.from(await blob.arrayBuffer());
-          if (templateCache.size > 200) templateCache.clear();
-          templateCache.set(key, { buffer, at: Date.now() });
-          return buffer;
-        }
-      } catch {
-        // Fall back to the bundled template or a clean generated workbook
-      }
-    }
-  }
-  if (mod.filename) {
-    const officialTemplatePath = path.resolve(process.cwd(), "src", "templates", "excels", mod.filename);
-    if (fs.existsSync(officialTemplatePath)) return fs.readFileSync(officialTemplatePath);
-  }
-  return null;
 }

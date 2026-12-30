@@ -1,3 +1,4 @@
+import { isCalculationSheet, sheetNamesForBrowser } from "@/features/portal/calculation-sheets";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -58,9 +59,11 @@ export function stripServerOnlyFormulaSpecs(categories: Category[]): Category[] 
     if (!c.formulaSpecs || c.formulaSpecs.length === 0) return c;
     const rowFieldSpecs = c.formulaSpecs.filter((sp) => Boolean(sp.fieldKey));
     if (rowFieldSpecs.length === c.formulaSpecs.length) return c;
+    const readsSheets = sheetNamesForBrowser(c);
     return {
       ...c,
       formulaSpecs: rowFieldSpecs,
+      ...(readsSheets ? { readsSheets } : {}),
     };
   });
 }
@@ -409,7 +412,8 @@ export function filterSnapshotForMembership(
   if ((membership.role === "coordinator" || membership.role === "faculty") && membership.department_id) {
     return filterModulesAndCategoriesForCoordinator(
       orderedMods,
-      orderedCats,
+      // Faculty get only the sheets they fill; the portal works out the calculation sheets.
+      membership.role === "faculty" ? orderedCats.filter((c) => !isCalculationSheet(c)) : orderedCats,
       membership.department_id,
       assignedCategoryIds || []
     );
@@ -448,6 +452,9 @@ export async function isCategoryAllocatedToMembership(
         return false;
       }
       if (!membership.user_id) {
+        return false;
+      }
+      if (membership.role === "faculty" && isCalculationSheet(category)) {
         return false;
       }
       const { data } = await client

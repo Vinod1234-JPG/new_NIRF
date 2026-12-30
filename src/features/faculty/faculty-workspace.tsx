@@ -21,6 +21,7 @@ import {
   UpdateStatusLegend,
   updateSurfaceClass,
 } from "@/components/ui/update-status-badge";
+import { FacultyResultsPanel } from "@/features/faculty/faculty-results-panel";
 import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { formatDateTime } from "@/lib/format-date";
 
@@ -255,7 +256,7 @@ export function FacultyWorkspace() {
               )}
             </div>
             <p className="text-xs text-text-muted">
-              Open any unlocked sheet below to view records, download its sheet template, upload an updated Excel file (.xlsx), or add/edit rows manually.
+              Open a sheet below to fill it: add rows, or download its template and upload the filled Excel file (.xlsx).{member?.role === "faculty" && " Totals and scores are calculated by the portal and shown under Calculated Results."}
             </p>
             <UpdateStatusLegend cycleName={activeCycleName} />
           </div>
@@ -356,6 +357,8 @@ export function FacultyWorkspace() {
           </div>
         )}
       </div>
+
+      {isAuthorizedFaculty && member?.role === "faculty" && <FacultyResultsPanel />}
 
       {/* Activity Feed */}
       <div className="nirf-card p-6 space-y-4">

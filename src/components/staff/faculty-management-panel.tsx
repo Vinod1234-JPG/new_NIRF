@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { usePlatform } from "@/context/platform-context";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { PortalIcon } from "@/components/landing/portal-theme";
 import { NirfModal } from "@/components/ui/nirf-ui";
 import {
@@ -72,7 +73,8 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
     return categories.filter((c) => {
       if (
         c.scope !== "verified-department-and-category-assignment" ||
-        !isWritableWorksheetCategory(c)
+        !isWritableWorksheetCategory(c) ||
+        isCalculationSheet(c) // filled by the portal
       ) {
         return false;
       }
@@ -102,6 +104,22 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
     () => new Map(categories.map((c) => [c.id, c])),
     [categories]
   );
+
+  /** Who already has each sheet. One sheet can be with only one Faculty member. */
+  const holdersByCategory = useMemo(() => {
+    const names = new Map(deptFaculty.map((f) => [f.user_id, f.full_name]));
+    const map = new Map<string, Array<{ userId: string; name: string }>>();
+    for (const a of assignments) {
+      const name = names.get(a.user_id);
+      if (name === undefined) continue;
+      map.set(a.category_id, [...(map.get(a.category_id) || []), { userId: a.user_id, name }]);
+    }
+    return map;
+  }, [assignments, deptFaculty]);
+  const otherHolder = (categoryId: string, facultyUserId?: string | null) =>
+    holdersByCategory.get(categoryId)?.find((h) => h.userId !== facultyUserId)?.name;
+  /** Given to two or more people before this rule existed. */
+  const sharedSheets = assignableCategories.filter((c) => (holdersByCategory.get(c.id)?.length || 0) > 1);
 
   // Provisioning modal state
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -143,6 +161,8 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
     null
   );
   const [copiedFlag, setCopiedFlag] = useState(false);
+
+  const freeForNew = assignableCategories.filter((c) => !otherHolder(c.id));
 
   const handleCopyText = async (text: string) => {
     try {
@@ -398,6 +418,21 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
         </div>
       )}
 
+      {isAuthorized && sharedSheets.length > 0 && (
+        <div role="note" className="p-3 rounded-[var(--r-md)] border border-semantic-warning-border bg-semantic-warning-bg text-xs text-text-primary space-y-1">
+          <p className="font-semibold">
+            These sheets are with more than one Faculty member. Open Unlock Sheets and keep each with one person. No data is lost.
+          </p>
+          <ul className="list-disc pl-5">
+            {sharedSheets.map((c) => (
+              <li key={c.id}>
+                {c.module} · {c.name}: {holdersByCategory.get(c.id)!.map((h) => h.name).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {!isAuthorized ? (
         <div className="p-8 rounded-[var(--r-md)] border border-border bg-bg-2 text-center text-xs text-text-muted">
           Sign in as Coordinator or Department Admin (HOD) to manage department Faculty.
@@ -427,7 +462,10 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
             <tbody>
               {deptFaculty.map((f) => {
                 const userAssignments = assignments.filter(
-                  (a) => a.user_id === f.user_id && Boolean(categoryMap.get(a.category_id))
+                  (a) => {
+                    const cat = categoryMap.get(a.category_id);
+                    return a.user_id === f.user_id && Boolean(cat) && !isCalculationSheet(cat!);
+                  }
                 );
                 const facultyStatus = getCoordinatorUpdateStatus(
                   userAssignments.map((a) => a.category_id),
@@ -693,20 +731,18 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label className="font-bold text-text-secondary">
-                      Sheets to unlock for this Faculty ({invCatIds.length} of {assignableCategories.length} selected)
+                      Sheets to unlock for this Faculty ({invCatIds.length} of {freeForNew.length} selected)
                     </label>
                     <button
                       type="button"
                       onClick={() =>
                         setInvCatIds(
-                          invCatIds.length === assignableCategories.length
-                            ? []
-                            : assignableCategories.map((c) => c.id)
+                          invCatIds.length === freeForNew.length ? [] : freeForNew.map((c) => c.id)
                         )
                       }
                       className="text-[11px] font-bold text-accent-text hover:underline"
                     >
-                      {invCatIds.length === assignableCategories.length ? "Clear All" : "Select All"}
+                      {freeForNew.length > 0 && invCatIds.length === freeForNew.length ? "Clear All" : "Select All"}
                     </button>
                   </div>
                   <div className="max-h-48 overflow-y-auto space-y-2 pr-1 rounded-[var(--r-md)] border border-border bg-panel-2 p-2">
@@ -724,10 +760,13 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                             {cats.map((c) => {
                               const checked = invCatIds.includes(c.id);
+                              const holder = otherHolder(c.id);
                               return (
                                 <label
                                   key={c.id}
-                                  className={`flex items-center gap-2 p-1.5 rounded-[var(--r-sm)] border cursor-pointer ${
+                                  className={`flex items-center gap-2 p-1.5 rounded-[var(--r-sm)] border ${
+                                    holder ? "cursor-not-allowed" : "cursor-pointer"
+                                  } ${
                                     checked
                                       ? "bg-row-selected border-accent text-text-primary font-semibold"
                                       : "bg-bg-2 border-border text-text-secondary hover:border-border-strong"
@@ -736,6 +775,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                                   <input
                                     type="checkbox"
                                     checked={checked}
+                                    disabled={Boolean(holder)}
                                     onChange={(e) => {
                                       const isChecked = e.target.checked;
                                       setInvCatIds((prev) =>
@@ -746,7 +786,12 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                                     }}
                                     className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
                                   />
-                                  <span className="truncate">{c.name}</span>
+                                  <span className="min-w-0">
+                                    <span className="block truncate">{c.name}</span>
+                                    {holder && (
+                                      <span className="block text-[11px] text-text-muted">Assigned to {holder}</span>
+                                    )}
+                                  </span>
                                 </label>
                               );
                             })}
@@ -799,7 +844,9 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
       >
         <form onSubmit={handleSaveAssignments} className="space-y-4 text-xs">
           {(() => {
-            const allAssignableIds = assignableCategories.map((c) => c.id);
+            // A sheet that is with somebody else can only be removed here, never added.
+            const canPick = (id: string) => assignCatIds.includes(id) || !otherHolder(id, assignMemberId);
+            const allAssignableIds = assignableCategories.map((c) => c.id).filter(canPick);
             const allSelected =
               allAssignableIds.length > 0 &&
               allAssignableIds.every((id) => assignCatIds.includes(id));
@@ -871,7 +918,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                     </div>
                   ) : (
                     groupedModules.map(({ module: m, allModCats, cats }) => {
-                      const modIds = allModCats.map((c) => c.id);
+                      const modIds = allModCats.map((c) => c.id).filter(canPick);
                       const modSelected =
                         modIds.length > 0 &&
                         modIds.every((id) => assignCatIds.includes(id));
@@ -887,6 +934,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                             </span>
                             <button
                               type="button"
+                              disabled={modIds.length === 0}
                               onClick={() => {
                                 if (modSelected) {
                                   const removeSet = new Set(modIds);
@@ -901,13 +949,21 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                               }}
                               className="text-[11px] font-bold text-accent-text hover:underline"
                             >
-                              {modSelected ? "Clear Module" : "Unlock Whole Module"}
+                              {modIds.length === 0
+                                ? "All assigned"
+                                : modSelected
+                                ? "Clear Module"
+                                : modIds.length < allModCats.length
+                                ? "Unlock Free Sheets"
+                                : "Unlock Whole Module"}
                             </button>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                             {cats.map((c) => {
                               const checked = assignCatIds.includes(c.id);
+                              const holder = otherHolder(c.id, assignMemberId);
+                              const blocked = !canPick(c.id);
                               const catStatus = getCategoryUpdateStatus(
                                 c.id,
                                 countsByCategory
@@ -915,7 +971,9 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                               return (
                                 <label
                                   key={c.id}
-                                  className={`flex items-center justify-between gap-2 p-2 rounded-[var(--r-sm)] border cursor-pointer transition-colors ${
+                                  className={`flex items-center justify-between gap-2 p-2 rounded-[var(--r-sm)] border transition-colors ${
+                                    blocked ? "cursor-not-allowed" : "cursor-pointer"
+                                  } ${
                                     checked
                                       ? "bg-row-selected border-accent text-text-primary font-semibold"
                                       : "bg-bg-2 border-border text-text-secondary hover:border-border-strong"
@@ -925,6 +983,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                                     <input
                                       type="checkbox"
                                       checked={checked}
+                                      disabled={blocked}
                                       onChange={(e) => {
                                         const isChecked = e.target.checked;
                                         setAssignCatIds((prev) =>
@@ -935,7 +994,18 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                                       }}
                                       className="h-3.5 w-3.5 accent-[var(--accent)] shrink-0"
                                     />
-                                    <span className="truncate">{c.name}</span>
+                                    <span className="min-w-0">
+                                      <span className="block truncate">{c.name}</span>
+                                      {holder && (
+                                        <span
+                                          className={`block text-[11px] ${
+                                            checked ? "font-semibold text-semantic-warning" : "text-text-muted"
+                                          }`}
+                                        >
+                                          {checked ? "Also assigned to" : "Assigned to"} {holder}
+                                        </span>
+                                      )}
+                                    </span>
                                   </span>
                                   <span
                                     className={`px-1.5 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 tabular-nums ${updatePillClass(

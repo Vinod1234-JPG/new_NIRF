@@ -13,6 +13,7 @@ export function sheetsReadByFormula(expression: string): string[] {
 }
 
 function sheetsRead(cat: Category): string[] {
+  if (cat.readsSheets) return cat.readsSheets;
   const names = new Map<string, string>();
   for (const spec of cat.formulaSpecs || []) {
     if (spec.fieldKey) continue; // a column of a data table that looks something up
@@ -21,6 +22,11 @@ function sheetsRead(cat: Category): string[] {
     }
   }
   return [...names.values()];
+}
+
+/** The names a browser needs to recognise a calculation sheet once its formulas are left out. */
+export function sheetNamesForBrowser(cat: Category): string[] | undefined {
+  return isCalculationSheet(cat) ? sheetsRead(cat) : undefined;
 }
 
 /** A dashboard or summary: its values come from formulas that read the other worksheets. */

@@ -6,6 +6,8 @@ import {
   filterSnapshotForMembership,
   loadCustomModulesSnapshot,
 } from "@/features/portal/custom-modules-server";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { facultyHoldingSheets, sheetTakenMessage } from "@/features/portal/sheet-assignments-server";
 import { ProvisioningService } from "@/features/authentication/provisioning-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -327,6 +329,52 @@ export async function POST(request: Request) {
     const targetEmail = check.user.email!;
     const initialPassword = parsed.data.password?.trim() || "";
 
+    // Sheets the Coordinator picked, checked before the account exists so that a refusal changes nothing.
+    let uniqueCoordCatIds: string[] = [];
+    const pickedCategoryIds = new Set(parsed.data.categoryIds || []);
+    if (
+      membership.role === "coordinator" &&
+      check.user.role === "faculty" &&
+      check.user.departmentId &&
+      pickedCategoryIds.size > 0
+    ) {
+      const [{ data: coordAssigns }, snapshot] = await Promise.all([
+        admin
+          .from("nirf_assignments")
+          .select("category_id")
+          .eq("user_id", membership.user_id),
+        loadCustomModulesSnapshot(admin),
+      ]);
+      const deptVisible = filterSnapshotForMembership(snapshot, {
+        role: "department_admin",
+        department_id: check.user.departmentId,
+      });
+      const validDeptWritableIds = new Set(
+        deptVisible.categories
+          .filter(
+            (c) =>
+              c.scope === "verified-department-and-category-assignment" &&
+              !["guidance", "analytics"].includes(c.view) &&
+              !isCalculationSheet(c)
+          )
+          .map((c) => c.id)
+      );
+      uniqueCoordCatIds = Array.from(
+        new Set(
+          (coordAssigns || [])
+            .map((a) => String(a.category_id || "").trim())
+            .filter((catId) => validDeptWritableIds.has(catId) && pickedCategoryIds.has(catId))
+        )
+      );
+      const taken = await facultyHoldingSheets(admin, check.user.departmentId, uniqueCoordCatIds);
+      if (taken.error) {
+        return NextResponse.json({ error: `Failed to check who has these sheets: ${taken.error}` }, { status: 500 });
+      }
+      if (taken.holders.size > 0) {
+        return NextResponse.json({ error: sheetTakenMessage(taken.holders, snapshot.categories) }, { status: 409 });
+      }
+    }
+
     let targetUserId: string | null = null;
     let emailDispatched = false;
     let directPasswordSet = false;
@@ -499,62 +547,28 @@ export async function POST(request: Request) {
     // When a Coordinator creates a Faculty account, unlock only the sheets the Coordinator picked
     // (each must be one of the Coordinator's own assigned department sheets).
     let autoUnlockedCount = 0;
-    const pickedCategoryIds = new Set(parsed.data.categoryIds || []);
-    if (
-      membership.role === "coordinator" &&
-      check.user.role === "faculty" &&
-      targetUserId &&
-      check.user.departmentId &&
-      pickedCategoryIds.size > 0
-    ) {
-      const [{ data: coordAssigns }, snapshot] = await Promise.all([
-        admin
-          .from("nirf_assignments")
-          .select("category_id")
-          .eq("user_id", membership.user_id),
-        loadCustomModulesSnapshot(admin),
-      ]);
-      const deptVisible = filterSnapshotForMembership(snapshot, {
-        role: "department_admin",
-        department_id: check.user.departmentId,
-      });
-      const validDeptWritableIds = new Set(
-        deptVisible.categories
-          .filter(
-            (c) =>
-              c.scope === "verified-department-and-category-assignment" &&
-              !["guidance", "analytics"].includes(c.view)
-          )
-          .map((c) => c.id)
-      );
-      const uniqueCoordCatIds = Array.from(
-        new Set(
-          (coordAssigns || [])
-            .map((a) => String(a.category_id || "").trim())
-            .filter((catId) => validDeptWritableIds.has(catId) && pickedCategoryIds.has(catId))
-        )
-      );
-      if (uniqueCoordCatIds.length > 0) {
-        const { error: assignErr } = await admin.from("nirf_assignments").insert(
-          uniqueCoordCatIds.map((catId) => ({
+    if (targetUserId && uniqueCoordCatIds.length > 0) {
+      // Creating the account takes a moment: leave out a sheet that somebody else got meanwhile.
+      const taken = await facultyHoldingSheets(admin, check.user.departmentId || null, uniqueCoordCatIds, targetUserId);
+      const free = taken.error ? [] : uniqueCoordCatIds.filter((id) => !taken.holders.has(id));
+      const { error: assignErr } = free.length
+        ? await admin
+            .from("nirf_assignments")
+            .insert(free.map((catId) => ({ user_id: targetUserId, category_id: catId })))
+        : { error: null };
+      if (!assignErr && free.length > 0) {
+        autoUnlockedCount = free.length;
+        await admin.from("nirf_audit").insert({
+          actor_id: membership.user_id,
+          actor_role: membership.actualRole,
+          department_id: check.user.departmentId,
+          action: "assignment.set",
+          after_values: {
             user_id: targetUserId,
-            category_id: catId,
-          }))
-        );
-        if (!assignErr) {
-          autoUnlockedCount = uniqueCoordCatIds.length;
-          await admin.from("nirf_audit").insert({
-            actor_id: membership.user_id,
-            actor_role: membership.actualRole,
-            department_id: check.user.departmentId,
-            action: "assignment.set",
-            after_values: {
-              user_id: targetUserId,
-              category_ids: uniqueCoordCatIds,
-              source: "coordinator_faculty_create_selected",
-            },
-          });
-        }
+            category_ids: free,
+            source: "coordinator_faculty_create_selected",
+          },
+        });
       }
     }
 

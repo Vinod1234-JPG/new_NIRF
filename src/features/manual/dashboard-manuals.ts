@@ -779,7 +779,12 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
           {
             label: "Your Unlocked Excel Worksheets Cards",
             description:
-              "Displays only the sheets unlocked by your Coordinator or HOD with Blue/Red status pills. Click Open / Upload Excel to add rows manually, download the single-sheet template, or import your filled .xlsx workbook.",
+              "Displays only the sheets unlocked by your Coordinator or HOD with Blue/Red status pills. Click Open / Upload Excel to add rows manually, download the single-sheet template, or import your filled .xlsx workbook. Dashboard and summary sheets are not listed: the portal fills them.",
+          },
+          {
+            label: "Calculated Results",
+            description:
+              "Shows the totals and scores the portal calculates from your department's sheets. Click Download Results (.xlsx) to save them. You never fill these sheets.",
           },
           {
             label: "Queries & Mistakes Flagged on Your Sheets",

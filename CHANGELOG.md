@@ -10,7 +10,10 @@
 - Dashboard formulas count every department's rows (rows of different departments with the same Excel row number no longer hide each other) and rows typed in the portal, and blank cells no longer shift SUMIF/SUMIFS/COUNTIFS/MEDIANIFS.
 - Totals count every saved row of a data sheet, also where the template's formula stops early (SS PhD Data was counted up to row 13, SS UG-PG Data up to row 22, GPH up to row 304). The workbook templates are unchanged.
 - A dashboard sheet downloaded as a Faculty template no longer shows #REF! or #VALUE!: the sheets its formulas read are included as empty hidden sheets.
-- Dashboard and summary sheets tell people not to fill them and link to the sheets to fill.
+- Dashboard and summary sheets tell people not to fill them and link to the sheets to fill. (The notice did not appear in the first release because the browser was not told which sheets calculate; fixed.)
+- Faculty see only the sheets they fill. Dashboard and summary sheets are worked out by the portal and shown under "Calculated Results", with a download that holds plain values and nothing from the data sheets behind them.
+- One sheet can be assigned to only one Faculty member per department, checked on the server for Unlock Sheets and for new accounts. Earlier double assignments are kept and pointed out to the Coordinator and HOD.
+- Saving Unlock Sheets no longer removes sheets that the person saving cannot manage.
 - The official f(BC) and f(BO) values filled in under the FRU table are imported, so the FRU score calculates.
 - `nirf_save_record` sets the approval stage inside the database.
 - Run migration `20261230000015_archive_and_enforced_approval.sql` before deploying.

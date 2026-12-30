@@ -5,7 +5,7 @@ import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
 import { sheetsReadByFormula } from "@/features/portal/calculation-sheets";
 import { blankWorksheet } from "@/lib/excel/blank-template";
-import { isOfficialScoreRow, SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
+import { type EvaluatedFormulaResult, isOfficialScoreRow, SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   categories,
   categoryById,
@@ -1911,6 +1911,70 @@ export class ExcelEngine {
     for (const name of linked) workbook.addWorksheet(name, { state: "hidden" });
     recalculateWorkbookFormulas(workbook);
     workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  /**
+   * The calculated sheets with plain values, for Faculty: same layout as the uploaded workbook, the
+   * same numbers as on the screen, and nothing from the data sheets behind them.
+   */
+  static async exportResultsWorkbook(
+    templateBuffer: Buffer | null,
+    resultSheets: Category[],
+    results: EvaluatedFormulaResult[],
+    recordsByCategory: Record<string, Array<Record<string, string | number>>> = {}
+  ): Promise<Buffer> {
+    const sheetKey = (name: string) => name.trim().toLowerCase().slice(0, 31);
+    const byName = new Map(resultSheets.map((c) => [sheetKey(c.name), c]));
+    if (templateBuffer) {
+      const workbook = await loadValidatedWorkbook(templateBuffer, "Template workbook exceeds maximum 10 MiB limit.");
+      const wanted = workbook.worksheets.filter((ws) => byName.has(sheetKey(ws.name)));
+      if (wanted.length > 0) {
+        for (const ws of wanted) {
+          const cat = byName.get(sheetKey(ws.name))!;
+          const values = new Map(results.filter((r) => r.categoryId === cat.id).map((r) => [r.cell, r]));
+          const formulaCells: ExcelJS.Cell[] = [];
+          ws.eachRow((row) =>
+            row.eachCell((cell) => {
+              if (cell.type === ExcelJS.ValueType.Formula) formulaCells.push(cell);
+            })
+          );
+          blankWorksheet(ws, {
+            headerRow: cat.headerRow ?? 4,
+            fieldColumns: new Set(cat.fields.map((f) => columnLettersToIndex(f.key))),
+            view: cat.view,
+            officialWorkbooks: [workbook],
+          });
+          for (const cell of formulaCells) cell.value = values.get(cell.address)?.value ?? null;
+          // Values typed into the sheet's own boxes, such as official NIRF scores.
+          const written = new Set(formulaCells.map((c) => c.address));
+          for (const record of recordsByCategory[cat.id] || []) {
+            if (typeof record.__sourceRow !== "number") continue;
+            for (const field of cat.fields) {
+              const value = record[field.key];
+              const cell = ws.getCell(`${field.key}${record.__sourceRow}`);
+              if (value === undefined || value === "" || written.has(cell.address)) continue;
+              cell.value = value;
+            }
+          }
+        }
+        for (const ws of workbook.worksheets.filter((w) => !wanted.includes(w))) workbook.removeWorksheet(ws.id);
+        workbook.definedNames.model = []; // names of the removed sheets; plain values need none
+        for (const ws of wanted) ws.state = "visible";
+        workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
+        return Buffer.from(await workbook.xlsx.writeBuffer());
+      }
+    }
+    const workbook = new ExcelJS.Workbook();
+    for (const cat of resultSheets) {
+      const ws = workbook.addWorksheet(cat.name.slice(0, 31));
+      ws.addRow(["Result", "Value"]).font = { bold: true };
+      for (const r of results.filter((x) => x.categoryId === cat.id)) {
+        ws.addRow([r.label, r.status === "CALCULATED" ? r.value : null]);
+      }
+      ws.getColumn(1).width = 60;
+      ws.getColumn(2).width = 20;
+    }
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 

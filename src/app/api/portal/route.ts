@@ -23,6 +23,11 @@ import {
   savePortalRecordServer,
   stripServerOnlyFormulaSpecs,
 } from "@/features/portal/custom-modules-server";
+import { isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { reportForFaculty } from "@/features/portal/faculty-results";
+import { loadModuleTemplate } from "@/features/portal/module-template-server";
+import { facultyHoldingSheets, sheetTakenMessage } from "@/features/portal/sheet-assignments-server";
+import { ExcelEngine } from "@/lib/excel/excel-engine";
 import { loadActiveDepartments } from "@/features/portal/archive-server";
 import {
   getVisibleApprovalStagesForRole,
@@ -730,7 +735,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ data: ovRes.data });
     }
 
-    if (action === "module_eval" || action === "evaluate_all") {
+    if (action === "module_eval" || action === "evaluate_all" || action === "results_workbook") {
+      const wantsWorkbook = action === "results_workbook";
+      if (wantsWorkbook && membership.role !== "faculty") {
+        return fail("This download is for Faculty accounts.", 403);
+      }
       if (membership.role === "developer") {
         return NextResponse.json({ reports: [] });
       }
@@ -759,6 +768,7 @@ export async function GET(request: Request) {
         (membership.role === "coordinator" || membership.role === "faculty") &&
         (!assignedIds || assignedIds.length === 0)
       ) {
+        if (wantsWorkbook) return fail("No sheets are unlocked for your account.", 403);
         return NextResponse.json(action === "module_eval" ? { report: null } : { reports: [] });
       }
       const scopedSnapshot = filterSnapshotForMembership(
@@ -776,11 +786,23 @@ export async function GET(request: Request) {
             )
           : scopedSnapshot;
 
+      // Faculty see results worked out from the department's whole module, not only from their own sheets.
+      const evalCategories =
+        membership.role === "faculty"
+          ? filterSnapshotForMembership(customSnapshot, {
+              role: "department_admin",
+              department_id: membership.department_id,
+            }).categories
+          : adminDeptScoped.categories;
+
       const targetModules =
-        action === "module_eval" && targetModuleCode
+        wantsWorkbook || (action === "module_eval" && targetModuleCode)
           ? adminDeptScoped.modules.filter((m) => m.code === targetModuleCode)
           : adminDeptScoped.modules;
-      const targetCatIds = adminDeptScoped.categories
+      if (wantsWorkbook && targetModules.length === 0) {
+        return fail("This Excel module is not unlocked for your account.", 403);
+      }
+      const targetCatIds = evalCategories
         .filter(
           (c) =>
             c.view !== "guidance" &&
@@ -870,7 +892,7 @@ export async function GET(request: Request) {
             grouped[catKey].push(r);
           }
         }
-        for (const cat of adminDeptScoped.categories) {
+        for (const cat of evalCategories) {
           const rows = grouped[cat.id];
           if (rows && rows.length > 0) {
             recordsByCat[cat.id] = sortRecordsSequentially(rows, cat.fields).map((r) => ({
@@ -883,13 +905,52 @@ export async function GET(request: Request) {
         }
       }
 
-      const reports = targetModules.map((mod) =>
-        SafeExcelEvaluator.evaluateModule(
-          mod.code,
-          adminDeptScoped.categories.filter((c) => c.module === mod.code),
+      const ownSheetIds = new Set(adminDeptScoped.categories.map((c) => c.id));
+      const reports = targetModules.map((mod) => {
+        const moduleCats = evalCategories.filter((c) => c.module === mod.code);
+        const report = SafeExcelEvaluator.evaluateModule(mod.code, moduleCats, recordsByCat);
+        return membership.role === "faculty"
+          ? reportForFaculty(report, moduleCats, ownSheetIds)
+          : report;
+      });
+
+      if (wantsWorkbook) {
+        const mod = targetModules[0];
+        const resultSheets = evalCategories.filter((c) => c.module === mod.code && isCalculationSheet(c));
+        if (resultSheets.length === 0) return fail("This module has no calculated sheets.", 404);
+        const [template, deptRes] = await Promise.all([
+          loadModuleTemplate(mod),
+          client.from("nirf_departments").select("code").eq("id", membership.department_id!).maybeSingle(),
+        ]);
+        const buffer = await ExcelEngine.exportResultsWorkbook(
+          template,
+          resultSheets,
+          reports[0].formulaResults,
           recordsByCat
-        )
-      );
+        );
+        const deptCode = (deptRes.data as { code?: string } | null)?.code;
+        await getAdminSupabaseClient()
+          ?.from("nirf_audit")
+          .insert({
+            actor_id: membership.user_id,
+            actor_role: membership.actualRole,
+            department_id: membership.department_id,
+            category_id: resultSheets[0].id,
+            action: "workbook.exported",
+          })
+          .then(
+            () => undefined,
+            () => undefined
+          );
+        const fileName = `${deptCode ? `${deptCode}_` : ""}${mod.code}_Results.xlsx`.replace(/[^\w.-]+/g, "_");
+        return new NextResponse(new Uint8Array(buffer), {
+          headers: {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Disposition": `attachment; filename="${fileName}"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      }
       return NextResponse.json(
         action === "module_eval" ? { report: reports[0] || null } : { reports },
         { headers: { "Cache-Control": "no-store" } }
@@ -1390,6 +1451,13 @@ export async function POST(request: Request) {
         );
       }
 
+      const forFaculty = targetMember.role === "faculty";
+      if (forFaculty) {
+        // The portal fills the calculation sheets, so they are not given to Faculty.
+        const calculated = new Set(snapshot.categories.filter(isCalculationSheet).map((c) => c.id));
+        allowedDeptCatIds = new Set([...allowedDeptCatIds].filter((id) => !calculated.has(id)));
+      }
+
       const cleanCatIds = Array.from(
         new Set(
           rawCatIds
@@ -1398,25 +1466,55 @@ export async function POST(request: Request) {
         )
       ) as string[];
 
-      const { error: delErr } = await adminClient
+      const { data: currentRows, error: currentErr } = await adminClient
         .from("nirf_assignments")
-        .delete()
+        .select("category_id")
         .eq("user_id", targetUserId);
-      if (delErr) {
-        return fail(`Failed to clear old assignments: ${delErr.message}`, 500);
+      if (currentErr) {
+        return fail(`Failed to read current assignments: ${currentErr.message}`, 500);
+      }
+      const current = new Set((currentRows || []).map((row) => String(row.category_id)));
+      const wanted = new Set(cleanCatIds);
+      const added = cleanCatIds.filter((id) => !current.has(id));
+      // Sheets outside this person's reach (another Coordinator's, a removed module's) stay as they are.
+      const removed = [...current].filter((id) => allowedDeptCatIds.has(id) && !wanted.has(id));
+
+      if (forFaculty) {
+        const taken = await facultyHoldingSheets(adminClient, targetMember.department_id, added, targetUserId);
+        if (taken.error) return fail(`Failed to check who has these sheets: ${taken.error}`, 500);
+        if (taken.holders.size > 0) return fail(sheetTakenMessage(taken.holders, snapshot.categories), 409);
       }
 
-      if (cleanCatIds.length > 0) {
+      if (added.length > 0) {
         const { error: insErr } = await adminClient
           .from("nirf_assignments")
-          .insert(
-            cleanCatIds.map((catId) => ({
-              user_id: targetUserId,
-              category_id: catId,
-            }))
-          );
+          .insert(added.map((catId) => ({ user_id: targetUserId, category_id: catId })));
         if (insErr) {
           return fail(`Failed to save assignments: ${insErr.message}`, 500);
+        }
+        if (forFaculty) {
+          // Two people may press Save at the same moment: look again, and take back only what was just added.
+          const taken = await facultyHoldingSheets(adminClient, targetMember.department_id, added, targetUserId);
+          if (taken.error || taken.holders.size > 0) {
+            await adminClient
+              .from("nirf_assignments")
+              .delete()
+              .eq("user_id", targetUserId)
+              .in("category_id", added);
+            return taken.error
+              ? fail(`Failed to check who has these sheets: ${taken.error}`, 500)
+              : fail(sheetTakenMessage(taken.holders, snapshot.categories), 409);
+          }
+        }
+      }
+      if (removed.length > 0) {
+        const { error: delErr } = await adminClient
+          .from("nirf_assignments")
+          .delete()
+          .eq("user_id", targetUserId)
+          .in("category_id", removed);
+        if (delErr) {
+          return fail(`Failed to remove old assignments: ${delErr.message}`, 500);
         }
       }
 
