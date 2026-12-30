@@ -592,6 +592,8 @@ export async function savePortalRecordServer(params: {
   id?: string | null;
   revision?: number | null;
   deleted?: boolean;
+  /** Removing or restoring a row: what is stored stays exactly as it is, also a wrongly typed value. */
+  keepValues?: boolean;
   approvalStage?: ApprovalStage;
   /** When set, fixing a returned record restarts the full chain for its original submitter. */
   pipelineSettings?: PipelineSettings;
@@ -603,10 +605,11 @@ export async function savePortalRecordServer(params: {
     category,
     cycleId,
     departmentId,
-    values,
+    values: submittedValues,
     id,
     revision,
     deleted,
+    keepValues,
     approvalStage = "approved",
     pipelineSettings,
   } = params;
@@ -624,6 +627,7 @@ export async function savePortalRecordServer(params: {
     return { error: "Choose the owning department" };
   }
 
+  let values = submittedValues;
   let deptCode: string | null = null;
   let deptName: string | null = null;
   if (departmentId) {
@@ -748,6 +752,7 @@ export async function savePortalRecordServer(params: {
       return { error: "Revision conflict. Reload the current record." };
     }
     oldRow = existing;
+    if (keepValues) values = existing.values;
 
     const nowIso = new Date().toISOString();
     const nextPatch: Record<string, unknown> = {

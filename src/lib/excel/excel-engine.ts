@@ -1670,6 +1670,8 @@ export class ExcelEngine {
       dropRepeatedTemplateTotals?: boolean;
       /** College-wide export: headings of columns to add after the template's own (per worksheet id). */
       extraColumns?: Record<string, string[]>;
+      /** Data export: every formula becomes the plain value the portal calculated, as on the screen. */
+      calculatedValues?: EvaluatedFormulaResult[];
     }
   ): Promise<Buffer> {
     const workbook = await loadValidatedWorkbook(
@@ -1818,6 +1820,20 @@ export class ExcelEngine {
         }
         const targetRow = ws.getRow(rowIdx++);
         for (const field of cat.fields) {
+          if (options?.calculatedValues) {
+            const spec = cat.formulaSpecs?.find((s) => s.fieldKey === field.key);
+            if (spec || field.computed) {
+              const saved = recValues[field.key];
+              const value =
+                saved !== undefined && saved !== ""
+                  ? saved
+                  : spec
+                  ? SafeExcelEvaluator.evaluateRowFormula(spec.expression, recValues, spec.rowIndex)
+                  : null;
+              targetRow.getCell(columnLettersToIndex(field.key)).value = value;
+              continue;
+            }
+          }
           if (field.computed) continue;
           const cell = targetRow.getCell(columnLettersToIndex(field.key));
           if (
@@ -1842,6 +1858,25 @@ export class ExcelEngine {
       }
     }
 
+    if (options?.calculatedValues) {
+      const sheetKey = (name: string) => name.trim().toLowerCase().slice(0, 31);
+      const values = new Map(
+        options.calculatedValues
+          .filter((r) => r.status === "CALCULATED")
+          .map((r) => [`${sheetKey(r.sheet)}!${r.cell}`, r.value])
+      );
+      for (const ws of workbook.worksheets) {
+        const formulaCells: ExcelJS.Cell[] = [];
+        ws.eachRow((row) =>
+          row.eachCell((cell) => {
+            if (cell.type === ExcelJS.ValueType.Formula) formulaCells.push(cell);
+          })
+        );
+        for (const cell of formulaCells) cell.value = values.get(`${sheetKey(ws.name)}!${cell.address}`) ?? null;
+      }
+      workbook.definedNames.model = []; // plain values need none, and some name a removed sheet
+    }
+
     recalculateWorkbookFormulas(workbook);
 
     if (options?.restrictToProvidedCategories && modCategories.length > 0) {
@@ -1857,6 +1892,9 @@ export class ExcelEngine {
       if (toRemove.length < workbook.worksheets.length) {
         for (const ws of toRemove) {
           workbook.removeWorksheet(ws.id);
+        }
+        if (options.calculatedValues) {
+          workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
         }
       }
     }

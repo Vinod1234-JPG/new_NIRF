@@ -29,11 +29,14 @@ const client = vi.hoisted(() => () => ({
       where.push((r) => test(r, c, v));
       return q;
     };
-    for (const m of ["select", "order", "limit", "not", "contains", "or"]) q[m] = () => q;
+    for (const m of ["select", "order", "limit", "contains", "or"]) q[m] = () => q;
     q.eq = filter((r, c, v) => r[c] === v);
     q.neq = filter((r, c, v) => r[c] !== v);
     q.in = filter((r, c, v) => (v as unknown[]).includes(r[c]));
+    q.not = (c: string) => { where.push((r) => r[c] !== null && r[c] !== undefined); return q; };
     q.is = filter((r, c) => r[c] === null || r[c] === undefined);
+    q.gte = () => q;
+    q.update = (p: Row) => { op = "update"; payload = [p]; return q; };
     q.range = (a: number, b: number) => { range = [a, b]; return q; };
     q.single = q.maybeSingle = () => { single = true; return q; };
     q.insert = (p: Row | Row[]) => { op = "insert"; payload = [p].flat(); return q; };
@@ -41,6 +44,7 @@ const client = vi.hoisted(() => () => ({
     q.then = (ok: (v: unknown) => unknown) => {
       let hit = rows.filter((r) => where.every((w) => w(r)));
       if (op === "insert") { rows.push(...payload); hit = payload; h.onInsert?.(table); }
+      if (op === "update") hit.forEach((r) => Object.assign(r, payload[0]));
       if (op === "delete") hit.forEach((r) => rows.splice(rows.indexOf(r), 1));
       if (range) hit = hit.slice(range[0], range[1] + 1);
       return Promise.resolve({ data: single ? hit[0] ?? null : structuredClone(hit), count: hit.length, error: null }).then(ok);
@@ -83,6 +87,7 @@ import { GET, POST } from "@/app/api/portal/route";
 import { POST as workbookPOST } from "@/app/api/portal/workbook/route";
 import { POST as invitePOST } from "@/app/api/portal/invite/route";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
+import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import { invalidateCustomModulesSnapshotCache } from "@/features/portal/custom-modules-server";
 import { isCalculationSheet, sheetsToFill } from "@/features/portal/calculation-sheets";
 import { buildRecordCountByCategoryMap, getCategoryUpdateStatus, getModuleUpdateStatus, updateStatusText } from "@/features/portal/update-status";
@@ -354,5 +359,159 @@ describe("One sheet, one Faculty member", () => {
     const ok = await invite(["FRU Data", "TLR Dashboard"], "two@mitmysore.in");
     expect(ok.json).toMatchObject({ ok: true, autoUnlockedCount: 1 });
     expect(sheetsOf(NEW_USER)).toEqual([id("FRU Data")]);
+  });
+});
+
+describe("Removing a wrongly entered row", () => {
+  const rows = () => h.tables.nirf_records;
+  const wrong = () => ({
+    id: "77777777-7777-4777-8777-777777777777", category_id: id("FRU Data"), cycle_id: CSE, department_id: CSE, source_row: 9,
+    values: { A: "Previous FY 1 (oldest)", E: "abc", G: 5, ZZ: "extra" }, revision: 1, approval_stage: "pending_dean", deleted_at: null,
+  });
+  const send = (extra: Row) =>
+    post(POST, { action: "save", category: id("FRU Data"), cycle: CSE, department: CSE, id: wrong().id, values: { A: "changed" }, ...extra });
+  const listed = async (archived = false) =>
+    ((await (await get(`action=records&category=${id("FRU Data")}&archived=${archived}`)).json()).data as Row[]).map((r) => r.id);
+
+  it("works although its values are not valid, keeps them, and can be undone", async () => {
+    rows().push(wrong());
+    const total = rows().length;
+    give(ANU, "FRU Data");
+    as(ANU);
+    expect(await listed()).toEqual([wrong().id]);
+    expect((await send({ revision: 1, deleted: true })).status).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect(await listed(true)).toEqual([wrong().id]);
+    expect(rows()).toHaveLength(total);
+    const stored = () => rows().find((r) => r.id === wrong().id)!;
+    expect(stored().values).toEqual(wrong().values);
+    expect(h.tables.nirf_audit.at(-1)).toMatchObject({ action: "record.deleted", actor_id: ANU });
+    expect((await send({ revision: 2, deleted: false, restore: true })).status).toBe(200);
+    expect(await listed()).toEqual([wrong().id]);
+    expect(stored().values).toEqual(wrong().values);
+  });
+
+  it("does not let wrong values be saved, nor rows of other sheets or departments be removed", async () => {
+    rows().push(wrong());
+    give(RAVI, "SS PhD Data");
+    give(ECE_FAC, "FRU Data");
+    const before = structuredClone(rows());
+    as(COORD);
+    expect((await send({ revision: 1, values: { A: "x", ZZ: "extra" } })).status).toBe(400);
+    as(RAVI);
+    expect((await send({ revision: 1, deleted: true })).status).toBe(403);
+    as(ECE_FAC);
+    expect((await send({ revision: 1, deleted: true })).status).toBe(409);
+    expect(rows()).toEqual(before);
+  });
+});
+
+describe("Export Official Data", () => {
+  const SUPER = { user_id: "sa", full_name: "Super", role: "super_admin", department_id: null, is_active: true };
+  const exportData = async (department = "") => {
+    const body = new FormData();
+    body.set("operation", "export-data");
+    body.set("module", "T");
+    if (department) body.set("department", department);
+    const res = await workbookPOST(new Request("http://localhost/api/portal/workbook", { method: "POST", body }));
+    if (res.status !== 200) return { status: res.status, error: (await res.json()).error as string };
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await res.arrayBuffer());
+    const text = JSON.stringify(wb.worksheets.map((ws) => ws.getSheetValues()));
+    expect(text).not.toMatch(/"formula"|sharedFormula|#REF!|#VALUE!/);
+    return { status: 200, wb, text, headers: res.headers, sheets: wb.worksheets.map((w) => w.name) };
+  };
+
+  it("gives a Coordinator the rows of the department with the calculated values", async () => {
+    as(COORD);
+    const { wb, text, headers, sheets } = await exportData();
+    expect(headers!.get("Content-Disposition")).toContain("CSE_T_Official_Data.xlsx");
+    expect(headers!.get("X-Rows-Exported")).toBe("20");
+    expect(sheets).toHaveLength(7);
+    expect(text!.match(/Scholar PRIVATE NAME/g)).toHaveLength(20);
+    expect(text).not.toContain("Other PRIVATE NAME");
+    expect(wb!.getWorksheet("TLR Dashboard")!.getCell("C7").value).toBe(20);
+    expect(wb!.getWorksheet("FSR Denominator_Locked")!.getCell("B6").value).toBe(20);
+  });
+
+  it("leaves out sheets that are not assigned, but their rows still count in the results", async () => {
+    h.tables.nirf_assignments = [];
+    give(COORD, "FRU Data", "TLR Dashboard");
+    h.tables.nirf_records.push({
+      id: "fru", category_id: id("FRU Data"), department_id: CSE, source_row: 5,
+      values: { A: "FY 1", B: 500, C: 1000, E: 10 }, approval_stage: "approved", deleted_at: null,
+    });
+    as(COORD);
+    const { wb, text, sheets } = await exportData();
+    expect(sheets!.sort()).toEqual(["FRU Data", "TLR Dashboard"]);
+    expect(text).not.toContain("PRIVATE NAME");
+    expect(wb!.getWorksheet("TLR Dashboard")!.getCell("C7").value).toBe(20);
+    const { report } = await (await get("action=module_eval&module=T")).json();
+    expect(report.formulaResults.find((r: Row) => r.sheet === "TLR Dashboard" && r.cell === "C7").value).toBe(20);
+    expect(new Set(report.formulaResults.map((r: Row) => r.sheet))).toEqual(new Set(["FRU Data", "TLR Dashboard"]));
+    expect(report.sheetRollups.map((r: Row) => r.sheet)).not.toContain("SS PhD Data");
+  });
+
+  it("gives the Super Admin approved rows only, and says how many are waiting", async () => {
+    h.member = SUPER;
+    const none = await exportData(CSE);
+    expect(none.status).toBe(404);
+    expect(none.error).toContain("20 row(s) are still waiting for approval");
+    h.tables.nirf_records.slice(0, 5).forEach((r) => { r.approval_stage = "approved"; });
+    h.tables.nirf_records[5].deleted_at = "2026-12-31";
+    const { text, headers } = await exportData(CSE);
+    expect(text!.match(/Scholar PRIVATE NAME/g)).toHaveLength(5);
+    expect(headers!.get("X-Rows-Waiting")).toBe("14");
+  });
+
+  it("names the department of every row when several are in one file", async () => {
+    h.member = SUPER;
+    h.tables.nirf_records.forEach((r) => { r.approval_stage = "approved"; });
+    const { wb, text } = await exportData();
+    expect(text!.match(/PRIVATE NAME/g)).toHaveLength(27);
+    const header = wb!.getWorksheet("SS PhD Data")!.getRow(4).values as unknown[];
+    const row = wb!.getWorksheet("SS PhD Data")!.getRow(5).values as unknown[];
+    expect(["Computer Science", "Electronics"]).toContain(row[header.indexOf("Department")]);
+  });
+
+  it("is refused for Faculty", async () => {
+    give(ANU, "SS PhD Data");
+    as(ANU);
+    expect((await exportData()).status).toBe(403);
+  });
+});
+
+describe("Data export of every official workbook", () => {
+  const dir = path.join(process.cwd(), "src/templates/excels");
+  it.each(fs.readdirSync(dir).filter((f) => f.endsWith(".xlsx")))("%s: rows and results as plain values", async (file) => {
+    const template = fs.readFileSync(path.join(dir, file));
+    const { categories: cats } = await ExcelEngine.parseUploadedExcelModule(template, { moduleCode: "X", moduleName: "X", filename: file });
+    const rows: Record<string, Row[]> = {};
+    const isData = (c: Category) => c.view === "records" && !isCalculationSheet(c);
+    for (const c of cats.filter(isData)) {
+      rows[c.id] = Array.from({ length: 40 }, (_, i) => ({
+        ...Object.fromEntries(c.fields.filter((f) => !f.computed).map((f) => [f.key, f.type === "number" ? i + 1 : f.type === "date" ? "2026-01-15" : `row${i}`])),
+        __sourceRow: (c.headerRow ?? 4) + 1 + i,
+      }));
+    }
+    const records = rows as Record<string, Array<Record<string, string | number>>>;
+    const { formulaResults } = SafeExcelEvaluator.evaluateModule("X", cats, records);
+    const out = await ExcelEngine.exportFromOfficialTemplate(
+      await ExcelEngine.exportBlankTemplate(template, cats, [template]), "X", records, cats,
+      { restrictToProvidedCategories: true, calculatedValues: formulaResults }
+    );
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(out as unknown as ArrayBuffer);
+    const sheet = (name: string) => wb.worksheets.find((w) => w.name.toLowerCase() === name.trim().toLowerCase().slice(0, 31))!;
+    const all = JSON.stringify(wb.worksheets.map((ws) => ws.getSheetValues()));
+    expect(all).not.toMatch(/"formula"|sharedFormula|#REF!|#VALUE!/);
+    for (const c of cats.filter(isData)) {
+      const text = JSON.stringify(sheet(c.name).getSheetValues());
+      const textField = c.fields.some((f) => !f.computed && f.type === "text" && f.options.length === 0);
+      if (textField) for (const n of [0, 20, 39]) expect(text, `${c.name} row${n}`).toContain(`row${n}`);
+    }
+    for (const r of formulaResults.filter((x) => x.status === "CALCULATED" && /^[A-Z]+\d+$/.test(x.cell))) {
+      expect(sheet(r.sheet).getCell(r.cell).value, `${r.sheet}!${r.cell}`).toEqual(r.value);
+    }
   });
 });

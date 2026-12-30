@@ -29,7 +29,8 @@ import {
   resolveInitialApprovalStage,
 } from "@/features/portal/pipeline";
 import { ExcelClientValidationError, ExcelEngine } from "@/lib/excel/excel-engine";
-import { buildTemplateGroups, consolidateGroupRecords } from "@/features/portal/template-groups";
+import { SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
+import { buildTemplateGroups, consolidateGroupRecords, extraColumnKey } from "@/features/portal/template-groups";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { readUploadForm } from "@/lib/upload-limit";
 
@@ -132,6 +133,142 @@ export async function POST(request: Request) {
       membership.role === "coordinator" || membership.role === "faculty"
         ? activeCategories.filter((c) => coordinatorAssignedIds.includes(c.id))
         : activeCategories;
+
+    /** The data people entered, with the portal's results, as an Excel file with plain values. */
+    const exportFilledData = async (): Promise<NextResponse> => {
+      const isCoordinator = membership.role === "coordinator";
+      if (membership.role !== "super_admin" && !isCoordinator) {
+        return NextResponse.json(
+          { error: "This download is for the Super Admin and Coordinators." },
+          { status: 403 }
+        );
+      }
+      if (isCoordinator && !membership.department_id) {
+        return NextResponse.json({ error: "Your account has no department." }, { status: 403 });
+      }
+      const deptId = isCoordinator ? membership.department_id : requestedDeptId || null;
+      const moduleSheets = activeCategories.filter((c) => c.module === mod.code);
+      const exportSheets = isCoordinator
+        ? moduleSheets.filter((c) => coordinatorAssignedIds.includes(c.id))
+        : moduleSheets;
+      const exportIds = new Set(exportSheets.map((c) => c.id));
+      const dataIds = moduleSheets.filter((c) => c.view !== "guidance").map((c) => c.id);
+      const visibleStages = getVisibleApprovalStagesForRole(membership.role);
+      const reader = getAdminSupabaseClient() || client;
+
+      type DataRow = {
+        id: string;
+        category_id: string;
+        department_id: string | null;
+        values: Record<string, string | number>;
+        source_row: number | null;
+        created_at?: string;
+        approval_stage: string;
+      };
+      const [rowsRes, deptRes, templateBuffer] = await Promise.all([
+        fetchAllRecordsPaginated<DataRow>((from, to) => {
+          let q = reader
+            .from("nirf_records")
+            .select("id,category_id,department_id,values,source_row,created_at,approval_stage")
+            .in("category_id", dataIds)
+            .is("deleted_at", null)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to);
+          if (cycleId) q = q.eq("cycle_id", cycleId);
+          if (deptId) q = q.eq("department_id", deptId);
+          return q;
+        }, 50000),
+        loadActiveDepartments(client),
+        loadModuleTemplate(mod),
+      ]);
+      if (rowsRes.error) {
+        return NextResponse.json({ error: "The data could not be loaded. Try again." }, { status: 503 });
+      }
+      const allRows = rowsRes.data || [];
+      const usable = allRows.filter((r) => (visibleStages as string[]).includes(r.approval_stage));
+      const exported = usable.filter((r) => exportIds.has(r.category_id));
+      const waiting = allRows.filter((r) => exportIds.has(r.category_id)).length - exported.length;
+      if (exported.length === 0) {
+        return NextResponse.json(
+          {
+            error: waiting
+              ? `There is no approved data to download yet. ${waiting} row(s) are still waiting for approval or were returned for correction.`
+              : "No data has been entered in these sheets yet.",
+          },
+          { status: 404 }
+        );
+      }
+
+      const deptById = new Map((deptRes.data || []).map((d) => [d.id, d]));
+      const severalDepartments = new Set(exported.map((r) => r.department_id)).size > 1;
+      const rowsByCategory: Record<string, Array<Record<string, string | number>>> = {};
+      const extraColumns: Record<string, string[]> = {};
+      for (const cat of moduleSheets) {
+        const rows = usable.filter((r) => r.category_id === cat.id);
+        if (rows.length === 0) continue;
+        rowsByCategory[cat.id] = sortRecordsSequentially(rows, cat.fields).map((r) => ({
+          ...r.values,
+          __department: r.department_id || "",
+          ...(typeof r.source_row === "number" ? { __sourceRow: r.source_row } : {}),
+          ...(severalDepartments ? { [extraColumnKey(0)]: deptById.get(r.department_id || "")?.name || "" } : {}),
+        }));
+        if (severalDepartments) extraColumns[cat.id] = ["Department"];
+      }
+      const { formulaResults } = SafeExcelEvaluator.evaluateModule(mod.code, moduleSheets, rowsByCategory);
+      const exportRows = Object.fromEntries(Object.entries(rowsByCategory).filter(([id]) => exportIds.has(id)));
+
+      let outputBuffer: Buffer;
+      try {
+        if (!templateBuffer) throw new Error("no template");
+        // Emptied first, so nothing typed into the uploaded workbook itself can be mistaken for data.
+        const empty = await ExcelEngine.exportBlankTemplate(
+          templateBuffer,
+          exportSheets,
+          loadOfficialTemplates(exportSheets.map((c) => c.name))
+        );
+        outputBuffer = await ExcelEngine.exportFromOfficialTemplate(empty, mod.code, exportRows, exportSheets, {
+          restrictToProvidedCategories: true,
+          calculatedValues: formulaResults,
+          extraColumns,
+        });
+      } catch {
+        outputBuffer = await ExcelEngine.generateCleanTemplateWorkbook(
+          mod.code,
+          exportRows,
+          null,
+          activeModules,
+          exportSheets
+        );
+      }
+
+      await getAdminSupabaseClient()
+        ?.from("nirf_audit")
+        .insert({
+          actor_id: membership.user_id,
+          actor_role: membership.actualRole,
+          department_id: deptId,
+          category_id: exportSheets[0].id,
+          action: "workbook.exported",
+        })
+        .then(
+          () => undefined,
+          () => undefined
+        );
+
+      const deptCode = deptId ? deptById.get(deptId)?.code : null;
+      const fileName = `${deptCode ? `${excelSafeName(deptCode)}_` : ""}${excelSafeName(mod.code)}_Official_Data.xlsx`;
+      return new NextResponse(new Uint8Array(outputBuffer), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${fileName}"`,
+          "X-Rows-Exported": String(exported.length),
+          "X-Rows-Waiting": String(waiting),
+          "Cache-Control": "no-store",
+        },
+      });
+    };
 
     if (operation === "export-consolidated") {
       // College-wide export of one template: every department's rows in one workbook.
@@ -248,6 +385,10 @@ export async function POST(request: Request) {
           "Cache-Control": "no-store",
         },
       });
+    }
+
+    if (operation === "export-data") {
+      return exportFilledData();
     }
 
     if (operation === "export") {

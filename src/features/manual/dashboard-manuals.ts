@@ -502,6 +502,11 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
               "Downloads an exact-format .xlsx copy of the template (with live committed data for Admin/Dean/HOD, or a clean blank sheet template for Coordinators).",
           },
           {
+            label: "Export Official Data (Super Admin / Coordinator)",
+            description:
+              "Downloads the data entered in this module as an Excel file, with the calculated values. The Super Admin gets approved rows; a Coordinator gets the rows of the sheets assigned to them.",
+          },
+          {
             label: "Update Template (Super Admin / Single-Dept HOD)",
             description:
               "Replaces the stored Excel template structure with a newer .xlsx file cleanly.",
@@ -552,9 +557,14 @@ export const DASHBOARD_MANUALS: Record<DashboardManualKey, DashboardManual> = {
               "Filters table rows matching your keyword across any column in the sheet.",
           },
           {
+            label: "Remove (next to Details)",
+            description:
+              "Takes a wrongly entered row out of the list, the totals and the exports. Nothing is erased: tick Show archived and press Restore to bring it back.",
+          },
+          {
             label: "Show archived",
             description:
-              "Displays archived (soft-deleted) rows so you can inspect or restore them cleanly.",
+              "Displays removed rows so you can inspect or restore them.",
           },
           {
             label: "Columns (<count>)",

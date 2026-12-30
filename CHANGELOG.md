@@ -15,6 +15,9 @@
 - A dashboard or summary sheet turns blue ("Calculated") by itself once every data sheet it reads has rows. Until then it stays red and names the empty sheets.
 - Its page shows the calculated values in one list instead of "No Records Imported or Added Yet". Entries typed for official scores are still listed when there are any.
 - Faculty can open the dashboard and summary sheets of their modules to view and download the results. They cannot add, import or export records there; the server refuses it too.
+- Every row has a Remove button next to Details. The row is archived, not erased, and can be restored. Rows with wrongly typed values, which could not be archived before, can be removed too.
+- "Export Official Data" downloads the entered rows with the calculated values as an Excel file: approved rows for the Super Admin, the assigned sheets for a Coordinator.
+- A Coordinator's calculation sheets count every sheet of the department, also those assigned to somebody else.
 - One sheet can be assigned to only one Faculty member per department, checked on the server for Unlock Sheets and for new accounts. Earlier double assignments are kept and pointed out to the Coordinator and HOD.
 - Saving Unlock Sheets no longer removes sheets that the person saving cannot manage.
 - The official f(BC) and f(BO) values filled in under the FRU table are imported, so the FRU score calculates.

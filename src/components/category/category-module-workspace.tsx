@@ -4,7 +4,7 @@ import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { CalculationSheetNotice } from "@/components/category/calculation-sheet-notice";
 import { CalculatedResultsCard } from "@/components/category/calculated-results-card";
 import { isCalculationSheet } from "@/features/portal/calculation-sheets";
-import { downloadModuleResults } from "@/features/faculty/download-results";
+import { downloadModuleResults, saveDownload } from "@/features/faculty/download-results";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -873,8 +873,8 @@ export function CategoryModuleWorkspace({
   const handleArchiveRestore = async (rec: RecordData) => {
     if (archiveLockRef.current) return;
     const confirmText = showArchived
-      ? "Restore this archived record into active datasets?"
-      : "Archive this record? It will be excluded from active metrics and exports but retained in audit history.";
+      ? "Restore this row? It will be counted again and shown in the list."
+      : `Remove this row from ${activeCategory.name}?\n\nIt will no longer be shown, counted or exported. If you remove the wrong row, tick "Show archived" and press Restore.`;
     if (!window.confirm(confirmText)) return;
 
     archiveLockRef.current = true;
@@ -892,6 +892,7 @@ export function CategoryModuleWorkspace({
           id: rec.id,
           revision: rec.revision,
           deleted: !showArchived,
+          restore: showArchived,
         }),
       });
       const json = await res.json();
@@ -905,7 +906,7 @@ export function CategoryModuleWorkspace({
       setDetailRecord(null);
       setActionBanner({
         tone: "success",
-        text: showArchived ? "Record restored." : "Record archived and audited.",
+        text: showArchived ? "Row restored." : "Row removed. To bring it back, tick “Show archived” and press Restore.",
       });
       await Promise.all([loadCategoryData(), refreshWorkspace({ silent: true })]);
     } finally {
@@ -1053,6 +1054,39 @@ export function CategoryModuleWorkspace({
       setActionBanner({
         tone: "error",
         text: err instanceof Error ? err.message : "Export failed.",
+      });
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const canExportData = role === "super_admin" || role === "coordinator";
+  const handleExportData = async () => {
+    setActionBanner(null);
+    setExportBusy(true);
+    try {
+      const body = new FormData();
+      body.set("operation", "export-data");
+      body.set("module", effectiveModuleCode);
+      if (activeCycleId) body.set("cycle", activeCycleId);
+      if (activeDepartmentId) body.set("department", activeDepartmentId);
+      const res = await fetch("/api/portal/workbook", { method: "POST", body });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || "The data could not be downloaded.");
+      }
+      const name = await saveDownload(res, `${effectiveModuleCode}_Official_Data.xlsx`);
+      const waiting = Number(res.headers.get("X-Rows-Waiting") || 0);
+      setActionBanner({
+        tone: "success",
+        text: `Downloaded ${res.headers.get("X-Rows-Exported") || ""} row(s) of entered data (${name}).${
+          waiting > 0 ? ` ${waiting} row(s) still waiting for approval or returned for correction are not included.` : ""
+        }`,
+      });
+    } catch (err) {
+      setActionBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "The data could not be downloaded.",
       });
     } finally {
       setExportBusy(false);
@@ -1382,6 +1416,19 @@ export function CategoryModuleWorkspace({
                 : "Export Original Template"}
             </span>
           </button>
+
+          {canExportData && (
+            <button
+              type="button"
+              disabled={exportBusy}
+              onClick={() => void handleExportData()}
+              className="nirf-btn nirf-btn-secondary text-xs"
+              title="Excel file with the data entered in this module"
+            >
+              <PortalIcon name="dl" />
+              <span>{exportBusy ? "Generating..." : "Export Official Data"}</span>
+            </button>
+          )}
 
           {canUpdateModuleTemplate && moduleMeta && (
             <button
@@ -2432,6 +2479,18 @@ export function CategoryModuleWorkspace({
                                 <PortalIcon name="eye" />
                                 <span>Details</span>
                               </button>
+                              {userCanWriteCategory && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleArchiveRestore(rec)}
+                                  className={`nirf-btn nirf-btn-ghost min-h-[36px] px-2.5 text-xs ${
+                                    showArchived ? "text-accent-text" : "text-semantic-error"
+                                  }`}
+                                  title={showArchived ? "Bring this row back" : "Remove this wrongly entered row"}
+                                >
+                                  <span>{showArchived ? "Restore" : "Remove"}</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2491,6 +2550,17 @@ export function CategoryModuleWorkspace({
                             <PortalIcon name="eye" />
                             <span>Details</span>
                           </button>
+                          {userCanWriteCategory && (
+                            <button
+                              type="button"
+                              onClick={() => void handleArchiveRestore(rec)}
+                              className={`min-h-[30px] px-1 font-bold ${
+                                showArchived ? "text-accent-text" : "text-semantic-error"
+                              }`}
+                            >
+                              {showArchived ? "Restore" : "Remove"}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2726,7 +2796,7 @@ export function CategoryModuleWorkspace({
                     onClick={() => void handleArchiveRestore(detailRecord)}
                     className="nirf-btn nirf-btn-secondary text-xs"
                   >
-                    <span>{showArchived ? "Restore Record" : "Archive Record"}</span>
+                    <span>{showArchived ? "Restore Row" : "Remove Row"}</span>
                   </button>
                   <button
                     type="button"

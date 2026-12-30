@@ -24,7 +24,7 @@ import {
   stripServerOnlyFormulaSpecs,
 } from "@/features/portal/custom-modules-server";
 import { fillSheetsForBrowser, isCalculationSheet } from "@/features/portal/calculation-sheets";
-import { reportForFaculty } from "@/features/portal/faculty-results";
+import { reportForVisibleSheets } from "@/features/portal/visible-results";
 import { loadModuleTemplate } from "@/features/portal/module-template-server";
 import { facultyHoldingSheets, sheetTakenMessage } from "@/features/portal/sheet-assignments-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
@@ -799,9 +799,10 @@ export async function GET(request: Request) {
             )
           : scopedSnapshot;
 
-      // Faculty see results worked out from the department's whole module, not only from their own sheets.
-      const evalCategories =
-        membership.role === "faculty"
+      // Faculty and Coordinators see results worked out from the department's whole module, not only
+      // from the sheets assigned to them.
+      const assignedStaff = membership.role === "faculty" || membership.role === "coordinator";
+      const evalCategories = assignedStaff
           ? filterSnapshotForMembership(customSnapshot, {
               role: "department_admin",
               department_id: membership.department_id,
@@ -918,15 +919,11 @@ export async function GET(request: Request) {
         }
       }
 
-      const ownSheetIds = new Set(
-        adminDeptScoped.categories.filter((c) => !isCalculationSheet(c)).map((c) => c.id)
-      );
+      const visibleIds = new Set(adminDeptScoped.categories.map((c) => c.id));
       const reports = targetModules.map((mod) => {
         const moduleCats = evalCategories.filter((c) => c.module === mod.code);
         const report = SafeExcelEvaluator.evaluateModule(mod.code, moduleCats, recordsByCat);
-        return membership.role === "faculty"
-          ? reportForFaculty(report, moduleCats, ownSheetIds)
-          : report;
+        return assignedStaff ? reportForVisibleSheets(report, visibleIds) : report;
       });
 
       if (wantsWorkbook) {
@@ -1265,8 +1262,12 @@ export async function POST(request: Request) {
       if (!(await isCategoryAllocatedToMembership(client, category, membership))) {
         return fail("This Excel module is not allocated to your department.", 403);
       }
+      // Removing or restoring a row does not change what is typed in it, so a wrongly entered row
+      // (the usual reason to remove one) must not be refused by the checks for new data.
+      const keepValues =
+        Boolean(category.isCustom) && Boolean(body.id) && (body.deleted === true || body.restore === true);
       const values = recordSchema(category, { strictNumbers: true }).safeParse(body.values);
-      if (!values.success) return fail(values.error.issues[0].message);
+      if (!values.success && !keepValues) return fail(values.error.issues[0].message);
       if (!uuid.safeParse(body.cycle).success)
         return fail("Choose an assessment cycle.");
       if (body.id && !uuid.safeParse(body.id).success)
@@ -1340,7 +1341,8 @@ export async function POST(request: Request) {
           category,
           cycleId: body.cycle,
           departmentId: effectiveSaveDeptId,
-          values: values.data,
+          values: values.data || {},
+          keepValues,
           id: body.id || null,
           revision: body.revision || null,
           deleted: body.deleted === true,
@@ -1358,6 +1360,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ data: saved.data, approvalStage: initialStage });
       }
 
+      if (!values.success) return fail(values.error.issues[0].message);
       if (membership.role === "dean") {
         // Built-in sheets are saved by a database function that still treats Dean as read-only.
         return fail("Dean can edit records of uploaded Excel modules only.", 403);
