@@ -355,21 +355,30 @@ async function fetchMembersRows(client: SupabaseClient, membership: Membership) 
   }
   const adminClient = getAdminSupabaseClient();
   if (adminClient) {
-    let query = adminClient
-      .from("nirf_memberships")
-      .select("user_id,full_name,role,department_id,is_active")
-      .neq("role", "developer")
-      .order("full_name");
-    if (membership.role === "department_admin") {
-      if (!membership.department_id) return { data: [], error: false };
-      query = query.eq("department_id", membership.department_id);
-    } else if (membership.role === "coordinator") {
-      if (!membership.department_id) return { data: [], error: false };
-      query = query
-        .eq("department_id", membership.department_id)
-        .eq("role", "faculty");
+    const run = (columns: string) => {
+      let query = adminClient
+        .from("nirf_memberships")
+        .select(columns)
+        .neq("role", "developer")
+        .order("full_name");
+      if (membership.role === "department_admin") {
+        query = query.eq("department_id", membership.department_id || "");
+      } else if (membership.role === "coordinator") {
+        query = query
+          .eq("department_id", membership.department_id || "")
+          .eq("role", "faculty");
+      }
+      return query as unknown as PromiseLike<{
+        data: Array<{ user_id: string; full_name: string; role: string; department_id: string | null; is_active: boolean; created_by?: string | null }> | null;
+        error: { message: string } | null;
+      }>;
+    };
+    if ((membership.role === "department_admin" || membership.role === "coordinator") && !membership.department_id) {
+      return { data: [], error: false };
     }
-    const result = await query;
+    // created_by exists only after migration 20261230000014; fall back to the old columns before that.
+    let result = await run("user_id,full_name,role,department_id,is_active,created_by");
+    if (result.error) result = await run("user_id,full_name,role,department_id,is_active");
     return result.error
       ? { data: [], error: true }
       : {

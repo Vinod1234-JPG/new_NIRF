@@ -612,7 +612,7 @@ export function deriveExcelModuleMeta(
 
 export const modules: PortalModule[] = source.modules;
 export const categories: Category[] = source.categories;
-export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean};
+export type Membership = {user_id:string;full_name:string;role:Role;department_id:string|null;is_active:boolean;/** Who created this account (migration 20261230000014); null when not recorded. */created_by?:string|null};
 export type RecordData = {id:string;category_id:string;cycle_id:string;department_id:string|null;values:Record<string,string|number>;revision:number;updated_at:string;source_row:number|null;approval_stage?:ApprovalStage;submitted_role?:string|null;rejection_reason?:string|null;approval_updated_at?:string|null};
 const DATE_IN_TEXT_RE =
   /\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\b\d{1,2}[\s,-]+[A-Za-z]{3,9}[\s,-]+\d{2,4}\b|\b[A-Za-z]{3,9}[\s,-]+\d{1,2}[\s,.-]+\d{2,4}\b/g;

@@ -417,6 +417,7 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
             <thead>
               <tr>
                 <th>Faculty Member</th>
+                <th>Created By</th>
                 <th>Unlocked Excel Sheets</th>
                 <th>Update Status</th>
                 <th>Account</th>
@@ -436,6 +437,25 @@ export function FacultyManagementPanel({ actorRole }: FacultyManagementPanelProp
                 return (
                   <tr key={f.user_id}>
                     <td className="font-bold text-text-primary">{f.full_name}</td>
+                    <td className="text-xs text-text-secondary whitespace-nowrap">
+                      {!f.created_by
+                        ? "Not recorded"
+                        : f.created_by === member?.user_id
+                        ? "You"
+                        : (() => {
+                            const creator = members.find((m) => m.user_id === f.created_by);
+                            if (!creator) return "Not recorded";
+                            const roleLabel =
+                              creator.role === "coordinator"
+                                ? "Coordinator"
+                                : creator.role === "department_admin"
+                                ? "HOD"
+                                : creator.role === "dean"
+                                ? "Dean"
+                                : "Super Admin";
+                            return `${creator.full_name} (${roleLabel})`;
+                          })()}
+                    </td>
                     <td>
                       <div className="flex flex-wrap gap-1">
                         {userAssignments.length === 0 ? (

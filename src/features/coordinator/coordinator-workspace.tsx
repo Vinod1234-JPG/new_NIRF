@@ -7,6 +7,7 @@ import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
+import { HodCoordinatorsPanel } from "@/components/staff/hod-coordinators-panel";
 import { ApprovalQueuePanel } from "@/components/pipeline/approval-queue-panel";
 import { usePortalQueries } from "@/features/queries/use-portal-queries";
 import { buildQueryRedirectHref } from "@/features/queries/types";
@@ -297,8 +298,9 @@ export function CoordinatorWorkspace() {
         />
       )}
 
-      {/* Department Faculty Provisioning & Sheet Unlocking */}
-      {isAuthorizedCoord && (
+      {/* HOD sees the department's Coordinators here; a Coordinator manages their own Faculty here. */}
+      {isAuthorizedCoord && isHodPreview && <HodCoordinatorsPanel />}
+      {isAuthorizedCoord && !isHodPreview && (
         <FacultyManagementPanel actorRole="coordinator" />
       )}
 

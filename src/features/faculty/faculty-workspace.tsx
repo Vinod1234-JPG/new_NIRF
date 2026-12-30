@@ -7,6 +7,7 @@ import { PortalIcon } from "@/components/landing/portal-theme";
 import { DashboardManualButton } from "@/components/ui/dashboard-manual-button";
 import { QueriesTrackerPanel } from "@/components/queries/queries-tracker-panel";
 import { ApprovalQueuePanel } from "@/components/pipeline/approval-queue-panel";
+import { FacultyManagementPanel } from "@/components/staff/faculty-management-panel";
 import { usePortalQueries } from "@/features/queries/use-portal-queries";
 import { buildQueryRedirectHref } from "@/features/queries/types";
 import {
@@ -220,6 +221,11 @@ export function FacultyWorkspace() {
       </div>
 
       {/* Upload Approval Pipeline Status & Returned Rows */}
+      {/* HOD opening Faculty Space sees every Faculty member in the department. */}
+      {isAuthorizedFaculty && member?.role === "department_admin" && (
+        <FacultyManagementPanel actorRole="department_admin" />
+      )}
+
       {isAuthorizedFaculty && <ApprovalQueuePanel reviewerRole="faculty" />}
 
       {/* Reviewer Queries Inbox */}

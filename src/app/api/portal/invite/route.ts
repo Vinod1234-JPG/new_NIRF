@@ -462,13 +462,20 @@ export async function POST(request: Request) {
       }
     }
 
-    const insertRes = await admin.from("nirf_memberships").insert({
+    const membershipRow = {
       user_id: targetUserId,
       full_name: check.user.fullName,
       role: check.user.role,
       department_id: check.user.departmentId || null,
       is_active: true,
-    });
+    };
+    // Record who created the account (column added by migration 20261230000014).
+    let insertRes = await admin
+      .from("nirf_memberships")
+      .insert({ ...membershipRow, created_by: membership.user_id });
+    if (insertRes.error && /created_by/i.test(insertRes.error.message || "")) {
+      insertRes = await admin.from("nirf_memberships").insert(membershipRow);
+    }
 
     if (insertRes.error) {
       return NextResponse.json(
@@ -486,7 +493,7 @@ export async function POST(request: Request) {
       actor_role: membership.actualRole,
       department_id: check.user.departmentId || null,
       action: directPasswordSet ? "member.provisioned" : "member.invited",
-      after_values: { role: check.user.role, email: targetEmail },
+      after_values: { role: check.user.role, email: targetEmail, user_id: targetUserId },
     });
 
     // When a Coordinator creates a Faculty account, unlock only the sheets the Coordinator picked
