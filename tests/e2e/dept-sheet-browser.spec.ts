@@ -12,6 +12,10 @@ for (const role of ["dean", "super_admin"] as E2ERole[]) {
     await page.locator('form button[type="submit"]').last().click();
     await expect(page).toHaveURL(new RegExp(`${HOME_PATH[role]}(\\?.*)?$`));
 
+    // The Excel list moved to the Excel & Database Manager page (Reporting & Audit menu).
+    await page.getByRole("link", { name: /Excel & Database Manager/ }).first().click();
+    await expect(page).toHaveURL(/\/excel-manager/);
+
     // Department buttons were removed (owner request); the department comes from the top-bar selector.
     await expect(page.getByRole("group", { name: "Select department" })).toHaveCount(0);
     const deptSelect = page.locator("header select").filter({ has: page.locator("option", { hasText: /^CSE/ }) }).first();

@@ -121,17 +121,19 @@ export function ApprovalQueuePanel({ reviewerRole }: ApprovalQueuePanelProps) {
     sessionStatus,
     member,
     activeCycleId,
-    activeDepartmentId,
     pipelineSettings,
     refreshWorkspace,
   } = usePlatform();
   const queryClient = useQueryClient();
 
   const isAuthorized = sessionStatus === "authenticated" && Boolean(member);
+  // The queue is the person's inbox: it always lists everything waiting for them, so it matches
+  // the "items waiting for your approval" banner and menu badge. The department picked in the top
+  // bar does not hide items (Dean / Super Admin see every department; each group names its dept).
   const effectiveDept =
     member?.role === "department_admin" || member?.role === "coordinator" || member?.role === "faculty"
       ? member.department_id || ""
-      : activeDepartmentId || "";
+      : "";
 
   const pipelineQuery = useQuery({
     queryKey: [
