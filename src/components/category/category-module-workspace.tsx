@@ -1201,7 +1201,7 @@ export function CategoryModuleWorkspace({
     const spec = activeCategory?.formulaSpecs?.find(
       (sp) => sp.fieldKey === field.key
     );
-    if (raw !== undefined && raw !== null && raw !== "") {
+    if (raw !== undefined && raw !== null && raw !== "" && !spec?.correction) {
       if (
         typeof raw === "number" &&
         (field.isPercent || spec?.isPercent || (Boolean(field.computed || spec) && /%|percentage/i.test(field.label)))
@@ -1216,11 +1216,7 @@ export function CategoryModuleWorkspace({
       return formatDateValue(raw);
     }
     if (field.computed && spec) {
-      const val = SafeExcelEvaluator.evaluateRowFormula(
-        spec.expression,
-        rec.values,
-        spec.rowIndex
-      );
+      const val = SafeExcelEvaluator.rowColumnValue(spec, rec.values, field.key);
       if (val !== null && val !== undefined && val !== "") {
         return formatFormulaDisplayValue(val, {
           isPercent: field.isPercent || spec.isPercent,

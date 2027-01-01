@@ -80,7 +80,14 @@ export function CalculatedResultsTable({
         <tbody>
           {results.map((r) => (
             <tr key={r.cell}>
-              <td className="font-semibold text-text-primary">{r.label}</td>
+              <td className="font-semibold text-text-primary">
+                {r.label}
+                {r.note && (
+                  <span className="block max-w-[640px] whitespace-normal text-[11px] font-normal text-text-muted">
+                    {r.status === "PENDING_INPUTS" ? r.note : `Template formula corrected. ${r.note}`}
+                  </span>
+                )}
+              </td>
               {showFormulas && <td className="font-mono text-text-muted">{r.cell}</td>}
               {showFormulas && (
                 <td className="font-mono text-[11px] text-text-muted max-w-[280px] truncate" title={`=${r.expression}`}>

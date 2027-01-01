@@ -14,7 +14,7 @@ export const roleDescriptions: Record<Role,string> = {
   coordinator:'Bring your assigned categories to life with accurate, current data.',
   faculty:'Enter, edit, and upload department Excel data into sheets unlocked by your Coordinator or HOD.',
 };
-export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean;isPercent?:boolean};
+export type Field = {key:string;label:string;type:string;options:string[];computed:boolean;department:boolean;isPercent?:boolean;/** The template has a misplaced formula in this column (see template-corrections.ts). */overFormula?:boolean};
 export type FormulaSpec = {
   cell: string;
   sheet: string;
@@ -23,6 +23,8 @@ export type FormulaSpec = {
   fieldKey?: string;
   rowIndex?: number;
   isPercent?: boolean;
+  /** Set when the portal calculates with a corrected formula instead of the template's own. */
+  correction?: { template: string; reason: string };
 };
 export type Category = {
   id:string;
@@ -634,7 +636,9 @@ export function hasAdminPowers(role?:Role|null) {return role==='super_admin'||ro
 export function recordSchema(category:Category, opts:{strictNumbers?:boolean}={}) {
   const fields:Record<string,z.ZodTypeAny>={};
   const isCustom = Boolean(category.isCustom);
-  for(const f of category.fields.filter(f=>!f.computed)) {
+  for(const f of category.fields.filter(f=>!f.computed||f.overFormula)) {
+    // Typed before the column was corrected: kept as it is.
+    if (f.computed) { fields[f.key]=z.union([z.number().finite(),z.string().max(4000)]).optional(); continue; }
     if (isCustom) {
       fields[f.key] = f.type==='number'
         ? z.union([

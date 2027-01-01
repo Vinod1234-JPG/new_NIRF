@@ -18,6 +18,9 @@
 - Every row has a Remove button next to Details. The row is archived, not erased, and can be restored. Rows with wrongly typed values, which could not be archived before, can be removed too.
 - "Export Official Data" downloads the entered rows with the calculated values as an Excel file: approved rows for the Super Admin, the assigned sheets for a Coordinator.
 - A Coordinator's calculation sheets count every sheet of the department, also those assigned to somebody else.
+- Known mistakes in the official template formulas are put right in the portal's calculation (`src/formula-engine/template-corrections.ts`): GO Nphd, RP funding and consultancy per faculty, the TLR FSR score, and the OI WD score, total and weighted value. The results page says where. Downloaded Excel files have the corrected formulas too (`src/lib/excel/template-formulas.ts`), their totals read every row, and the median salary works in Excel. The uploaded workbooks and official templates are only read, never changed.
+- FRQ Faculty Base: the student and available-faculty columns can be filled again; the template had their formulas one column too far to the left.
+- A median salary with no counted row says so instead of showing 0.
 - One sheet can be assigned to only one Faculty member per department, checked on the server for Unlock Sheets and for new accounts. Earlier double assignments are kept and pointed out to the Coordinator and HOD.
 - Saving Unlock Sheets no longer removes sheets that the person saving cannot manage.
 - The official f(BC) and f(BO) values filled in under the FRU table are imported, so the FRU score calculates.

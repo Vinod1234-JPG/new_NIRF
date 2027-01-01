@@ -736,7 +736,7 @@ export function DeveloperConsole() {
                   =IFERROR(C16/3/&apos;FRQ Faculty Base&apos;!E5,0)
                 </p>
                 <p className="text-text-muted">
-                  Quarantined as PENDING_CORRECTION; downstream dependents blocked.
+                  The portal calculates with C15 and C17 instead. The workbook is unchanged.
                 </p>
               </div>
               <div className="p-4 rounded-[var(--r-sm)] border border-semantic-error-border bg-semantic-error-bg space-y-1">
@@ -746,7 +746,7 @@ export function DeveloperConsole() {
                 </p>
                 <p className="font-mono text-text-primary">=C17/3</p>
                 <p className="text-text-muted">
-                  Quarantined self-reference in PhD graduation 3-year metric.
+                  The portal calculates =C16/3 instead. The workbook is unchanged.
                 </p>
               </div>
               <div className="p-4 rounded-[var(--r-sm)] border border-semantic-warning-border bg-semantic-warning-bg space-y-1">

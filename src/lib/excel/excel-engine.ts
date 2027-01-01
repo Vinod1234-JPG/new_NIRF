@@ -5,6 +5,7 @@ import * as officecrypto from "officecrypto-tool";
 import crypto from "crypto";
 import { sheetsReadByFormula } from "@/features/portal/calculation-sheets";
 import { blankWorksheet } from "@/lib/excel/blank-template";
+import { correctWorkbookFormulas, extendShortRanges, writeMediansForExcel } from "@/lib/excel/template-formulas";
 import { type EvaluatedFormulaResult, isOfficialScoreRow, SafeExcelEvaluator } from "@/formula-engine/excel-evaluator";
 import {
   categories,
@@ -1020,6 +1021,8 @@ function validateWorksheetRows(
         if (field.computed) continue;
         const colIdx = columnLettersToIndex(field.key);
         const cellVal = row.getCell(colIdx);
+        // A misplaced template formula is not something a person typed.
+        if (field.overFormula && cellVal.type === ExcelJS.ValueType.Formula) continue;
         const isSerial = isSerialColumnLabel(field.label);
 
         if (field.type === "date") {
@@ -1679,6 +1682,7 @@ export class ExcelEngine {
       "Template workbook exceeds maximum 10 MiB limit."
     );
 
+    correctWorkbookFormulas(workbook);
     const pool = customCategories && customCategories.length > 0 ? customCategories : categories;
     const modCategories = pool.filter((c) => c.module === moduleCode);
 
@@ -1820,6 +1824,19 @@ export class ExcelEngine {
         }
         const targetRow = ws.getRow(rowIdx++);
         for (const field of cat.fields) {
+          if (field.overFormula) {
+            // The template's formula in this column is misplaced: the row gets the right one, or its value.
+            const spec = cat.formulaSpecs?.find((s) => s.fieldKey === field.key);
+            const value = SafeExcelEvaluator.rowColumnValue(spec, recValues, field.key);
+            const live =
+              spec &&
+              !options?.calculatedValues &&
+              value === SafeExcelEvaluator.evaluateRowFormula(spec.expression, recValues, spec.rowIndex);
+            targetRow.getCell(columnLettersToIndex(field.key)).value = live
+              ? { formula: spec.expression.replace(/([A-Z])5\b/g, `$1${targetRow.number}`) }
+              : value;
+            continue;
+          }
           if (options?.calculatedValues) {
             const spec = cat.formulaSpecs?.find((s) => s.fieldKey === field.key);
             if (spec || field.computed) {
@@ -1877,7 +1894,9 @@ export class ExcelEngine {
       workbook.definedNames.model = []; // plain values need none, and some name a removed sheet
     }
 
+    extendShortRanges(workbook, modCategories);
     recalculateWorkbookFormulas(workbook);
+    writeMediansForExcel(workbook);
 
     if (options?.restrictToProvidedCategories && modCategories.length > 0) {
       const allowedNames = new Set<string>();
@@ -1917,6 +1936,8 @@ export class ExcelEngine {
       templateBuffer instanceof ArrayBuffer ? Buffer.from(templateBuffer) : Buffer.from(templateBuffer),
       "Template workbook exceeds maximum 10 MiB limit."
     );
+    correctWorkbookFormulas(workbook);
+    extendShortRanges(workbook, templateCategories);
     const officialWorkbooks: ExcelJS.Workbook[] = [];
     for (const buffer of officialTemplates) {
       officialWorkbooks.push(await loadValidatedWorkbook(buffer, "Official template is too large."));
@@ -1948,6 +1969,7 @@ export class ExcelEngine {
     for (const ws of workbook.worksheets.filter((w) => !wanted.includes(w))) workbook.removeWorksheet(ws.id);
     for (const name of linked) workbook.addWorksheet(name, { state: "hidden" });
     recalculateWorkbookFormulas(workbook);
+    writeMediansForExcel(workbook);
     workbook.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }

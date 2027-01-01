@@ -157,6 +157,20 @@ const REAL_VALUES: Record<string, string[]> = {
   "Quality QP": ["B5", "B6", "B7"],
 };
 
+/** Formulas that are corrected in a downloaded copy (template-corrections.test.ts checks their results). */
+const CORRECTED_FORMULAS: Record<string, string[]> = {
+  "FSR Denominator_Locked": ["B5", "B6"],
+  "TLR Dashboard": ["C5", "C6", "C7", "C30"],
+  "FRQ Faculty Base": ["B5", "D5", "B6", "D6", "E7"],
+  "Quality QP": ["B10"],
+  "RP Summary": ["C16", "C18"],
+  "GO Summary": ["C5", "C6", "C8", "C13", "C15", "C17"],
+  "WD Student Gender": ["J8"],
+  "WD Faculty Leadership": ["K8"],
+  "ESCS Fee Reimbursement": ["M5", "M6"],
+  "OI Summary": ["B13", "C19", "C20"],
+};
+
 describe("Blank template: official workbooks", () => {
   it.each(fs.readdirSync(OFFICIAL_DIR).filter((f) => f.endsWith(".xlsx")))("%s", async (file) => {
     const original = fs.readFileSync(path.join(OFFICIAL_DIR, file));
@@ -186,7 +200,7 @@ describe("Blank template: official workbooks", () => {
           : JSON.stringify(got.value) === JSON.stringify(cell.value);
         if (!same) lost.push(cell.address);
       }));
-      expect(lost, cat.name).toEqual(REAL_VALUES[cat.name] || []);
+      expect(lost.sort(), cat.name).toEqual([...(REAL_VALUES[cat.name] || []), ...(CORRECTED_FORMULAS[cat.name] || [])].sort());
     }
   }, 30000);
 });

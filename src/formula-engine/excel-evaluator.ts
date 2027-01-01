@@ -1,5 +1,6 @@
 import type { Category, FormulaSpec } from "@/features/portal/model";
 import { CalculationEngine } from "./calculation-engine";
+import { arrayAsMedianIfs, correctTemplateFormulas } from "./template-corrections";
 
 export type FormulaEvalStatus =
   | "CALCULATED"
@@ -16,6 +17,8 @@ export interface EvaluatedFormulaResult {
   formattedValue: string;
   status: FormulaEvalStatus;
   error?: string;
+  /** Why the portal's formula differs from the template's, or what is missing. */
+  note?: string;
 }
 
 export interface SheetNumericRollup {
@@ -151,7 +154,7 @@ function isExcelTruthy(val: CellValue): boolean {
  * Tokenizes an Excel formula expression cleanly without using eval() or new Function().
  */
 function tokenizeFormula(expr: string): Token[] {
-  const src = expr.trim().replace(/^=/, "");
+  const src = arrayAsMedianIfs(expr.trim().replace(/^=/, ""));
   const tokens: Token[] = [];
   let i = 0;
 
@@ -365,14 +368,27 @@ export class SafeExcelEvaluator {
   }
 
   /**
+   * The value of a calculated column in one saved row. A saved value comes first, except in a column
+   * whose formula was corrected: there it counts only while the new formula has nothing to work with.
+   */
+  static rowColumnValue(spec: FormulaSpec | undefined, rowValues: Record<string, string | number>, key: string): CellValue {
+    const saved = rowValues[key];
+    const hasSaved = saved !== undefined && saved !== null && saved !== "";
+    if (!spec || (hasSaved && !spec.correction)) return hasSaved ? saved : null;
+    const value = SafeExcelEvaluator.evaluateRowFormula(spec.expression, rowValues, spec.rowIndex);
+    return hasSaved && !toNumeric(value) ? saved : value;
+  }
+
+  /**
    * Evaluates all stored workbook formulas and computes live column rollups
    * from scoped database records without using eval().
    */
   static evaluateModule(
     moduleCode: string,
-    moduleCategories: Category[],
+    uploadedCategories: Category[],
     recordsByCategoryId: Record<string, Array<Record<string, string | number>>>
   ): ModuleEvaluationReport {
+    const moduleCategories = correctTemplateFormulas(uploadedCategories);
     const catBySheet = new Map<string, Category>();
     for (const cat of moduleCategories) {
       const lower = cat.name.trim().toLowerCase();
@@ -422,11 +438,8 @@ export class SafeExcelEvaluator {
     ): CellValue => {
       if (!rowObj) return null;
       const direct = rowObj[col];
-      if (direct !== undefined && direct !== "") return direct;
       const compSpec = rowComputedByCat.get(cat.id)?.get(col);
-      if (compSpec) {
-        return SafeExcelEvaluator.evaluateRowFormula(compSpec.expression, rowObj, compSpec.rowIndex);
-      }
+      if (compSpec) return SafeExcelEvaluator.rowColumnValue(compSpec, rowObj, col);
       return direct !== undefined ? direct : null;
     };
 
@@ -475,6 +488,16 @@ export class SafeExcelEvaluator {
           value: rawVal,
           status: rawVal !== null && rawVal !== "" ? "CALCULATED" : "PENDING_INPUTS",
         };
+      }
+
+      // One saved row at this place: its own value, also when it was typed before the column was corrected.
+      if (spec.fieldKey && spec.correction) {
+        const cat = catBySheet.get(defaultSheet.trim().toLowerCase());
+        const rows = (cat && layouts.get(cat.id)?.byRow.get(Number(cleanAddr.replace(/\D/g, "")))) || [];
+        if (rows.length === 1) {
+          const value = SafeExcelEvaluator.rowColumnValue(spec, rows[0], spec.fieldKey);
+          return { value, status: value !== null && value !== "" ? "CALCULATED" : "PENDING_INPUTS" };
+        }
       }
 
       const nextVisiting = new Set(visiting);
@@ -567,7 +590,9 @@ export class SafeExcelEvaluator {
         if (spec.fieldKey) {
           const rows = recordsByCategoryId[cat.id] || [];
           const rawVals = rows.map((r) =>
-            SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex)
+            spec.correction
+              ? SafeExcelEvaluator.rowColumnValue(spec, r, spec.fieldKey!)
+              : SafeExcelEvaluator.evaluateRowFormula(spec.expression, r, spec.rowIndex)
           );
           const computedNums = rawVals
             .map((v) => toNumeric(v))
@@ -628,7 +653,13 @@ export class SafeExcelEvaluator {
           continue;
         }
 
-        const evalRes = resolveFormulaCell(cat.name, spec.cell, new Set());
+        const evalRes = { ...resolveFormulaCell(cat.name, spec.cell, new Set()) };
+        // A median of 0 means that no row was counted. Show that instead of a salary of 0.
+        const nothingCounted = evalRes.value === 0 && /MEDIANIFS\s*\(/i.test(arrayAsMedianIfs(spec.expression));
+        if (nothingCounted) {
+          evalRes.value = null;
+          evalRes.status = "PENDING_INPUTS";
+        }
         formulaResults.push({
           categoryId: cat.id,
           sheet: cat.name,
@@ -646,6 +677,10 @@ export class SafeExcelEvaluator {
                 }),
           status: evalRes.status,
           error: evalRes.error,
+          ...(spec.correction ? { note: spec.correction.reason } : {}),
+          ...(nothingCounted
+            ? { note: "No row is counted yet: the amount is blank or not a number, or the row is not marked Yes." }
+            : {}),
         });
       }
     }
@@ -929,7 +964,7 @@ function evaluateTokens(tokens: Token[], ctx: EvalContext): CellValue {
       return range.filter((v) => matchesCriteria(v, criteria)).length;
     }
 
-    if (fn === "SUMIF") {
+    if (fn === "SUMIF" || fn === "AVERAGEIF") {
       const range = evalRangeArg();
       if (peek()?.type === "comma") consume();
       const criteria = parseExpr();
@@ -940,17 +975,18 @@ function evaluateTokens(tokens: Token[], ctx: EvalContext): CellValue {
       }
       if (peek()?.type === "rparen") consume();
       let sum = 0;
-      let anyMatch = false;
+      let added = 0;
       for (let i = 0; i < range.length; i++) {
         if (matchesCriteria(range[i], criteria)) {
           const n = toNumeric(sumRange[i]);
           if (n !== null) {
             sum += n;
-            anyMatch = true;
+            added++;
           }
         }
       }
-      return anyMatch ? sum : null;
+      if (added === 0) return null;
+      return fn === "SUMIF" ? sum : sum / added;
     }
 
     if (fn === "SUMIFS" || fn === "MEDIANIFS") {

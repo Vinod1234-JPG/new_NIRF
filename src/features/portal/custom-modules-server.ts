@@ -1,4 +1,5 @@
 import { facultySheetIds, fillSheetsForBrowser, isCalculationSheet } from "@/features/portal/calculation-sheets";
+import { correctTemplateColumns } from "@/formula-engine/template-corrections";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -96,7 +97,7 @@ export function getAdminSupabaseClient(): SupabaseClient | null {
 }
 
 function sanitizeSnapshotCategories(rawCats: Category[]): Category[] {
-  return rawCats.map((cat) => {
+  return correctTemplateColumns(rawCats).map((cat) => {
     if (!Array.isArray(cat.fields)) return cat;
     const hasNonOwningDiscipline = cat.fields.some(
       (f) => f.department && /\bdiscipline\b/i.test(f.label)
@@ -393,7 +394,7 @@ export async function saveCustomModulesSnapshot(
     cachedCustomModulesSnapshot = {
       configId: Number(inserted.id),
       checkedAt: Date.now(),
-      snapshot: { modules: orderedModules, categories: orderedCategories },
+      snapshot: { modules: orderedModules, categories: sanitizeSnapshotCategories(orderedCategories) },
     };
     await adminClient
       .from("nirf_config")
@@ -927,7 +928,7 @@ export async function hydrateMissingFormulaSpecs(
   await saveCustomModulesSnapshot(adminClient, userId, snapshot.modules, nextCategories).catch(
     () => undefined
   );
-  return { modules: snapshot.modules, categories: nextCategories };
+  return { modules: snapshot.modules, categories: sanitizeSnapshotCategories(nextCategories) };
 }
 
 /**
