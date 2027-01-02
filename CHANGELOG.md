@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02 — Fonts are part of the project
+
+- The four fonts are in `src/assets/fonts` instead of being fetched from Google Fonts during every build, which fails when Google cannot be reached. The pages use the same font files as before.
+
 ## 2027-01-01 — Boxes for official NIRF scores
 
 - The TLR, RP, GO and OI summary pages have an "Official NIRF Scores" section for the values that only NIRF or the central office gives (`src/features/portal/official-scores.ts`). The OI scores could not be entered in the portal before, so the OI total always stayed empty.

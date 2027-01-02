@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "@/components/landing/fonts-latin-ext.css";
 import { PlatformProvider } from "@/context/platform-context";
 import { PlatformShell } from "@/components/layout/platform-shell";
 import {
