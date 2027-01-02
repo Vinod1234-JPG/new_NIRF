@@ -598,6 +598,8 @@ export async function savePortalRecordServer(params: {
   approvalStage?: ApprovalStage;
   /** When set, fixing a returned record restarts the full chain for its original submitter. */
   pipelineSettings?: PipelineSettings;
+  /** Excel row the values belong to, for a box with a fixed place on a summary sheet. */
+  sourceRow?: number;
 }): Promise<{ data?: Record<string, unknown>; error?: string }> {
   const {
     adminClient,
@@ -613,7 +615,9 @@ export async function savePortalRecordServer(params: {
     keepValues,
     approvalStage = "approved",
     pipelineSettings,
+    sourceRow,
   } = params;
+  const place = sourceRow ? { source_row: sourceRow } : {};
 
   if (["guidance", "analytics"].includes(category.view)) {
     return { error: "Category is read-only" };
@@ -702,6 +706,7 @@ export async function savePortalRecordServer(params: {
         cycle_id: cycleId,
         department_id: departmentId,
         values,
+        ...place,
         created_by: userId,
         updated_by: userId,
         approval_stage: approvalStage,
@@ -721,6 +726,7 @@ export async function savePortalRecordServer(params: {
           cycle_id: cycleId,
           department_id: departmentId,
           values,
+          ...place,
           created_by: userId,
           updated_by: userId,
         })
@@ -758,6 +764,7 @@ export async function savePortalRecordServer(params: {
     const nowIso = new Date().toISOString();
     const nextPatch: Record<string, unknown> = {
       values,
+      ...place,
       revision: Number(existing.revision || 0) + 1,
       updated_by: userId,
       updated_at: nowIso,
@@ -790,6 +797,7 @@ export async function savePortalRecordServer(params: {
         .from("nirf_records")
         .update({
           values,
+          ...place,
           revision: Number(existing.revision || 0) + 1,
           updated_by: userId,
           updated_at: nowIso,

@@ -25,6 +25,7 @@ import {
 } from "@/features/portal/custom-modules-server";
 import { fillSheetsForBrowser, isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { reportForVisibleSheets } from "@/features/portal/visible-results";
+import { loadOfficialInputs, saveOfficialScore } from "@/features/portal/official-scores-server";
 import { loadModuleTemplate } from "@/features/portal/module-template-server";
 import { facultyHoldingSheets, sheetTakenMessage } from "@/features/portal/sheet-assignments-server";
 import { ExcelEngine } from "@/lib/excel/excel-engine";
@@ -963,8 +964,29 @@ export async function GET(request: Request) {
           },
         });
       }
+      let officialInputs: Awaited<ReturnType<typeof loadOfficialInputs>> | undefined;
+      let officialDepartment: string | null = null;
+      if (action === "module_eval" && reports[0] && cycle && membership.role !== "faculty") {
+        const mod = targetModules[0];
+        // A module given to one department needs no choice of department.
+        officialDepartment = effectiveDept || (mod.departmentIds?.length === 1 ? mod.departmentIds[0] : null);
+        officialInputs = (
+          await loadOfficialInputs({
+            client: queryClient,
+            role: membership.role,
+            moduleCategories: evalCategories.filter(
+              (c) => c.module === mod.code && c.scope === "verified-department-and-category-assignment"
+            ),
+            cycleId: cycle,
+            departmentId: officialDepartment,
+            canEdit: (id) => canWrite(membership.role) && (!assignedStaff || Boolean(assignedIds?.includes(id))),
+          })
+        ).filter((i) => visibleIds.has(i.showOnId));
+      }
       return NextResponse.json(
-        action === "module_eval" ? { report: reports[0] || null } : { reports },
+        action === "module_eval"
+          ? { report: reports[0] || null, officialInputs, officialDepartment }
+          : { reports },
         { headers: { "Cache-Control": "no-store" } }
       );
     }
@@ -1400,6 +1422,44 @@ export async function POST(request: Request) {
           .eq("id", String(savedRpcRow.id));
       }
       return NextResponse.json({ data: savedRpcRow, approvalStage: initialStage });
+    }
+
+    if (body.action === "official_score") {
+      if (!canWrite(membership.role) || membership.role === "faculty") {
+        return fail("Official scores are entered by the Coordinator, HOD, Dean or Super Admin.", 403);
+      }
+      const categoryId = String(body.category || "");
+      const snapshot = await loadCustomModulesSnapshot(client);
+      const category = snapshot.categories.find((c) => c.id === categoryId);
+      if (!category || category.scope !== "verified-department-and-category-assignment") {
+        return fail("Unknown category");
+      }
+      if (!(await isCategoryAllocatedToMembership(client, category, membership))) {
+        return fail("This worksheet is not assigned to your account.", 403);
+      }
+      if (!uuid.safeParse(body.cycle).success) return fail("Choose an assessment cycle.");
+      const ownDepartmentOnly = membership.role === "department_admin" || membership.role === "coordinator";
+      const departmentId = ownDepartmentOnly ? membership.department_id : body.department;
+      if (!uuid.safeParse(departmentId).success) return fail("Choose a valid department.");
+      const mod = snapshot.modules.find((m) => m.code === category.module);
+      if (!mod || filterModulesAndCategoriesForDepartment([mod], [], departmentId).modules.length === 0) {
+        return fail("This Excel module is not allocated to that department.", 403);
+      }
+      const adminClient = getAdminSupabaseClient();
+      if (!adminClient) return fail("Saving is not set up on the server.", 503);
+      const saved = await saveOfficialScore({
+        adminClient,
+        membership,
+        category,
+        moduleCategories: snapshot.categories.filter((c) => c.module === category.module),
+        cell: String(body.cell || ""),
+        cycleId: body.cycle,
+        departmentId,
+        value: body.value,
+        revision: Number.isInteger(body.revision) ? body.revision : null,
+      });
+      if (saved.error) return fail(saved.error, saved.status);
+      return NextResponse.json({ data: saved.data, approvalStage: saved.stage });
     }
 
     if (body.action === "assignment.sync") {

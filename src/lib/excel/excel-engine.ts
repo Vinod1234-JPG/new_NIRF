@@ -1875,6 +1875,16 @@ export class ExcelEngine {
       }
     }
 
+    // Official scores stand in fixed boxes. A value that was typed into the uploaded workbook itself is
+    // taken out of the copy, because the portal does not count it either.
+    if (options?.clearExistingDataRows || options?.calculatedValues) {
+      const sheetsByName = new Map(workbook.worksheets.map((w) => [w.name.trim().toLowerCase().slice(0, 31), w]));
+      for (const { input, value } of SafeExcelEvaluator.officialValues(modCategories, scopedRecordsByCategory)) {
+        const cell = sheetsByName.get(input.sheet.trim().toLowerCase().slice(0, 31))?.getCell(input.cell);
+        if (cell && !cell.formula) cell.value = value;
+      }
+    }
+
     if (options?.calculatedValues) {
       const sheetKey = (name: string) => name.trim().toLowerCase().slice(0, 31);
       const values = new Map(

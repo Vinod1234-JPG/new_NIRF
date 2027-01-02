@@ -636,8 +636,10 @@ export function hasAdminPowers(role?:Role|null) {return role==='super_admin'||ro
 export function recordSchema(category:Category, opts:{strictNumbers?:boolean}={}) {
   const fields:Record<string,z.ZodTypeAny>={};
   const isCustom = Boolean(category.isCustom);
-  for(const f of category.fields.filter(f=>!f.computed||f.overFormula)) {
-    // Typed before the column was corrected: kept as it is.
+  // A summary sheet keeps official scores in a column that is otherwise calculated.
+  const keepsCalculated = isCustom && category.view==='mixed';
+  for(const f of category.fields.filter(f=>!f.computed||f.overFormula||keepsCalculated)) {
+    // Typed before the column was corrected, or an official score: kept as it is.
     if (f.computed) { fields[f.key]=z.union([z.number().finite(),z.string().max(4000)]).optional(); continue; }
     if (isCustom) {
       fields[f.key] = f.type==='number'

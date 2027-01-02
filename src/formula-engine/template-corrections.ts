@@ -3,8 +3,8 @@ import type { Category, FormulaSpec } from "@/features/portal/model";
 /**
  * Formulas that are wrong in the official NIRF templates, and what they are meant to calculate
  * according to the text beside them. The uploaded workbooks are never changed: the portal's own
- * calculation and the copies that people download use these. A formula is replaced only when its cell and its text both match, so a
- * corrected template is used exactly as it is written.
+ * calculation and the copies that people download use these. A formula is replaced only when its
+ * cell and its text both match, so a corrected template is used exactly as it is written.
  */
 interface Correction {
   /** Sheet the formula sits on. A department may have renamed it, so only the key word counts. */

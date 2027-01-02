@@ -1,5 +1,6 @@
 import type { Category, FormulaSpec } from "@/features/portal/model";
 import { CalculationEngine } from "./calculation-engine";
+import { officialInputForLabel, officialInputsOf, type OfficialInput } from "@/features/portal/official-scores";
 import { arrayAsMedianIfs, correctTemplateFormulas } from "./template-corrections";
 
 export type FormulaEvalStatus =
@@ -383,6 +384,27 @@ export class SafeExcelEvaluator {
    * Evaluates all stored workbook formulas and computes live column rollups
    * from scoped database records without using eval().
    */
+  /** What stands in each official box (see official-scores.ts), as the results use it. */
+  static officialValues(
+    uploadedCategories: Category[],
+    recordsByCategoryId: Record<string, Array<Record<string, string | number>>>
+  ): Array<{ input: OfficialInput; value: number | null }> {
+    const moduleCategories = correctTemplateFormulas(uploadedCategories);
+    return moduleCategories.flatMap((cat) => {
+      const inputs = officialInputsOf(cat);
+      if (inputs.length === 0) return [];
+      const { byRow } = layOutRecords(cat, recordsByCategoryId[cat.id] || [], moduleCategories);
+      return inputs.map((input) => ({
+        input,
+        value:
+          (byRow.get(input.row) || [])
+            .map((r) => r[input.column])
+            .filter((v) => v !== undefined && v !== "")
+            .map((v) => toNumeric(v))[0] ?? null,
+      }));
+    });
+  }
+
   static evaluateModule(
     moduleCode: string,
     uploadedCategories: Category[],
@@ -840,6 +862,8 @@ function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Catego
       .map((s) => Number(s.cell.replace(/\D/g, "")))
   );
 
+  const official = officialInputsOf(cat);
+  const firstKey = cat.fields[0]?.key;
   const departments = new Map<string, SheetRow[]>();
   for (const row of rows) {
     const id = String(row.__department ?? "");
@@ -861,6 +885,16 @@ function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Catego
     }
     let next = firstRow;
     for (const row of typedByHand) {
+      // An official score typed or imported without its Excel row belongs to its own box. When the
+      // box is filled already this is an older copy: on another row it would count as another score.
+      const box = officialInputForLabel(official, row[firstKey]);
+      if (box) {
+        if (!taken.has(box.row)) {
+          taken.add(box.row);
+          place(box.row, row);
+        }
+        continue;
+      }
       while (taken.has(next) || formulaRows.has(next)) next++;
       if (lastRow >= firstRow && next > lastRow) {
         place(lastRow, row);
@@ -871,6 +905,12 @@ function layOutRecords(cat: Category, rows: SheetRow[], moduleCategories: Catego
     }
   }
   return { byRow, read };
+}
+
+/** Which of one department's rows stands on an Excel row of the sheet, or -1. */
+export function rowOnSheet(cat: Category, rows: SheetRow[], moduleCategories: Category[], row: number): number {
+  const found = layOutRecords(cat, rows, moduleCategories).byRow.get(row)?.[0];
+  return found ? rows.indexOf(found) : -1;
 }
 
 interface EvalContext {

@@ -3,6 +3,8 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { CalculationSheetNotice } from "@/components/category/calculation-sheet-notice";
 import { CalculatedResultsCard } from "@/components/category/calculated-results-card";
+import { OfficialScoresCard } from "@/components/category/official-scores-card";
+import type { OfficialInputState } from "@/features/portal/official-scores";
 import { isCalculationSheet } from "@/features/portal/calculation-sheets";
 import { downloadModuleResults, saveDownload } from "@/features/faculty/download-results";
 import Link from "next/link";
@@ -424,13 +426,20 @@ export function CategoryModuleWorkspace({
       });
       if (activeCycleId) eqs.set("cycle", activeCycleId);
       if (activeDepartmentId) eqs.set("department", activeDepartmentId);
-      return fetchPortalJson<{ report?: ModuleEvaluationReport | null }>(
+      return fetchPortalJson<{
+        report?: ModuleEvaluationReport | null;
+        officialInputs?: OfficialInputState[];
+        officialDepartment?: string | null;
+      }>(
         `/api/portal?${eqs.toString()}`,
         signal
       );
     },
   });
   const moduleEval = moduleEvalQuery.data?.report || null;
+  const officialInputs = (moduleEvalQuery.data?.officialInputs || []).filter(
+    (i) => i.showOnId === activeCategory?.id
+  );
 
   const distributionQuery = useQuery({
     queryKey: [
@@ -1478,14 +1487,16 @@ export function CategoryModuleWorkspace({
                 <PortalIcon name="grid" />
                 <span>Import Sheet XLSX</span>
               </button>
-              <button
-                type="button"
-                onClick={openAddModal}
-                className="nirf-btn nirf-btn-primary text-xs"
-              >
-                <PortalIcon name="doc" />
-                <span>Add Record</span>
-              </button>
+              {officialInputs.length === 0 && (
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  className="nirf-btn nirf-btn-primary text-xs"
+                >
+                  <PortalIcon name="doc" />
+                  <span>Add Record</span>
+                </button>
+              )}
             </>
           )}
 
@@ -1853,6 +1864,22 @@ export function CategoryModuleWorkspace({
             />
           )}
 
+          {isCalculated && officialInputs.length > 0 && (
+            <OfficialScoresCard
+              key={`${activeCategory.id}:${activeCycleId || ""}:${moduleEvalQuery.data?.officialDepartment || ""}`}
+              inputs={officialInputs}
+              cycleId={activeCycleId || ""}
+              departmentId={moduleEvalQuery.data?.officialDepartment || null}
+              onSaved={async () => {
+                await Promise.all([
+                  loadCategoryData(),
+                  refreshWorkspace({ silent: true }),
+                  queryClient.invalidateQueries({ queryKey: ["portal", "pipeline"] }),
+                ]);
+              }}
+            />
+          )}
+
           {/* KPI Summary Strip */}
           {!isCalculated && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -2106,7 +2133,7 @@ export function CategoryModuleWorkspace({
                   </button>
                 )}
 
-                {userCanWriteCategory && (
+                {userCanWriteCategory && officialInputs.length === 0 && (
                   <button
                     type="button"
                     onClick={openAddModal}

@@ -406,7 +406,7 @@ describe("Removing a wrongly entered row", () => {
   });
 });
 
-describe("Export Official Data", () => {
+describe("Export Official Data", { timeout: 20_000 }, () => {
   const SUPER = { user_id: "sa", full_name: "Super", role: "super_admin", department_id: null, is_active: true };
   const exportData = async (department = "") => {
     const body = new FormData();

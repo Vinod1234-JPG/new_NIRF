@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01 — Boxes for official NIRF scores
+
+- The TLR, RP, GO and OI summary pages have an "Official NIRF Scores" section for the values that only NIRF or the central office gives (`src/features/portal/official-scores.ts`). The OI scores could not be entered in the portal before, so the OI total always stayed empty.
+- Coordinators with the sheet, HOD, Dean and Super Admin can enter them. They follow the normal approval steps and are kept in the history. Values above the highest mark are refused.
+- Downloads have the scores in the template's own boxes. A number that was typed into the uploaded workbook itself (TLR required faculty count) is not repeated in the download, because the portal does not count it.
+
 ## 2026-12-30 — Archive instead of delete; approval bypasses closed
 
 - Removing a module, "Archive All" and removing a department now archive data instead of deleting it. Removing the last module no longer clears the whole database, and a failed read of the module list stops the removal.
